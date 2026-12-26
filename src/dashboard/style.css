@@ -19,6 +19,7 @@ td:nth-child(2){font-weight:600;white-space:normal;overflow-wrap:anywhere;min-wi
 td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;color:#9a3b2a;background:#fff0eb}
 .ok{background:#e5f7f0;color:#08745e}.running{background:#e5efff;color:#285cac}
 #note{color:#ac4822}footer{gap:10px}main>p{margin:15px 2px}.dim{color:#617886;font-size:12px}
+/* Visibility set by the controller takes precedence over flex and grid layouts. */
 [hidden]{display:none!important}
 #management{margin-top:18px}
 #quotaAlert,#quotaCard.exhausted{background:#fff4e4;color:#8c370b;border:1px solid #f2c68d}
@@ -45,6 +46,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #desktopState.warn{color:#99461e}#connection small{margin-top:3px}
 #connection .setup{border-left:1px solid #dce4e8;padding-left:20px}
 @media(max-width:920px){#connection .setup{border:0;padding-left:0;margin-left:0}}
+/* A selected library can include long Windows paths and spaces. */
 #library{position:relative;padding:12px 20px;border-top:1px solid #edf1f3}
 #libraryDetails{flex:1 1 260px;min-width:0}
 #libraryPath{display:block;overflow-wrap:anywhere;user-select:all;color:#355364;font-size:13px}
@@ -64,6 +66,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
 #items{max-height:360px;overflow:auto}
+/* Allow long provider IDs to wrap without pushing removal controls offscreen. */
 .modelRow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 92px;gap:16px;align-items:center;padding:14px 20px;border-top:1px solid #edf1f3}
 .modelRow b,.modelRow small,#price,#restartText{display:block;overflow-wrap:anywhere}
 .modelRow b{font-size:15px}.modelRow small{margin-top:2px}
@@ -84,6 +87,7 @@ dialog label{display:block;font-weight:600;margin:16px 0 6px}
 dialog input,dialog select{width:100%;padding:10px;font-size:14px}
 dialog p{margin-top:10px}#price{padding:12px;background:#f3f7f8;border-radius:8px}
 dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
+/* On phones keep the action beside both lines of model and pricing details. */
 @media(max-width:680px){
  .modelRow{grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:12px}
  .modelRow>div:nth-child(2){grid-row:2}.modelRow>:last-child{grid-column:2;grid-row:1/3}

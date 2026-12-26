@@ -9,10 +9,13 @@
 </select></nav></header>
 <main>
 <div class="flex"><h1 data-i18n="monitor">Request monitor</h1><small class="right" id="updated"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
+<!-- The countdown moves here when the allowance reaches zero. Keep one
+     resetInfo element so its clock stays synchronized across both states. -->
 <aside id="quotaAlert" class="flex" hidden>
  <div><strong role="alert" data-i18n="exhausted">Daily free quota used up</strong>
  <p data-i18n="paidHint">You can select a paid model manually. The gateway never switches automatically.</p></div>
 </aside>
+<!-- Keep both panels mounted to preserve form state during polling and tab changes. -->
 <section id="management" data-aria-label="management" aria-label="Gateway management">
 <div id="tabs" role="tablist" data-aria-label="tabs" aria-label="Management tabs">
 <button id="serviceTitle" role="tab" aria-selected="true" aria-controls="service" data-i18n="gateway">Gateway process</button>
@@ -67,6 +70,7 @@
 <footer data-i18n="freeHint">New chats start on the free route. You can switch models next to the message box. Other models may incur charges.</footer>
 </div>
 </section>
+<!-- A catalog failure still allows a manually entered provider/model ID. -->
 <dialog id="addDialog" aria-labelledby="addTitle">
 <div class="flex"><h2 id="addTitle" data-i18n="addTitle">Add an OpenRouter model</h2><a class="right" href="https://openrouter.ai/models" target="_blank" rel="noreferrer" data-i18n="pricing">Official prices ↗</a></div>
 <label for="model" data-i18n="searchModels">Search by name or enter a full model ID</label>
@@ -93,6 +97,7 @@
 <select id="state" data-aria-label="filterState" aria-label="Filter by status"><option value="" data-i18n="allStates">All statuses</option><option value="running" data-i18n="running">In progress</option><option value="ok" data-i18n="ok">Successful</option><option value="failed" data-i18n="failed">Failed</option></select>
 <select id="period" data-aria-label="filterTime" aria-label="Filter by time"><option value="all" data-i18n="allTimes">All time</option><option value="today" data-i18n="today">Today (UTC)</option><option value="hour" data-i18n="hour">Last hour</option></select>
 </div>
+<!-- app.js inserts cells in this column order and paginates the filtered rows. -->
 <div class="scroll"><table><thead><tr><th data-i18n="localTime">Local time</th><th data-i18n="actual">Actual model</th><th data-i18n="status">Status</th><th data-i18n="cost">Cost (USD)</th><th data-i18n="inputTokens">Input tokens</th><th data-i18n="outputTokens">Output tokens</th><th data-i18n="first">First chunk</th><th data-i18n="duration">Duration</th><th data-i18n="speed">Output tok/s</th></tr></thead><tbody id="body"></tbody></table></div>
 <footer><span id="total"></span><button id="prev" class="right" data-i18n="prev">Previous</button><span id="page"></span><button id="next" data-i18n="next">Next</button></footer>
 </section>

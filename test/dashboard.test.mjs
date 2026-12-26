@@ -32,6 +32,8 @@ test('both languages cover dashboard keys and preserve interpolation variables',
   const en=JSON.parse(await source('locales/en.json'));
   const zh=JSON.parse(await source('locales/zh-CN.json'));
   assert.deepEqual(Object.keys(zh).sort(),Object.keys(en).sort());
+  // Matching keys alone would miss translations that drop an interpolated
+  // count, timestamp or model name. Placeholder order can differ by locale.
   const variables=text=>text.match(/\{\w+\}/g)?.sort()??[];
   for(const key of Object.keys(en)){
     assert.ok(en[key].trim()&&zh[key].trim(),key);
@@ -49,6 +51,8 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   t.after(()=>server.close());
   await listenOnce(server,0);
   const origin='http://127.0.0.1:'+server.address().port;
+  // Browser module downloads can send Origin. Dynamic dashboard data uses
+  // a different rule, so exercise both paths against the same listener.
   const get=(file,headers={})=>fetch(origin+'/dashboard/'+file,{headers});
   for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],
       ['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){

@@ -70,18 +70,43 @@ function pricing(m){
 let catalogAt=0, refreshing=false;
 // Keep numeric quotes in the browser. Never replace a newer quote with an older catalog entry.
 const prices={}, failedPrices=new Set();
-try{Object.assign(prices,JSON.parse(localStorage.getItem('gateway.prices.v2')))}catch{}
+const priceKey='gateway.prices.v2';
+let savedPrices;
+try{
+ savedPrices=localStorage.getItem(priceKey);
+ Object.assign(prices,JSON.parse(savedPrices));
+}catch{ /* Private browsing can disable storage. In-memory quotes still work. */ }
 function savePrice(model,at){
  const id=model.id;
  if(!menu?.ids.includes(id)||at<(prices[id]?.at||0))return;
  prices[id]={input:model.input,output:model.output,at};
  failedPrices.delete(id);
 }
+// Update one quote as each worker finishes. A menu change replaces all cell
+// references so a late response cannot write into a removed model's row.
+const feeCells = new Map();
+function showPrice(id){
+  const fee=feeCells.get(id);
+  if(!fee)return;
+  const free=id==='openrouter/free', unit=document.createElement('small');
+  const quote=prices[id];
+  fee.textContent=free?t('free'):quote?pricing({id,...quote}):t('noPrice');
+  const time=quote?.at?new Date(quote.at).toLocaleString(locale,{hour12:false}):quote?.date;
+  unit.textContent=free?t('autoRoute'):time?t('priceTime',{time}):t('neverUpdated');
+  fee.append(unit);
+  if(failedPrices.has(id)){
+   const warning=document.createElement('small');
+   warning.className='priceError';
+   warning.textContent=quote?t('stalePrice'):t('retryPrice');
+   fee.append(warning);
+  }
+}
 function showMenu(value){
  menu=value;
  $('openAdd').disabled=!menu||saving||loading||refreshing;
  $('refreshPrices').disabled=$('openAdd').disabled||!menu?.ids.length;
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(menu.ids.length+1)}):'';
+ feeCells.clear();
  $('items').replaceChildren();
  if(!menu){$('items').textContent=t('menuUnavailable');return}
  for(const id of Object.keys(prices)){
@@ -96,18 +121,9 @@ function showMenu(value){
   title.textContent=free?'OpenRouter Free':id.split('/')[1];
   detail.textContent=id;
   info.append(title,detail);
-  const fee=document.createElement('div'), unit=document.createElement('small');
-  const quote=prices[id];
-  fee.textContent=free?t('free'):quote?pricing({id,...quote}):t('noPrice');
-  const time=quote?.at?new Date(quote.at).toLocaleString(locale,{hour12:false}):quote?.date;
-  unit.textContent=free?t('autoRoute'):time?t('priceTime',{time}):t('neverUpdated');
-  fee.append(unit);
-  if(failedPrices.has(id)){
-   const warning=document.createElement('small');
-   warning.className='priceError';
-   warning.textContent=quote?t('stalePrice'):t('retryPrice');
-   fee.append(warning);
-  }
+  const fee=document.createElement('div');
+  feeCells.set(id,fee);
+  showPrice(id);
   const action=document.createElement(free?'span':'button');
   if(free){
    action.className='badge ok';action.textContent=t('defaultModel');
@@ -120,7 +136,14 @@ function showMenu(value){
   row.append(info,fee,action);
   $('items').append(row);
  }
- try{localStorage.setItem('gateway.prices.v2',JSON.stringify(prices))}catch{}
+ // Persist a completed batch once. Language changes only reformat quotes.
+ if(!refreshing){
+  const encoded=JSON.stringify(prices);
+  try{
+   if(encoded!==savedPrices)localStorage.setItem(priceKey,encoded);
+   savedPrices=encoded;
+  }catch{ /* Keep the last successful snapshot if storage is full. */ }
+ }
  if(dialog.open)listModels($('model').value);
 }
 function listModels(filter=''){
@@ -169,7 +192,7 @@ $('refreshPrices').onclick=async()=>{
     const quote=await res.json();
     savePrice(quote,quote.at);
    }catch{failedPrices.add(id)}
-   showMenu(menu);
+   showPrice(id);
   }
  }
  try{await Promise.all(Array.from({length:Math.min(queue.length,4)},worker))}
@@ -244,10 +267,15 @@ function rateLabel(row){
  return t('unknownLimit');
 }
 
+// A 304 can still cross midnight or move an entry out of the rolling hour.
+let renderedDay, nextExpiry = Infinity;
 function render(data=displayed){
+ const now=Date.now();
+ renderedDay=day();
+ nextExpiry=Infinity;
  $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
  $('note').hidden=!$('note').textContent;
- const today=data.rows.filter(r=>r.time.startsWith(day())), good=today.filter(r=>r.outcome==='ok');
+ const today=data.rows.filter(r=>r.time.startsWith(renderedDay)), good=today.filter(r=>r.outcome==='ok');
  const values=(list,k)=>list.map(r=>r[k]).filter(Number.isFinite);
  const sum=a=>a.length?a.reduce((x,y)=>x+y,0):null;
  const mean=k=>{const a=values(good,k);return a.length?sum(a)/a.length:null};
@@ -260,7 +288,16 @@ function render(data=displayed){
  $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
  $('storage').textContent=decimal(data.bytes/1024,1)+' / '+data.cap/1024+' KiB';
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
- const list=data.rows.filter(r=>(r.model||'').toLowerCase().includes(term)&&(!s||r.outcome===s||(s==='failed'&&!['ok','running'].includes(r.outcome)))&&(p==='all'||(p==='today'?r.time.startsWith(day()):Date.now()-Date.parse(r.time)<=3600000)));
+ const list=data.rows.filter(r=>{
+  if(!(r.model||'').toLowerCase().includes(term))return false;
+  if(s && r.outcome!==s && !(s==='failed'&&!['ok','running'].includes(r.outcome)))return false;
+  if(p==='all')return true;
+  if(p==='today')return r.time.startsWith(renderedDay);
+  const expires=Date.parse(r.time)+3600000;
+  if(expires<now)return false;
+  nextExpiry=Math.min(nextExpiry,expires);
+  return true;
+ });
  const pages=Math.max(1,Math.ceil(list.length/12));
  page=Math.min(page,pages);
  const body=$('body');body.replaceChildren();
@@ -425,9 +462,14 @@ async function refresh(){
   showService(data.service);
   $('live').textContent=paused?t('statsPaused'):t('live');
   if(!paused){
-   displayed=data;
-   lastUpdate=Date.now();
-   render();
+   // Paused polls can receive a new snapshot before resume gets a 304.
+   // Compare objects so that resume always catches up with the latest data.
+   const now=Date.now();
+   if(displayed!==data || renderedDay!==day() || now>nextExpiry || now<lastUpdate){
+    displayed=data;
+    render();
+   }
+   lastUpdate=now;
    $('updated').textContent=t('updatedAt',{time:clock(lastUpdate)});
   }
  }catch{

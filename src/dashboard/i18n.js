@@ -13,6 +13,8 @@ export function quotaClock(at,now=Date.now()){
   return {reset,countdown};
 }
 
+// An explicit selection survives device language changes. All Chinese
+// regional variants share the bundled Simplified Chinese dictionary.
 export function resolveLanguage(preference,device){
   if(preference==='en'||preference==='zh-CN')return preference;
   return /^zh(?:[-_]|$)/i.test(device)?'zh-CN':'en';
@@ -20,6 +22,7 @@ export function resolveLanguage(preference,device){
 
 export function translate(messages,language,key,values={}){
   const template=messages[language]?.[key]??messages.en[key]??key;
+  // A replacement callback keeps dollar signs in model names and prices literal.
   return template.replace(/\{(\w+)\}/g,(_,name)=>String(values[name]??''));
 }
 
@@ -34,6 +37,8 @@ async function load(language){
 }
 
 export async function initLanguage(onChange){
+  // English supplies fallback keys. A missing optional translation must
+  // still allow the dashboard to initialize and display service controls.
   const [en,zh]=await Promise.all([load('en'),load('zh-CN').catch(()=>null)]);
   dictionaries={en,'zh-CN':zh};
   const select=document.getElementById('language');
@@ -60,6 +65,8 @@ export async function initLanguage(onChange){
     apply(select.value);
   };
   window.addEventListener('languagechange',()=>apply(select.value));
+  // Other tabs receive storage events. The originating tab applies its own
+  // preference immediately, even when the browser refuses persistence.
   window.addEventListener('storage',event=>{
     if(event.key===preferenceKey)apply(event.newValue);
   });
