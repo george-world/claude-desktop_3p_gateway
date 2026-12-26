@@ -16,7 +16,7 @@ The local dashboard has no separate login. Other local users or processes may re
 
 Duplicate detection checks the local HTTP response without sending credentials. Another process can imitate that response. If the old port is occupied by another app, pause requests until the address matches.
 
-On Windows, startup and **更新网关地址** check the applied **OpenRouter-Free** entry in a [recognized or manually selected library](docs/daily-use-and-upgrades.md#choose-the-configuration-folder). This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
+On Windows, startup and **Update address** check the applied **OpenRouter-Free** entry in a [recognized or manually selected library](docs/daily-use-and-upgrades.md#choose-the-configuration-folder). This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
 
 The Windows picker supplies the folder directly to the local gateway. The dashboard shows the full path of the verified folder for both automatic and manual selection. Redact it before sharing screenshots if it includes a username. The local preference file `config/desktop.local.json` contains only the chosen directory and is excluded from Git and the distribution. Multiple valid matches block automatic updates. An invalid saved directory blocks sync until you choose another folder or reset detection.
 

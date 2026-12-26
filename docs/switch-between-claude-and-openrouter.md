@@ -15,7 +15,7 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 2. Choose **Claude.ai** or the standard account sign-in option. Sign in with the account that holds your subscription. Allow the browser to reopen Claude Desktop if prompted. [[S1]]
 3. Verify the account, workspace and plan. Select **New** and check the model picker. If **Gateway** still appears, see [Troubleshooting](#troubleshooting).
 4. For an extra check, leave the gateway running and note the latest request time on the [dashboard]. Send a short message in a new chat. When the reply finishes, refresh the dashboard. If the gateway was otherwise idle, there should be no matching entry. Use the account and model as your primary checks.
-5. If you are done with the gateway, wait for pending requests to finish and select **停止网关** on the dashboard. Switching does not reset your subscription quota early.
+5. If you are done with the gateway, wait for pending requests to finish and select **Stop gateway** on the dashboard. Switching does not reset your subscription quota early.
 
 ## Switch to OpenRouter
 

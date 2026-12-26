@@ -6,16 +6,18 @@ Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). 
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
 2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The gateway runs in the background and opens the [dashboard] in your default browser. A second launch reopens the dashboard for the existing process. For a [shortcut without a console flash](docs/daily-use-and-upgrades.md#start-the-gateway), use the included Windows script.
-3. Check the actual address in **网关进程**. If port 38681 is busy, the gateway tries 38682–38780 and remembers the working port. Dashboard and catalog links in this guide assume the default port. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
-4. Open a new chat and check the selected model. Use **网关进程** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
+3. Check the actual address in **Gateway process**. If port 38681 is busy, the gateway tries 38682–38780 and remembers the working port. Dashboard and catalog links in this guide assume the default port. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
+4. Open a new chat and check the selected model. Use **Gateway process** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 
-Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** profile. If it finds several matches or you use a custom location, use **连接设置 → Claude 配置文件夹 → 选择文件夹…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
+Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** profile. If it finds several matches or you use a custom location, use **Connection settings → Claude settings folder → Choose folder…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
 
-Quit Claude Desktop before starting the gateway or select **更新网关地址** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
+Quit Claude Desktop before starting the gateway or select **Update address** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
 
 ## Models and monitoring
+
+Use the language menu in the dashboard header to choose **Auto**, **English** or **Simplified Chinese**. Auto follows the browser’s primary language. Chinese variants use Simplified Chinese and other languages use English. Switching languages keeps the current tab and filters in place. See [dashboard language settings](docs/daily-use-and-upgrades.md#dashboard-language).
 
 Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Refreshing prices queries only the models you added. Each row has its own timestamp. Price changes require no restart.
 

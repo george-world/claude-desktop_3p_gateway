@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Split the dashboard into HTML, CSS, JavaScript and two translation files. The dashboard follows the browser language by default and remembers manual English or Simplified Chinese selections.
 - Windows can detect multiple Claude configuration locations. Choose a folder in the dashboard if several profiles match or the library lives elsewhere.
 - The gateway remembers the last working port and falls back within 38681–38780. The dashboard displays the actual URL, provides a keyless download and can sync the active local Windows profile while Claude is closed.
 - The Windows launcher starts the gateway in the background and opens the dashboard in the default browser. The dashboard shows the gateway PID and uptime and can stop or restart an idle gateway.

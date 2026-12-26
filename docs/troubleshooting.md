@@ -21,7 +21,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Node command missing | Install Node.js 24 and reopen the launcher. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If Windows Script Host or VBScript is unavailable, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
-| Port mismatch | Stop sending requests. Quit Claude from the tray, then select **更新网关地址**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
+| Port mismatch | Stop sending requests. Quit Claude from the tray, then select **Update address**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
 | Still on 6868 | Quit Claude, stop the old gateway and run the new launcher. |
 | Several valid folders or a missing profile | Use [folder selection](daily-use-and-upgrades.md#choose-the-configuration-folder). Choose the folder containing `_meta.json`. Apply **OpenRouter-Free** in Claude before selecting it. |
 | Folder picker fails or times out | Check Windows PowerShell and Windows Forms availability. The picker closes after two minutes. To use the address without automatic sync, copy it into Claude’s Setup window. |

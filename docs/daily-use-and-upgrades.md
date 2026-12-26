@@ -6,7 +6,7 @@
 
 1. If the dashboard is open, check the listening address. Links in this guide assume port 38681. Use the displayed port for the [local catalog] and dashboard.
 2. Otherwise, double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd) in the project root.
-3. Wait for the dashboard to open in your default browser. Check **网关进程 → 运行中**. Open Claude Desktop separately.
+3. Wait for the dashboard to open in your default browser. Check **Gateway process → Running**. Open Claude Desktop separately.
 4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
 
 The launcher runs Node.js in the background through Windows Script Host. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
@@ -17,39 +17,47 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **网关进程**. **连接设置** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop 会话模型** to manage models. Statistics and request history remain visible on both tabs.
+The dashboard opens on **Gateway process**. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop models** to manage models. Statistics and request history remain visible on both tabs.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
+### Dashboard language
+
+The selector in the upper right starts in **Auto**. It follows the preferred language reported by the browser, which can differ from the operating system language. All Chinese variants use Simplified Chinese. Other languages use English. Choose English or Simplified Chinese to override Auto, or return to Auto to follow the browser again.
+
+The dashboard updates labels, messages and formatting immediately. It retains the active tab, filters and pause state. The browser saves your preference for this dashboard address when local storage is available. A new port or browser profile starts in Auto. The gateway keeps its UTC day boundary in both languages.
+
+The Windows folder picker uses the selected language for its title and confirmation button. Windows controls the standard navigation labels. Model names and IDs remain as supplied by OpenRouter.
+
 ### Manage the gateway process
 
-The Windows launcher opens the dashboard in your default browser. The **网关进程** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
+The Windows launcher opens the dashboard in your default browser. The **Gateway process** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
 
-- **重启网关** starts a new background process after the current listener closes. Keep the tab open to reconnect and check the new PID. If it stays offline, run the launcher again.
-- **停止网关** shuts down the gateway. Double-click the launcher to start it again. Closing the dashboard tab leaves the gateway running.
+- **Restart gateway** starts a new background process after the current listener closes. Keep the tab open to reconnect and check the new PID. If it stays offline, run the launcher again.
+- **Stop gateway** shuts down the gateway. Double-click the launcher to start it again. Closing the dashboard tab leaves the gateway running.
 
-Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **旧版网关**, stop the old process once and start the updated launcher.
+Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **Older gateway**, stop the old process once and start the updated launcher.
 
 ### Choose the configuration folder
 
-On Windows, look under **网关进程 → 连接设置 → Claude 配置文件夹**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
+On Windows, look under **Gateway process → Connection settings → Claude settings folder**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
 
 - `%LOCALAPPDATA%` and `%APPDATA%`
 - The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
 
-Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新查找** to check again after moving or setting up a profile.
+Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **Scan again** to check again after moving or setting up a profile.
 
-1. Select **选择文件夹…**. Browse to the folder containing `_meta.json` and the profile JSON files, or copy the full path first. In the folder picker, click the address bar (Ctrl+L), paste the path (Ctrl+V) and press Enter. Confirm with **选择文件夹**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
-2. Check for **手动选择**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
-3. Choosing a folder only validates it. To apply the port, quit Claude and select **更新网关地址**, or start the gateway again with Claude closed.
-4. If the folder moves, select it again. **改为自动查找** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
+1. Select **Choose folder…**. Browse to the folder containing `_meta.json` and the profile JSON files, or copy the full path first. In the folder picker, click the address bar (Ctrl+L), paste the path (Ctrl+V) and press Enter. Confirm with **Select folder**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
+2. Check for **Selected manually**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
+3. Choosing a folder only validates it. To apply the port, quit Claude and select **Update address**, or start the gateway again with Claude closed.
+4. If the folder moves, select it again. **Use auto-detection** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
 
 ### Sync the Claude Desktop address
 
-1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **停止网关** in the old dashboard and double-click the updated launcher.
-2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If the address needs updating, quit Claude and select **更新网关地址**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
-3. After the address matches, the warning disappears and **连接设置** collapses. Expand it to check the address before reopening Claude. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
-4. For unsupported layouts or an inactive profile, use **复制地址** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **下载配置模板** for a new profile only. The download uses the actual listening port and contains no personal settings.
+1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **Stop gateway** in the old dashboard and double-click the updated launcher.
+2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If the address needs updating, quit Claude and select **Update address**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
+3. After the address matches, the warning disappears and **Connection settings** collapses. Expand it to check the address before reopening Claude. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
+4. For unsupported layouts or an inactive profile, use **Copy address** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **Download setup template** for a new profile only. The download uses the actual listening port and contains no personal settings.
 
 ### Manage models and prices
 
@@ -92,7 +100,7 @@ Logs exclude keys, prompts and replies. Before a write would exceed 256 KiB, the
 
 ## Stop, upgrade or roll back
 
-- Wait for chats to finish and choose **停止网关** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
+- Wait for chats to finish and choose **Stop gateway** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
 - To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
 - The gateway does not start at boot. Restart it after code changes. Manage credentials and other settings inside Claude Desktop.

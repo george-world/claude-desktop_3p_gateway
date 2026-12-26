@@ -6,7 +6,7 @@ Complete setup once. If you already use an older gateway, start with the port ch
 
 ## Move an existing configuration to the current port
 
-1. Quit Claude Desktop, stop the old gateway and start the new one. Check [port synchronization](daily-use-and-upgrades.md#sync-the-claude-desktop-address). If the address matches, reopen Claude and proceed to verification. For manual setup, use the address shown in **网关进程**. Links here assume port 38681.
+1. Quit Claude Desktop, stop the old gateway and start the new one. Check [port synchronization](daily-use-and-upgrades.md#sync-the-claude-desktop-address). If the address matches, reopen Claude and proceed to verification. For manual setup, use the address shown in **Gateway process**. Links here assume port 38681.
 2. Open **Gateway → Setup** in the lower left of Claude Desktop. Select **OpenRouter-Free** in the upper right and open **Connection**.
 3. Change **Gateway base URL** to the displayed address (default `http://127.0.0.1:38681`). Keep your saved key. If you have a fixed model list, enable discovery as described [below](#switch-models-in-a-chat).
 4. Select **Test connection**. A green **Inference** result means a real inference request completed. If the credentials have expired, reenter your OpenRouter key locally.
@@ -20,7 +20,7 @@ Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the p
 
 1. From the main window or sign-in screen, select **☰ → Help → Troubleshooting → Enable Developer Mode**. Skip this step if **Developer** is visible.
 2. Restart Claude Desktop and select **Developer → Configure Third-Party Inference…**. [[S1]]
-3. Open the configuration dropdown in the upper right. Choose **Import configuration…** and select the file from **连接设置 → 下载配置模板** in the dashboard. The [bundled template](../config/OpenRouter-Free.json) assumes port 38681. Keep the existing **Default** configuration. Confirm the new name is **OpenRouter-Free**.
+3. Open the configuration dropdown in the upper right. Choose **Import configuration…** and select the file from **Connection settings → Download setup template** in the dashboard. The [bundled template](../config/OpenRouter-Free.json) assumes port 38681. Keep the existing **Default** configuration. Confirm the new name is **OpenRouter-Free**.
 4. Check the **Connection** settings below. Enter your key only in **Gateway API key** and keep it masked.
 5. Select **Test connection**. Once it succeeds, select **Apply Changes → Save & Restart**. [[S2]]
 
@@ -28,7 +28,7 @@ Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the p
 | --- | --- |
 | Inference provider | Gateway |
 | Credential kind | Static API key |
-| Gateway base URL | Address in **网关进程** (default `http://127.0.0.1:38681`) without a trailing `/v1` |
+| Gateway base URL | Address in **Gateway process** (default `http://127.0.0.1:38681`) without a trailing `/v1` |
 | Gateway auth scheme | bearer |
 | Model discovery | On |
 | Model list | Leave empty |
