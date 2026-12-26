@@ -15,6 +15,15 @@ Starting the launcher or running `npm start` again exits cleanly if the existing
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
+### Manage the gateway process
+
+The Windows launcher opens the dashboard in your default browser. The **网关进程** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
+
+- **重启网关** starts a new background process after the current listener closes. Keep the tab open to reconnect and check the new PID. If it stays offline, run the launcher again.
+- **停止网关** shuts down the gateway. Double-click the launcher to start it again. Closing the dashboard tab leaves the gateway running.
+
+Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **旧版网关**, stop the old process once and start the updated launcher.
+
 ### Manage models and prices
 
 - **Add a model.** Opening the picker or retrying loads the public OpenRouter catalog on demand. The gateway caches it for five minutes. The list shows input and output prices per million tokens. Added models inherit the catalog timestamp. If the catalog is unavailable, enter a full model ID manually.

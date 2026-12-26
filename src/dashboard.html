@@ -27,6 +27,12 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #note{color:#ac4822}footer{gap:10px}main>p{margin:15px 2px}.dim{color:#617886;font-size:12px}
 [hidden]{display:none!important}
 #routing{margin-top:18px}
+#service{margin-top:18px}
+#service .head{gap:12px 22px}
+#service small{display:block}
+#serviceNote{padding:0 20px 15px;color:#8b451e}
+#serviceNote:empty{display:none}
+#serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
 #items{max-height:360px;overflow:auto}
@@ -61,6 +67,17 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <header><nav><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1c4953"/><path d="M4 17h6l4-10 5 18 4-10h5" stroke="#72ead0" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>Claude Gateway <small>／　OpenRouter</small><span id="live" class="right" role="status">连接中</span></nav></header>
 <main>
 <div class="flex"><h1>请求监控</h1><small class="right" id="updated"></small><button id="pause">暂停统计</button></div>
+<section id="service" aria-labelledby="serviceTitle">
+<div class="flex head">
+<div class="flex"><h2 id="serviceTitle">网关进程</h2><span class="badge" id="serviceState" role="status">正在连接</span></div>
+<div><small>进程 PID</small><b id="pid">—</b></div>
+<div><small>监听地址</small><b id="address">—</b></div>
+<div><small>启动时间</small><b id="startedAt">—</b></div>
+<div><small>运行时长</small><b id="uptime">—</b></div>
+<div class="flex right"><button id="restartGateway" disabled>重启网关</button><button id="stopGateway" class="remove" disabled>停止网关</button></div>
+</div>
+<p id="serviceNote" role="status"></p>
+</section>
 <section id="routing" aria-labelledby="menuTitle">
 <div class="flex head"><h2 id="menuTitle">Claude Desktop 会话模型</h2><small id="modelCount"></small>
 <button class="right" id="refreshPrices" disabled>刷新价格</button>
@@ -326,8 +343,56 @@ function render(){
  $('total').textContent='共 '+list.length+' 条';$('page').textContent=page+' / '+pages;
  $('prev').disabled=page===1;$('next').disabled=page===pages;
 }
+let operation=null, submitting=false;
+$('address').textContent=location.host;
+function serviceState(label,online=false){
+ $('serviceState').textContent=label;
+ $('serviceState').classList.toggle('ok',online);
+ $('restartGateway').disabled=$('stopGateway').disabled=!online;
+}
+function showService(info){
+ if(!info){
+  serviceState('旧版网关');
+  $('serviceNote').textContent='请先结束旧版网关进程，再双击启动脚本以启用进程管理。';
+  return;
+ }
+ if(operation?.instance===info.instance)return;
+ if(operation||$('pid').textContent!==String(info.pid))$('serviceNote').textContent='';
+ operation=null;
+ serviceState('运行中',!saving);
+ $('pid').textContent=info.pid;
+ $('startedAt').textContent=new Date(info.startedAt).toLocaleString('zh-CN',{hour12:false});
+ const minutes=Math.max(0,Math.floor((Date.now()-info.startedAt)/60000));
+ $('uptime').textContent=minutes<1?'不足 1 分钟':(minutes>=60?Math.floor(minutes/60)+' 小时 ':'')+minutes%60+' 分钟';
+}
+async function control(action){
+ const {instance,pid}=data.service;
+ const restart=action==='restart';
+ const hint=restart?'网关会短暂离线，本页将自动重连。':'Claude Desktop 将无法通过此网关发送请求。需双击启动脚本才能再次启动。';
+ if(!confirm('确定'+(restart?'重启':'停止')+'网关（PID '+pid+'）？\n'+hint))return;
+ submitting=true;
+ serviceState('正在提交');
+ $('serviceNote').textContent='';
+ try{
+  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({instance,action,confirmed:true}),signal:AbortSignal.timeout(5000)});
+  if(res.status!==202){
+   $('serviceNote').textContent=res.status===409?'网关正在处理请求、保存配置或已更换进程，请稍后重试。':'操作未获批准，请刷新页面后重试。';
+   return;
+  }
+  operation={instance,action,at:Date.now()};
+  serviceState(restart?'正在重启':'正在停止');
+  showMenu(null);
+ }catch{
+  $('serviceNote').textContent='未收到操作结果，正在重新检查网关连接。';
+ }finally{
+  submitting=false;tag=null;refresh();
+ }
+}
+$('restartGateway').onclick=()=>control('restart');
+$('stopGateway').onclick=()=>control('stop');
 async function refresh(){
- if(busy||saving||document.hidden)return;
+ if(busy||saving||submitting||document.hidden)return;
  const previous=menu;
  busy=true;
  try{
@@ -335,13 +400,27 @@ async function refresh(){
   if(res.status!==304){
    if(!res.ok)throw Error();
    const snapshot=await res.json();
-   if(saving||menu!==previous)return;
+   if(submitting||saving||menu!==previous)return;
    data=snapshot;
    if(menu?.revision!==data.menu.revision)showMenu(data.menu);
    tag=res.headers.get('etag');
   }
-  if(!paused){render();$('updated').textContent='更新于 '+clock(Date.now());$('live').textContent='实时 · 2 秒'}
- }catch{if(!saving&&menu===previous){tag=null;showMenu(null)}$('live').textContent='连接中断 · 重试中'}finally{busy=false}
+  if(submitting)return;
+  showService(data.service);
+  $('live').textContent=paused?'已暂停统计':'实时 · 2 秒';
+  if(!paused){render();$('updated').textContent='更新于 '+clock(Date.now())}
+ }catch{
+  if(submitting)return;
+  if(!saving&&menu===previous){tag=null;showMenu(null)}
+  const stopped=operation?.action==='stop';
+  const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
+  const label=stopped?'已停止':restarting?'正在重启':'连接中断';
+  serviceState(label);
+  $('live').textContent=label;
+  $('serviceNote').textContent=restarting?'正在等待新进程启动…':
+   (stopped?'网关已停止。':'暂时无法连接网关。')+'如需启动，请双击 Start-Claude-Gateway(OpenRouter-Free).cmd。本页会自动重连。';
+  for(const id of ['pid','startedAt','uptime'])$(id).textContent='—';
+ }finally{busy=false}
 }
 for(const id of ['search','state','period'])$(id).oninput=()=>{page=1;render()};
 $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};

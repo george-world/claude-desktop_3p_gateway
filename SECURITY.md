@@ -4,7 +4,7 @@ Run the gateway only on a trusted computer. It receives a bearer token from Clau
 
 The gateway logs timestamps, request and generation IDs, models, status, usage, cost and timing. It excludes headers, conversations and response bodies. The local `logs/` directory is excluded from Git and release archives. Redact identifiers before sharing logs.
 
-The local dashboard has no separate login. Other local users or processes may read statistics or change the allowed models. Never expose the port to the internet.
+The local dashboard has no separate login. Other local users or processes may read statistics, change the allowed models, stop the gateway or restart it. Same-origin checks and the instance ID guard against cross-site requests and stale tabs. Local programs can supply these values. Never expose the port to the internet.
 
 - Keep `config/models.local.json` private. It stores allowed model IDs. Public catalog and price lookups omit the API key. Price lookups send the requested model ID to OpenRouter.
 - Use only keyless configuration templates. Keep personal Claude exports, request logs and credentials out of Git.

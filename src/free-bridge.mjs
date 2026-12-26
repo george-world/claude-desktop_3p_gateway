@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { exec, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
@@ -40,6 +41,8 @@ export async function loadPicker(file) {
 // 将监听操作留给调用方，允许测试使用临时端口并与桌面网关同时运行。
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}) {
   let revision = randomUUID(), writing = false;
+  const service = { instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
+  let closing = false, messages = 0;
   const models = () => [model,...picker.ids.map(entry)];
   const menu = () => ({ revision, ids:picker.ids });
   // 仅添加模型时读取公开目录，多个页面共享五分钟缓存。Claude 自动发现只读本机列表。
@@ -58,7 +61,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     if (!models.length) throw Error();
     return {models, updatedAt:Date.now()};
   }
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const start = performance.now();
     // 本地响应统一禁用缓存。错误结构与 Messages 接口保持一致，方便客户端显示原因。
     const json = (status, value) => res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(value));
@@ -70,12 +73,13 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     let auth;
     let sent = false;
     try {
-      // 只有 Dashboard 的同源列表修改请求允许携带 Origin。
+      // 只有 Dashboard 的同源管理请求允许携带 Origin。
       // 本机程序仍可自行构造请求，不能把这项检查当作用户身份验证。
       if (req.headers.host !== '127.0.0.1:' + req.socket.localPort) return fail(403,'Local desktop clients only');
       // 路径匹配忽略查询串。单项报价另行校验模型 ID，不透传客户端查询串。
       const path = req.url.split('?')[0];
-      if (monitor && path === '/dashboard/model' && req.method === 'POST') {
+      if (closing) return fail(503,'Gateway shutting down');
+      if (monitor && ['/dashboard/model','/dashboard/service'].includes(path) && req.method === 'POST') {
         if (req.headers.origin !== 'http://' + req.headers.host ||
             (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
             req.headers['content-type'] !== 'application/json') return fail(403,'Dashboard only');
@@ -89,6 +93,20 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         let selection;
         try { selection = JSON.parse(Buffer.concat(chunks).toString()); }
         catch { return fail(400,'Invalid JSON'); }
+        if (closing) return fail(503,'Gateway shutting down');
+        if (path === '/dashboard/service') {
+          const action = selection?.action;
+          if (!['stop','restart'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
+          if (selection.instance !== service.instance) return fail(409,'Gateway changed');
+          if (messages || writing) return fail(409,'Gateway busy');
+          closing = true;
+          res.setHeader('Connection','close');
+          json(202,{action});
+          server.close(() => {
+            if (action === 'restart') server.emit('restart');
+          });
+          return;
+        }
         const id = selection?.model;
         if (!concreteModel(id) || !['add','remove'].includes(selection.action)) return fail(400,'Invalid model');
         const add = selection.action === 'add';
@@ -154,7 +172,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           const tag = monitor.etag(revision);
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
-          return json(200, {...monitor.snapshot(),menu:menu()});
+          return json(200, {...monitor.snapshot(),menu:menu(),service});
         }
         const page = await readFile(new URL('./dashboard.html', import.meta.url));
         res.writeHead(200, {
@@ -171,6 +189,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // 其余路径默认拒绝，避免把网关变成通用 HTTP 转发器。
       if (req.method !== 'POST' || path !== '/v1/messages') return fail(404,'Unsupported endpoint');
       // 模型发现不产生推理，只有消息请求需要记录。
+      messages++;
       row = { time: new Date().toISOString(), requestId: randomUUID(), outcome: 'rejected' };
       // 这里只识别凭据的基本格式，实际有效性由 OpenRouter 判断。
       // 密钥仅用于当前请求，切勿在调试日志中输出请求头。
@@ -242,8 +261,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         try { await (monitor ? monitor.finish(row) : log(row)); }
         catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
       }
+      if (row) messages--;
     }
   });
+  return server;
 }
 
 // 用操作系统的独占端口绑定处理同时启动，避免先检查后启动的竞态。
@@ -271,10 +292,25 @@ export async function listenOnce(server, port = 6868) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
-    const started = await listenOnce(bridge(fetch, null, await createMonitor(), picker));
+    const server = bridge(fetch, null, await createMonitor(), picker);
+    // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
+    server.once('restart', () => {
+      const child = spawn(process.execPath, ['--use-system-ca', process.argv[1]], {
+        detached:true, windowsHide:true, stdio:'ignore'
+      });
+      child.once('error', error => console.error('Gateway restart failed:',error.message));
+      child.unref();
+    });
+    const started = await listenOnce(server);
+    const dashboard = 'http://127.0.0.1:6868/dashboard';
     console.log(started
-      ? 'http://127.0.0.1:6868/dashboard  |  Default: openrouter/free  |  Ctrl+C to stop'
+      ? `${dashboard}  |  Default: openrouter/free  |  Ctrl+C to stop`
       : 'Claude Gateway is already running on 6868. No new instance started.');
+    if (process.platform === 'win32' && process.argv.includes('--open-dashboard')) {
+      exec(`start "" "${dashboard}"`, { windowsHide: true }, error => {
+        if (error) console.warn(`Could not open the browser. Open ${dashboard} manually.`);
+      });
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

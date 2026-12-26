@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMonitor } from '../src/monitor.mjs';
 import { pathToFileURL } from 'node:url';
+import { once } from 'node:events';
 import { alias, bridge, listenOnce, loadPicker } from '../src/free-bridge.mjs';
 
 async function folder(t) {
@@ -12,6 +13,50 @@ async function folder(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+
+for (const action of ['stop','restart']) test('dashboard controls only the current idle gateway: '+action, async t => {
+  const started=Promise.withResolvers(), release=Promise.withResolvers();
+  const server=bridge(async () => {
+    started.resolve();
+    await release.promise;
+    return Response.json({}, {status:502});
+  },null,await createMonitor(await folder(t)));
+  t.after(()=>{release.resolve();server.close()});
+  await listenOnce(server,0);
+  const origin='http://127.0.0.1:'+server.address().port;
+  const {service}=await (await fetch(origin+'/dashboard/data')).json();
+  assert.equal(service.pid,process.pid);
+  assert.ok(service.startedAt<=Date.now());
+  const control=(changes={},headers={})=>fetch(origin+'/dashboard/service',{
+    method:'POST',headers:{origin,'content-type':'application/json',...headers},
+    body:JSON.stringify({action,confirmed:true,instance:service.instance,...changes})
+  });
+  assert.equal((await control({},{origin:'https://example.org'})).status,403);
+  assert.equal((await control({},{'content-type':'text/plain'})).status,403);
+  assert.equal((await control({confirmed:false})).status,400);
+  assert.equal((await control({action:'other'})).status,400);
+  assert.equal((await control({instance:'stale'})).status,409);
+  const request=fetch(origin+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-mock'},
+    body:JSON.stringify({model:alias,messages:[]})});
+  await started.promise;
+  assert.equal((await control()).status,409);
+  release.resolve();
+  await (await request).text();
+  let restarted=false;
+  server.once('restart',()=>{restarted=true});
+  const closed=once(server,'close');
+  let result;
+  for(let i=0;i<100;i++){
+    result=await control();
+    if(result.status!==409)break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(result.status,202);
+  assert.deepEqual(await result.json(),{action});
+  await closed;
+  assert.equal(server.listening,false);
+  assert.equal(restarted,action==='restart');
+});
 
 test('serial rotation bounds history and restores the newest requests', async t => {
   const dir = await folder(t);
