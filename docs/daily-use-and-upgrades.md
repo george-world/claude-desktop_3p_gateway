@@ -32,17 +32,17 @@ Both actions require confirmation. Wait for active requests and model changes to
 
 ### Choose the configuration folder
 
-On Windows, look under **网关进程 → 连接设置 → 配置目录**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
+On Windows, look under **网关进程 → 连接设置 → Claude 配置文件夹**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
 
 - `%LOCALAPPDATA%` and `%APPDATA%`
 - The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
 
-Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新探测** to check again after moving or setting up a profile.
+Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新查找** to check again after moving or setting up a profile.
 
-1. Select **选择目录…**. Browse to the folder containing `_meta.json` and the profile JSON files, or press Ctrl+L, paste the full path and press Enter. Confirm with **选择文件夹**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
-2. Check for **手动指定**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
+1. Select **选择文件夹…**. Browse to the folder containing `_meta.json` and the profile JSON files, or copy the full path first. In the folder picker, click the address bar (Ctrl+L), paste the path (Ctrl+V) and press Enter. Confirm with **选择文件夹**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
+2. Check for **手动选择**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
 3. Choosing a folder only validates it. To apply the port, quit Claude and select **更新网关地址**, or start the gateway again with Claude closed.
-4. If the folder moves, select it again. **恢复自动探测** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
+4. If the folder moves, select it again. **改为自动查找** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
 
 ### Sync the Claude Desktop address
 

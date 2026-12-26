@@ -37,7 +37,8 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #serviceNote{padding:0 20px 15px;color:#8b451e}
 #serviceNote:empty{display:none}
 #connection{border-top:1px solid #edf1f3;background:#fafcfc}
-#desktopMessage[hidden]+button[hidden]+.flex{margin-left:0;margin-right:auto}
+#connection .address{flex:1 1 260px}
+#connection .address strong,#library strong{min-width:105px}
 #toggleSettings:after{content:' ▾'}#toggleSettings[aria-expanded=true]:after{content:' ▴'}
 #toggleSettings.warn{color:#99461e;border-color:#e8bc99}
 #connection code{user-select:all;color:#006e66;font-size:14px}
@@ -49,6 +50,9 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #libraryDetails{flex:1 1 260px;min-width:0}
 #libraryPath{display:block;overflow-wrap:anywhere;user-select:all;color:#355364;font-size:13px}
 #libraryNotice{color:#87421d}
+#folderHelp{flex-basis:100%;font-size:13px}
+#folderHelp summary{cursor:pointer;width:fit-content;color:#006e66}
+#folderHelp p{margin-top:6px}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
@@ -96,8 +100,8 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div><small>监听地址</small><b id="address">—</b></div>
 <div><small>启动时间</small><b id="startedAt">—</b></div>
 <div><small>运行时长</small><b id="uptime">—</b></div>
-<div class="flex right"><button id="toggleSettings" aria-controls="settings" aria-expanded="false">连接设置</button>
-<button id="restartGateway" disabled>重启网关</button><button id="stopGateway" class="remove" disabled>停止网关</button></div>
+<div class="flex right"><button id="restartGateway" disabled>重启网关</button><button id="stopGateway" class="remove" disabled>停止网关</button>
+<button id="toggleSettings" aria-controls="settings" aria-expanded="false">连接设置</button></div>
 </div>
 <p id="serviceNote" role="status"></p>
 <div id="settings" hidden>
@@ -105,14 +109,19 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div id="desktopMessage"><p role="status" id="desktopState">检查中…</p>
 <small id="desktopHint"></small></div>
 <button id="syncDesktop" hidden disabled>更新网关地址</button>
-<div class="flex right"><div><small>网关地址<span id="portMode"></span></small><code id="baseUrl"></code></div>
+<div class="flex address"><strong>网关地址<span id="portMode"></span></strong><code id="baseUrl"></code>
 <button id="copyUrl">复制地址</button></div>
-<a class="setup" href="/dashboard/config" download="OpenRouter-Free.json" title="首次设置使用，不含 API Key">下载配置模板 ↓</a>
+<div class="setup">首次使用？ <a href="/dashboard/config" download="OpenRouter-Free.json" title="不含 API Key">下载配置模板 ↓</a></div>
 </div>
 <div id="library" class="flex" hidden>
-<strong>配置目录</strong><span id="libraryMode" class="badge running"></span>
+<strong>Claude 配置文件夹</strong><span id="libraryMode" class="badge running"></span>
 <div id="libraryDetails"><code id="libraryPath"></code><small role="status" id="libraryNotice"></small></div>
-<button id="chooseLibrary" disabled>选择目录…</button><button id="autoLibrary" disabled>重新探测</button>
+<button id="chooseLibrary" disabled>选择文件夹…</button><button id="autoLibrary" disabled>重新查找</button>
+<details id="folderHelp">
+<summary>怎么选？</summary>
+<p><b>直接浏览</b>　点「选择文件夹…」，找到并打开 <code>configLibrary</code> 文件夹，再点窗口右下角的「选择文件夹」。</p>
+<p><b>已有完整路径</b>　先复制文件夹路径。打开选择窗口，点击顶部地址栏的空白处，粘贴路径，按回车。确认位置后点「选择文件夹」。</p>
+</details>
 </div>
 </div>
 </div>
@@ -425,9 +434,9 @@ function showDesktop(info){
   pending:['网关地址不一致','请从托盘退出 Claude 后更新地址。'],
   ready:['网关地址不一致','请退出 Claude 后更新地址。'],
   changed:['地址未更新','请退出 Claude 后重试。'],
-  ambiguous:['找到多份配置','请选择配置目录。'],
+  ambiguous:['找到多份配置','请选择正在使用的文件夹。'],
   inactive:['配置未启用','请在 Claude 中选择 OpenRouter-Free。'],
-  missing:state?.mode==='custom'?['找不到配置','请重新选择目录。']:['未找到配置','请选择目录，或下载模板进行首次设置。'],
+  missing:state?.mode==='custom'?['找不到配置','请重新选择文件夹。']:['未找到配置','已有配置请选文件夹，首次使用请下载模板。'],
   manual:['需手动更新','请将网关地址复制到 Claude 的 Gateway Base URL。'],
   unsupported:['需手动核对','请检查 Claude 的 Gateway Base URL。']
  };
@@ -443,19 +452,19 @@ function showDesktop(info){
  $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
  $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
  $('library').hidden=!state?.mode;
- $('libraryMode').textContent=state?.mode==='custom'?'手动指定':'自动探测';
- const path=state?.library||(state?.status==='ambiguous'?'有多个匹配目录':state?.mode?'未确认目录':'');
+ $('libraryMode').textContent=state?.mode==='custom'?'手动选择':'自动查找';
+ const path=state?.library||'';
  if($('libraryPath').textContent!==path)$('libraryPath').textContent=path;
- $('autoLibrary').textContent=state?.mode==='custom'?'恢复自动探测':'重新探测';
+ $('autoLibrary').textContent=state?.mode==='custom'?'改为自动查找':'重新查找';
  $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
 }
 async function desktopAction(action){
  if(action==='sync'&&!confirm('请先完全退出 Claude Desktop。将 OpenRouter-Free 的网关地址更新为 '+location.origin+'？API Key 和其他设置会保留。'))return;
- if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm('清除已保存的目录偏好并恢复自动探测？本次不会修改 Claude 配置。'))return;
+ if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm('改为自动查找配置文件夹？已选文件夹和其中的文件都会保留。'))return;
  const note=$('libraryNotice');
- note.textContent=action==='choose'?'按 Ctrl+L 粘贴路径，按回车后点「选择文件夹」。':'';
+ note.textContent=action==='choose'?'请在弹窗中打开 configLibrary 文件夹，再点「选择文件夹」。':'';
  submitting=true;
- serviceState(action==='sync'?'同步中':'选择目录中');
+ serviceState(action==='sync'?'更新中':action==='choose'?'等待选择':'查找中');
  try{
   const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action,instance:data.service.instance,confirmed:true}),signal:AbortSignal.timeout(action==='choose'?130000:15000)});
@@ -463,10 +472,10 @@ async function desktopAction(action){
   if(!res.ok)throw Error();
   const result=await res.json();
   if(result.notice){
-   note.textContent=({cancelled:'已取消，原设置保持不变。',invalid:'目录无效或未应用 OpenRouter-Free。已保留原设置。',pickerError:'无法打开目录窗口，请检查 Windows PowerShell 是否可用。',pickerTimeout:'选择窗口已超时，请重新选择。',saveError:'无法保存目录，请检查网关 config 文件夹的写入权限。'})[result.notice];
+   note.textContent=({cancelled:'',invalid:'未找到正在使用的 OpenRouter-Free 配置，请检查文件夹。',pickerError:'无法打开选择窗口，请检查 Windows PowerShell。',pickerTimeout:'选择超时，请重试。',saveError:'无法保存路径，请检查网关 config 文件夹的写入权限。'})[result.notice];
   }else{
    data.service.desktop=result;
-   note.textContent=action==='choose'?'已保存目录。此次选择未修改 Claude 配置。':'';
+   note.textContent=action==='choose'?'已保存文件夹路径。':'';
   }
  }catch{note.textContent='无法确认操作结果，请检查连接并重试。'}
  finally{submitting=false;tag=null;refresh()}
