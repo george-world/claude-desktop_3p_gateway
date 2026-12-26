@@ -9,7 +9,7 @@ import { desktopManager } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
 import { createMonitor, freeRoute, resetAt } from './monitor.mjs';
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
 // Keep the original free alias for existing configurations and conversations.
 export const alias = 'openrouter-free/claude-sonnet-4-5';
@@ -54,6 +54,15 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   let closing = false, messages = 0;
+  // Once the response ends, only optional accounting remains. A restart can
+  // cancel those lookups but must wait for the final JSONL writes to finish.
+  const shutdown = new AbortController();
+  const background = new Set();
+  function track(task) {
+    background.add(task);
+    task.then(() => background.delete(task), () => background.delete(task));
+    return task;
+  }
   let syncing, desktopVersion=0;
   // Use the listening port for startup and retries. Ignore client-supplied addresses.
   function updateDesktop(action='sync',language){
@@ -67,6 +76,25 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     }).finally(()=>{syncing=null});
     return syncing;
   }
+  async function finalize(row, sent, auth) {
+    if (sent && monitor){
+      const refresh = track(monitor.afterRequest(auth,send,freeRoute(row.route)));
+      // The response has already been forwarded. Only an ambiguous free 429 needs confirmation.
+      if(row.status===429&&freeRoute(row.route)&&row.rateLimit==='unknown'){
+        // Keep classification and persistence in the same shutdown barrier.
+        const daily=await refresh;
+        if(daily?.remaining===0 && daily.at<resetAt(Date.parse(row.time)))row.rateLimit='daily';
+      }
+    }
+    if (sent && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
+      try { await lookupGeneration(row, auth, send, shutdown.signal); }
+      catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
+    }
+    row.model ??= sent ? 'unknown' : 'not-sent';
+    try { await (monitor ? monitor.finish(row) : log(row)); }
+    catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
+  }
+
   const models = () => [model,...picker.ids.map(entry)];
   const menu = () => ({ revision, ids:picker.ids });
   // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
@@ -129,9 +157,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           }
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
+          // Register before draining in case the browser closes the tab mid-stop.
+          res.once('close', () => server.closeAllConnections());
+          shutdown.abort();
+          monitor.cancelRefresh();
+          await Promise.allSettled(background);
+          await monitor.drain();
           res.setHeader('Connection','close');
           // Incomplete HTTP headers can delay shutdown. Flush the acknowledgement before closing sockets.
-          res.once('close', () => server.closeAllConnections());
           server.close(() => {
             if (action === 'restart') server.emit('restart');
           });
@@ -148,9 +181,16 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         writing = true;
         try {
           if (picker.file) {
-            const temp = new URL(picker.file.href+'.tmp');
-            await writeFile(temp,JSON.stringify(next)+'\n',{mode:0o600});
-            await rename(temp,picker.file);
+            // Stage beside the destination so rename stays on the same volume.
+            // Never follow an existing temporary file or truncate another writer's work.
+            const temp = new URL(picker.file.href+'.'+randomUUID()+'.tmp');
+            try {
+              await writeFile(temp,JSON.stringify(next)+'\n',{mode:0o600,flag:'wx'});
+              await rename(temp,picker.file);
+            } catch (error) {
+              if (error.code !== 'EEXIST') await unlink(temp).catch(()=>{});
+              throw error;
+            }
           }
           picker.ids = next;
           revision = randomUUID();
@@ -303,26 +343,12 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (res.headersSent) res.destroy();
       else if (!res.destroyed) fail(502,'OpenRouter connection failed or timed out');
     } finally {
+      if (row) messages--;
       if (row && (log || monitor)) {
         row.duration = Math.round(performance.now() - start);
         row.status = res.headersSent ? res.statusCode : null;
-        if (sent && monitor){
-          const refresh=monitor.refresh(auth,send);
-          // The response has already been forwarded. Only an ambiguous free 429 needs confirmation.
-          if(row.status===429&&freeRoute(row.route)&&row.rateLimit==='unknown'){
-            const daily=await refresh;
-            if(daily?.remaining===0 && daily.at<resetAt(Date.parse(row.time)))row.rateLimit='daily';
-          }
-        }
-        if (sent && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
-          try { await lookupGeneration(row, auth, send); }
-          catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
-        }
-        row.model ??= sent ? 'unknown' : 'not-sent';
-        try { await (monitor ? monitor.finish(row) : log(row)); }
-        catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
+        await track(finalize(row, sent, auth));
       }
-      if (row) messages--;
     }
   });
   if(sync)server.once('gatewayReady',updateDesktop);

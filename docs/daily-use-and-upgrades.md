@@ -92,7 +92,7 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 
 OpenRouter resets the daily free allowance at midnight UTC. The dashboard shows this time in your device’s time zone. The warning clears at reset and the count stays blank until the next successful lookup. Other apps can use the same allowance. The dashboard shows one recent snapshot across keys. [[S1]]
 
-The gateway checks OpenRouter’s `/api/v1/key` after forwarding inference requests. Dashboard polling uses local data only. When the current key has zero free requests left, the gateway returns HTTP 429 with `Retry-After` for `openrouter/free` and model IDs ending in `:free`. A local rejection sends no inference request. Paid routes bypass this check and can still have their own limits. The gateway never retries automatically or switches to a paid model.
+The gateway checks OpenRouter’s `/api/v1/key` after forwarding inference requests. Concurrent completions can share a check. Paid requests can reuse a reading for the same key for up to 30 seconds within the same UTC day. Dashboard polling uses local data only. When the current key has zero free requests left, the gateway returns HTTP 429 with `Retry-After` for `openrouter/free` and model IDs ending in `:free`. A local rejection sends no inference request. Paid routes bypass this check and can still have their own limits. The gateway never retries automatically or switches to a paid model.
 
 The next free request after five minutes rechecks a zero balance. A saved same-day zero also triggers a fresh lookup for an unfamiliar key or after restart. If the lookup fails or the counters are invalid, the gateway lets OpenRouter decide. The saved snapshot alone cannot block a request.
 
@@ -114,7 +114,7 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait |
 | --- | --- |
 | `time` | UTC request start time, converted to local time above. Concurrent requests may finish out of order. |
 | `route` | Model ID sent upstream. Cost comes from the upstream `cost` field or generation metadata. A dash means the cost is unknown. |
-| `model` | Actual model reported in the response. If only a route is returned, the gateway tries a generation ID lookup. This may delay logging without resending the conversation. |
+| `model` | Actual model reported in the response. If only a route is returned, the gateway tries a generation ID lookup. This may delay logging without resending the conversation. Stopping or restarting cancels pending lookups and saves the request with the information available. |
 | `unknown` / `not-sent` | The actual model could not be verified, or the gateway rejected the request locally, respectively. |
 | `generationId` / `requestId` | Match the generation ID and timestamp against the [OpenRouter logs]. The request ID identifies a local record only. |
 | `status` / `outcome` | Check both HTTP status and processing result. Streaming can fail after the response starts. |

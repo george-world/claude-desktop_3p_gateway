@@ -39,12 +39,16 @@ export function generationId(value) {
 
 // Look up missing model or cost metadata after success. Recent requests may not be indexed yet.
 // This GET does not generate another completion or block the response to Claude.
-export async function lookupGeneration(row, auth, send) {
+export async function lookupGeneration(row, auth, send, shutdown = new AbortController().signal) {
+  // Budget includes backoff and response bodies. Stop interrupts even a retry
+  // sleep so an optional lookup cannot keep the old process alive.
+  const budget = AbortSignal.any([shutdown, AbortSignal.timeout(10000)]);
   const id = row.generationId;
   for (const wait of [0, 1500, 3500]) {
-    if (wait) await delay(wait);
+    if (wait) await delay(wait, undefined, {signal:budget});
+    budget.throwIfAborted();
     const response = await send('https://openrouter.ai/api/v1/generation?id=' + encodeURIComponent(id), {
-      headers: { authorization: auth }, redirect: 'error', signal: AbortSignal.timeout(4000)
+      headers: { authorization: auth }, redirect: 'error', signal: AbortSignal.any([budget, AbortSignal.timeout(4000)])
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -101,6 +105,8 @@ export function observeResponse(row, streaming, start = performance.now(), free 
       return;
     }
     // A chunk can contain multiple events or only part of one event.
+    // Decode before splitting so both multi-byte characters and CRLF
+    // boundaries can span chunks without changing the forwarded stream.
     const events = (pending + text).split(/\r?\n\r?\n/);
     pending = end ? '' : events.pop();
     for (const block of events) {
@@ -113,6 +119,7 @@ export function observeResponse(row, streaming, start = performance.now(), free 
     }
     if (pending.length > limit) {
       overflow = true;
+      // A four-byte CRLF/CRLF separator may be missing only its final byte.
       pending = pending.slice(-3);
     }
   }

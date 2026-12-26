@@ -32,7 +32,9 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
         if (row?.requestId && Number.isFinite(Date.parse(row.time))) rows.push(row);
       } catch { /* Skip truncated records left by interrupted writes. */ }
     }
-    return { rows, size: Buffer.byteLength(raw) };
+    // Keep damaged bytes for diagnosis. Separate the next record even if the
+    // last line was valid JSON but lost its newline during a power failure.
+    return { rows, size: Buffer.byteLength(raw), needsBreak: !!raw && !raw.endsWith('\n') };
   }
   let current = await load(file);
   let older = await load(previous);
@@ -49,6 +51,9 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   const accounts=new Map();
   let warning = false;
   let quotaError = false;
+  // This controller belongs to one gateway instance. Stop cancels outstanding
+  // quota reads before a replacement process opens the same snapshot file.
+  const shutdown = new AbortController();
   let sequence = 0;
   const active = new Map();
   // Use versions to avoid retransmitting unchanged history on every poll.
@@ -57,25 +62,53 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
 
   // Use credentials briefly after a client request. Dashboard polling reads only local snapshots.
   function refresh(auth, send) {
+    if (shutdown.signal.aborted) return Promise.resolve(null);
     const ticket = ++sequence;
     const key=fingerprint(auth);
     const account=accounts.get(key)??{};
     if(accounts.size>=64&&!accounts.has(key))accounts.delete(accounts.keys().next().value);
     accounts.set(key,account);
     account.ticket=ticket;
-    account.pending=readQuota(auth,send,ticket,account);
+    // Publish the promise before a synchronous transport failure can clear it.
+    account.pending=Promise.resolve().then(()=>readQuota(auth,send,ticket,account));
     return account.pending;
+  }
+
+  // Paid traffic cannot consume the free allowance. Reuse a recent reading
+  // for this credential only, and never carry it over the UTC day boundary.
+  function afterRequest(auth,send,isFree) {
+    const account = accounts.get(fingerprint(auth));
+    if (!account) return refresh(auth,send);
+    if (!isFree) {
+      if (account.pending) return account.pending;
+      const now = Date.now();
+      const at = account.quota?.at;
+      if (at <= now && now - at < 30000 && now < resetAt(at)) {
+        return Promise.resolve(account.quota);
+      }
+    }
+    if (!account.pending) return refresh(auth,send);
+
+    // A read already in flight may predate this completion. Share a single
+    // follow-up across the burst, releasing its slot when the next read starts.
+    account.trailing ??= account.pending.then(() => {
+      account.trailing = null;
+      return refresh(auth,send);
+    });
+    return account.trailing;
   }
 
   async function readQuota(auth,send,ticket,account){
     const at=Date.now();
     try {
       const response = await send('https://openrouter.ai/api/v1/key', {
-        headers: { authorization: auth }, redirect: 'error', signal: AbortSignal.timeout(5000)
+        headers: { authorization: auth }, redirect: 'error', signal: AbortSignal.any([shutdown.signal,AbortSignal.timeout(5000)])
       });
       if (!response.ok) { await response.body?.cancel(); throw Error(); }
       const daily=counters((await response.json()).data?.free_model_daily_requests,at);
       if(!daily||resetAt(at)<=Date.now())throw Error();
+      // Per-key ordering controls enforcement. Global ordering only chooses
+      // which account snapshot is displayed by this single local dashboard.
       if(account.ticket===ticket)account.quota=daily;
       if(ticket===sequence){
         quota=daily;
@@ -94,36 +127,58 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     }
   }
 
-  async function freeReset(auth,send){
-    const account=accounts.get(fingerprint(auth));
-    let daily=account?.quota;
-    if(account?.pending)daily=await account.pending;
-    // Recheck a saved zero with this key after restart, and allow for same-day limit increases.
-    else if((!account&&quota?.remaining===0&&resetAt(quota.at)>Date.now())||
-      (daily?.remaining===0&&resetAt(daily.at)>Date.now()&&Date.now()-daily.at>=300000)){
-      daily=await refresh(auth,send);
+  async function freeReset(auth,send) {
+    const key = fingerprint(auth);
+    let account = accounts.get(key);
+    const now = Date.now();
+    const savedZero = !account && quota?.remaining === 0 && resetAt(quota.at) > now;
+    const previous = account?.quota;
+    const staleZero = previous?.remaining === 0 && resetAt(previous.at) > now
+      && now - previous.at >= 300000;
+
+    // Revalidate a saved or stale zero with this key. Concurrent callers join
+    // the same read, including a trailing refresh scheduled during the wait.
+    if (!account?.pending && !account?.trailing && (savedZero || staleZero)) {
+      await refresh(auth,send);
+      account = accounts.get(key);
     }
-    if(daily?.remaining===0&&resetAt(daily.at)>Date.now())return resetAt(daily.at);
+    // Tickets protect the cache even if replies arrive out of order. Read
+    // the winning value instead of trusting the promise we first waited on.
+    while (account?.trailing || account?.pending) {
+      await (account.trailing ?? account.pending);
+      account = accounts.get(key);
+    }
+    const daily = account?.quota;
+    if (daily?.remaining === 0 && resetAt(daily.at) > Date.now()) return resetAt(daily.at);
     return null;
   }
 
   function finish(row) {
-    active.delete(row.requestId);
     const line = JSON.stringify(row);
     console.log(line);
     pending = pending.then(async () => {
       const bytes = Buffer.byteLength(line) + 1;
       if (bytes > limit) throw Error('Record too large');
-      if (current.size + bytes > limit) {
+      const separator = current.needsBreak ? '\n' : '';
+      if (current.size + separator.length + bytes > limit) {
         await rename(file, previous);
         older = current;
         current = { rows: [], size: 0 };
       }
-      await appendFile(file, line + '\n', { mode: 0o600 });
-      current.size += bytes;
+      // Rotation starts a fresh file, so the separator belongs only to the old one.
+      const prefix = current.needsBreak ? separator : '';
+      await appendFile(file, prefix + line + '\n', { mode: 0o600 });
+      current.needsBreak = false;
+      current.size += bytes + prefix.length;
+      // Replace the in-memory preview only once the durable row is visible.
+      active.delete(row.requestId);
       current.rows.push(row);
       warning = false;
-    }).catch(() => { warning = true; console.error('Cannot write request history'); })
+    }).catch(() => {
+      active.delete(row.requestId);
+      warning = true;
+      console.error('Cannot write request history');
+    })
       .finally(() => { version++; });
     return pending;
   }
@@ -132,7 +187,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   function snapshot() {
     const rows = [...active.values(), ...current.rows, ...older.rows].map(row => ({
       time: row.time, model: row.model, status: row.status, input: row.input, output: row.output,
-      outcome: active.has(row.requestId) ? 'running' : row.outcome, duration: row.duration,
+      outcome: active.has(row.requestId) && row.duration == null ? 'running' : row.outcome, duration: row.duration,
       first: row.first, stream: row.stream, cost: row.cost, route: row.route,
       rateLimit: row.rateLimit, local: row.local
     })).sort((a,b) => b.time.localeCompare(a.time));
@@ -140,5 +195,10 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   }
   // Model changes must invalidate snapshots even when they do not generate log entries.
   const etag = (revision = '') => active.size ? null : '"' + epoch + '-' + version + '-' + revision + '"';
-  return { start: row => active.set(row.requestId, row), finish, refresh, freeReset, snapshot, etag };
+  return {
+    start: row => active.set(row.requestId, row),
+    finish, refresh, afterRequest, freeReset, snapshot, etag,
+    cancelRefresh: () => shutdown.abort(),
+    drain: () => pending
+  };
 }

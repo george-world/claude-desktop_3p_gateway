@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMonitor, resetAt } from '../src/monitor.mjs';
@@ -10,11 +10,145 @@ import { once } from 'node:events';
 import { connect } from 'node:net';
 import { alias, bridge, listenOnce, loadPicker } from '../src/free-bridge.mjs';
 
+const quotaReply = used => Response.json({data:{free_model_daily_requests:{limit:10,used}}});
+
+// Resolve in reverse order to reproduce stale results without timing assumptions.
+test('free gate uses the latest quota even when an older read finishes last', async t => {
+  const monitor = await createMonitor(await folder(t));
+  const slow = Promise.withResolvers();
+  const first = monitor.refresh('mock', () => slow.promise);
+  const gate = monitor.freeReset('mock');
+  await monitor.refresh('mock', async () => quotaReply(10));
+  slow.resolve(quotaReply(8));
+  await first;
+  assert.equal(await gate, resetAt(monitor.snapshot().quota.at));
+  await monitor.drain();
+});
+
+test('a partial last line cannot swallow the next request after restart', async t => {
+  const dir = await folder(t);
+  const file = join(dir,'requests.jsonl');
+  await writeFile(file,'{"broken":');
+  const monitor = await createMonitor(dir);
+  await monitor.finish({requestId:'new',time:new Date().toISOString(),outcome:'ok'});
+  const restored = await createMonitor(dir);
+  assert.equal(restored.snapshot().rows.length,1);
+  assert.equal(restored.snapshot().bytes,(await stat(file)).size);
+});
+
+// A burst needs one trailing read to include completions after the first read began.
+test('quota refresh batches free completions and reuses recent paid snapshots', async t => {
+  const monitor = await createMonitor(await folder(t));
+  const slow = Promise.withResolvers();
+  let calls = 0;
+  const send = async () => ++calls === 1 ? slow.promise : quotaReply(10);
+  const burst = Array.from({length:8}, () => monitor.afterRequest('mock',send,true));
+  const gate = monitor.freeReset('mock',send);
+  slow.resolve(quotaReply(2));
+  await Promise.all(burst);
+  assert.equal(await gate,resetAt(monitor.snapshot().quota.at));
+  assert.equal(calls,2);
+  await monitor.afterRequest('mock',send,false);
+  assert.equal(calls,2);
+  await monitor.afterRequest('other',send,false);
+  assert.equal(calls,3);
+  await monitor.drain();
+});
+
+// Isolate file rotation and quota snapshots from the running gateway.
 async function folder(t) {
   const dir = await mkdtemp(join(tmpdir(), 'gateway-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('paid snapshot reuse expires after 30 seconds or at UTC midnight', async t => {
+  const start=Date.parse('2026-12-26T23:59:20Z');
+  t.mock.timers.enable({apis:['Date'],now:start});
+  const monitor=await createMonitor(await folder(t));
+  let calls=0;
+  const paid=()=>monitor.afterRequest('mock',async()=>quotaReply(++calls),false);
+  await paid();
+  t.mock.timers.tick(29999);
+  await paid();
+  assert.equal(calls,1);
+  t.mock.timers.tick(1);
+  await paid();
+  assert.equal(calls,2);
+  t.mock.timers.tick(10000);
+  await paid();
+  assert.equal(calls,3);
+  await monitor.drain();
+});
+
+test('missing newline counts toward rotation without prepending a blank line to the new file', async t=>{
+  const dir=await folder(t);
+  const file=join(dir,'requests.jsonl');
+  const row={requestId:'one',time:new Date().toISOString()};
+  const next={...row,requestId:'two'};
+  const raw=JSON.stringify(row);
+  // Exactly enough space for a record, but no room for the missing separator.
+  const limit=Buffer.byteLength(raw)*2+1;
+  await writeFile(file,raw);
+  const monitor=await createMonitor(dir,limit);
+  await monitor.finish(next);
+  assert.equal(await readFile(file,'utf8'),JSON.stringify(next)+'\n');
+  assert.equal(await readFile(join(dir,'previous.jsonl'),'utf8'),raw);
+  assert.equal((await createMonitor(dir,limit)).snapshot().rows.length,2);
+});
+
+// A real listener exercises the same shutdown ordering as the dashboard.
+test('restart cancels an unfinished generation lookup and preserves the completed row', {timeout:5000}, async t => {
+  const dir = await folder(t);
+  const monitor = await createMonitor(dir);
+  const lookup = Promise.withResolvers();
+  const server = bridge(async (url,options) => {
+    if (url.endsWith('/key')) return quotaReply(1);
+    if (url.endsWith('/messages')) return Response.json({id:'gen-slow'});
+    lookup.resolve(options.signal);
+    return new Promise((_,reject) => options.signal.addEventListener('abort',()=>reject(options.signal.reason)));
+  },null,monitor);
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  const origin='http://127.0.0.1:'+server.address().port;
+  const response=await fetch(origin+'/v1/messages',{method:'POST',
+    headers:{authorization:'Bearer sk-or-mock'},body:JSON.stringify({model:alias,messages:[]})});
+  await response.text();
+  const signal=await lookup.promise;
+  const state=await (await fetch(origin+'/dashboard/data')).json();
+  assert.equal(state.rows[0].outcome,'ok');
+  assert.equal(signal.aborted,false);
+  const restarted=once(server,'restart');
+  const result=await fetch(origin+'/dashboard/service',{method:'POST',
+    headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'restart',instance:state.service.instance,confirmed:true})});
+  assert.equal(result.status,202);
+  await restarted;
+  assert.equal(signal.aborted,true);
+  const rows=(await createMonitor(dir)).snapshot().rows;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].model,'unknown');
+  assert.equal(rows[0].outcome,'ok');
+});
+
+test('failed menu replacement removes staging files and preserves the revision', async t=>{
+  const dir=await folder(t);
+  const file=pathToFileURL(join(dir,'models.local.json'));
+  // A directory at the target path forces rename to fail even on privileged CI runners.
+  await mkdir(file);
+  const server=bridge(fetch,null,await createMonitor(dir),{file,ids:[]});
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  const origin='http://127.0.0.1:'+server.address().port;
+  const menu=async()=> (await (await fetch(origin+'/dashboard/data')).json()).menu;
+  const initial=await menu();
+  const result=await fetch(origin+'/dashboard/model',{method:'POST',
+    headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({model:'vendor/test',action:'add',confirmed:true,revision:initial.revision})});
+  assert.equal(result.status,500);
+  assert.deepEqual(await menu(),initial);
+  assert.deepEqual(await readdir(dir),['models.local.json']);
+});
 
 test('429 classification needs explicit evidence and never labels paid requests as free exhaustion',()=>{
   assert.equal(classify429({error:{message:'Rate limit exceeded: free-models-per-day'}},true),'daily');
