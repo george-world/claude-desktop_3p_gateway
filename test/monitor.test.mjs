@@ -68,6 +68,29 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   assert.equal(restarted,action==='restart');
 });
 
+test('sync uses the actual listener, rejects foreign origins and refreshes cached dashboard data',async t=>{
+  const calls=[];
+  const server=bridge(fetch,null,await createMonitor(await folder(t)),{ids:[]},async port=>{
+    calls.push(port);
+    return calls.length===1?{status:'pending',port:6868}:{status:'updated',port};
+  });
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  server.emit('gatewayReady');
+  const port=server.address().port,base='http://127.0.0.1:'+port;
+  const res=await fetch(base+'/dashboard/data');
+  const {service}=await res.json();
+  assert.equal(service.desktop.status,'pending');
+  const sync=origin=>fetch(base+'/dashboard/service',{method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'sync',instance:service.instance,confirmed:true,port:1234})});
+  assert.equal((await sync('https://example.org')).status,403);
+  assert.deepEqual(await (await sync(base)).json(),{status:'updated',port});
+  assert.deepEqual(calls,[port,port]);
+  const updated=await fetch(base+'/dashboard/data',{headers:{'if-none-match':res.headers.get('etag')}});
+  assert.equal((await updated.json()).service.desktop.status,'updated');
+  assert.equal((await (await fetch(base+'/dashboard/config')).json()).inferenceGatewayBaseUrl,base);
+});
+
 test('serial rotation bounds history and restores the newest requests', async t => {
   const dir = await folder(t);
   const monitor = await createMonitor(dir, 220);

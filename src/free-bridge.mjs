@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { defaultPort, startGateway } from './ports.mjs';
+import { syncDesktop } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
 import { createMonitor } from './monitor.mjs';
@@ -40,10 +41,19 @@ export async function loadPicker(file) {
 
 // 创建未监听端口的 HTTP 服务器。生产环境默认用 fetch，测试可注入模拟上游。
 // 将监听操作留给调用方，允许测试使用临时端口并与桌面网关同时运行。
-export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}) {
+export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   let closing = false, messages = 0;
+  let syncing;
+  // 启动和手动重试共用同一任务。端口始终来自本实例，不接受浏览器指定的地址。
+  function updateDesktop(){
+    if(!syncing){
+      syncing=sync(server.address().port).then(result=>service.desktop=result)
+        .finally(()=>{syncing=null});
+    }
+    return syncing;
+  }
   const models = () => [model,...picker.ids.map(entry)];
   const menu = () => ({ revision, ids:picker.ids });
   // 仅添加模型时读取公开目录，多个页面共享五分钟缓存。Claude 自动发现只读本机列表。
@@ -97,9 +107,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (closing) return fail(503,'Gateway shutting down');
         if (path === '/dashboard/service') {
           const action = selection?.action;
-          if (!['stop','restart'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
+          if (!['stop','restart','sync'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
           if (selection.instance !== service.instance) return fail(409,'Gateway changed');
-          if (messages || writing) return fail(409,'Gateway busy');
+          if (action==='sync' && sync) return json(200,await updateDesktop());
+          if (action==='sync')return fail(400,'Sync unavailable');
+          if (messages || writing || syncing) return fail(409,'Gateway busy');
           closing = true;
           res.setHeader('Connection','close');
           // 浏览器预连接或未发完的 HTTP 头会阻塞 close 回调。先发完确认，再清理连接。
@@ -140,7 +152,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         if (path === '/dashboard/config') {
           // 固定 inferenceModels 会覆盖自动发现。新会话使用本机目录的第一项。
-          res.setHeader('Content-Disposition','attachment; filename="OpenRouter-Discovery.json"');
+          res.setHeader('Content-Disposition','attachment; filename="OpenRouter-Free.json"');
           return json(200,{
             inferenceProvider:'gateway', inferenceCredentialKind:'static',
             inferenceGatewayBaseUrl:'http://'+req.headers.host, inferenceGatewayAuthScheme:'bearer',
@@ -175,7 +187,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return json(200,catalog.models);
         }
         if (path === '/dashboard/data') {
-          const tag = monitor.etag(revision);
+          const tag = monitor.etag(revision+'-'+(service.desktop?.status??'checking')+'-'+(service.desktop?.port??''));
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
           return json(200, {...monitor.snapshot(),menu:menu(),service});
@@ -270,6 +282,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (row) messages--;
     }
   });
+  if(sync)server.once('gatewayReady',updateDesktop);
   return server;
 }
 
@@ -279,7 +292,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const previous=Number(process.argv.find(arg=>arg.startsWith('--restart-from='))?.split('=')[1]);
     const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
-    const server = bridge(fetch, null, await createMonitor(), picker);
+    const server = bridge(fetch, null, await createMonitor(), picker, syncDesktop);
     // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {
@@ -291,6 +304,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     });
     const state=fileURLToPath(new URL('../config/port.local.json',import.meta.url));
     const {started,port}=await startGateway(server,state);
+    if(started)server.emit('gatewayReady');
     const dashboard = 'http://127.0.0.1:'+port+'/dashboard';
     // 隐藏启动时由 Dashboard 管理进程，npm start 保留前台诊断输出。
     if (process.platform === 'win32' && (process.argv.includes('--open-dashboard') || (previous && previous!==port))) {

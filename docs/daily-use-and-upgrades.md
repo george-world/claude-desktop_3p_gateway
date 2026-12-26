@@ -28,6 +28,13 @@ The Windows launcher opens the dashboard in your default browser. The **网关�
 
 Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **旧版网关**, stop the old process once and start the updated launcher.
 
+### Sync the Claude Desktop address
+
+1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **停止网关** in the old dashboard and double-click the updated launcher.
+2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If Claude is still running, quit it and select **同步配置** to retry. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
+3. Check **网关进程** before reopening Claude. **已匹配当前地址** or **端口已同步** means the saved address matches. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
+4. For unsupported layouts or an inactive profile, use **复制地址** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **下载无密钥配置** for a new profile only. The download uses the actual listening port and contains no personal settings.
+
 ### Manage models and prices
 
 - **Add a model.** Opening the picker or retrying loads the public OpenRouter catalog on demand. The gateway caches it for five minutes. The list shows input and output prices per million tokens. Added models inherit the catalog timestamp. If the catalog is unavailable, enter a full model ID manually.
@@ -72,7 +79,7 @@ Logs exclude keys, prompts and replies. Before a write would exceed 256 KiB, the
 - Wait for chats to finish and choose **停止网关** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
 - To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
-- The gateway does not start at boot. Restart it after code changes. Apply Claude configuration changes inside Claude Desktop.
+- The gateway does not start at boot. Restart it after code changes. Manage credentials and other settings inside Claude Desktop.
 
 ## Data flow and charges
 

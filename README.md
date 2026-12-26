@@ -11,6 +11,8 @@ Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). 
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 
+Windows checks the active **OpenRouter-Free** profile on startup. Quit Claude Desktop before starting the gateway or select **同步配置** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
+
 ## Models and monitoring
 
 Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Refreshing prices queries only the models you added. Each row has its own timestamp. Price changes require no restart.

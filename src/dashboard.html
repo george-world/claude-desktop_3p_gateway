@@ -32,6 +32,10 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #service small{display:block}
 #serviceNote{padding:0 20px 15px;color:#8b451e}
 #serviceNote:empty{display:none}
+#connection{border-top:1px solid #edf1f3;background:#fafcfc}
+#connection code{user-select:all;color:#006e66;font-size:14px}
+#connection .flex{gap:8px}#desktopState{max-width:440px}
+#desktopState.warn{color:#99461e}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
@@ -77,6 +81,12 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div class="flex right"><button id="restartGateway" disabled>重启网关</button><button id="stopGateway" class="remove" disabled>停止网关</button></div>
 </div>
 <p id="serviceNote" role="status"></p>
+<div id="connection" class="flex head">
+<div><small>Gateway Base URL · <span id="portMode"></span></small><code id="baseUrl"></code></div>
+<div><small>Claude Desktop · OpenRouter-Free</small><p role="status" id="desktopState">检查中…</p></div>
+<div class="flex right"><button id="copyUrl">复制地址</button><button id="syncDesktop" disabled>同步配置</button>
+<a href="/dashboard/config" download="OpenRouter-Free.json">下载无密钥配置 ↓</a></div>
+</div>
 </section>
 <section id="routing" aria-labelledby="menuTitle">
 <div class="flex head"><h2 id="menuTitle">Claude Desktop 会话模型</h2><small id="modelCount"></small>
@@ -89,7 +99,7 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 </div>
 <p id="feedback" role="alert" hidden></p>
 <div id="items" aria-label="已添加的模型"></div>
-<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。<a class="right" href="/dashboard/config" download>下载自动发现配置 ↓</a></footer>
+<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。</footer>
 </section>
 <dialog id="addDialog" aria-labelledby="addTitle">
 <div class="flex"><h2 id="addTitle">添加 OpenRouter 模型</h2><a class="right" href="https://openrouter.ai/models" target="_blank" rel="noreferrer">查看官方价格 ↗</a></div>
@@ -345,10 +355,45 @@ function render(){
 }
 let operation=null, submitting=false;
 $('address').textContent=location.host;
+$('baseUrl').textContent=location.origin;
+$('copyUrl').onclick=async()=>{
+ try{await navigator.clipboard.writeText(location.origin);$('copyUrl').textContent='已复制'}
+ catch{prompt('请复制网关地址',location.origin)}
+ setTimeout(()=>$('copyUrl').textContent='复制地址',1600);
+};
+function showDesktop(info){
+ const state=info.desktop;
+ $('portMode').textContent=!info.defaultPort?'旧版端口':Number(location.port)===info.defaultPort?'默认端口 '+info.defaultPort:'备用端口 · 默认 '+info.defaultPort;
+ const messages={
+  matched:'已匹配当前地址',updated:'端口已同步，可以打开 Claude Desktop',
+  pending:'仍为端口 '+state?.port+'。请先退出 Claude，再点「同步配置」。同步前请勿发送请求。',
+  changed:'同步期间配置或进程发生变化，请检查后重试。',
+  inactive:'当前未应用此配置，请在 Claude 中确认所选配置。',
+  missing:'未找到配置。首次设置可下载无密钥配置。',
+  manual:'无法安全同步，请在 Claude 中仅修改 Gateway Base URL。',
+  unsupported:'请在 Claude 中手动核对 Gateway Base URL。'
+ };
+ $('desktopState').textContent=info.defaultPort?messages[state?.status]||'正在检查…':'请先停止旧网关，再双击新版启动器。';
+ $('desktopState').classList.toggle('warn',!['matched','updated'].includes(state?.status));
+ $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
+}
+$('syncDesktop').onclick=async()=>{
+ if(!confirm('请先完全退出 Claude Desktop。仅同步当前 OpenRouter-Free 的本地端口，保留 API Key 和其他设置。'))return;
+ submitting=true;
+ serviceState('同步中');
+ try{
+  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'sync',instance:data.service.instance,confirmed:true}),signal:AbortSignal.timeout(15000)});
+  if(!res.ok)throw Error();
+  data.service.desktop=await res.json();
+ }catch{$('serviceNote').textContent='无法确认同步结果，请检查连接并重试。'}
+ finally{submitting=false;tag=null;refresh()}
+};
 function serviceState(label,online=false){
  $('serviceState').textContent=label;
  $('serviceState').classList.toggle('ok',online);
  $('restartGateway').disabled=$('stopGateway').disabled=!online;
+ if(!online)$('syncDesktop').disabled=true;
 }
 function showService(info){
  if(!info){
@@ -360,6 +405,7 @@ function showService(info){
  if(operation||$('pid').textContent!==String(info.pid))$('serviceNote').textContent='';
  operation=null;
  serviceState('运行中',!saving);
+ showDesktop(info);
  $('pid').textContent=info.pid;
  $('startedAt').textContent=new Date(info.startedAt).toLocaleString('zh-CN',{hour12:false});
  const minutes=Math.max(0,Math.floor((Date.now()-info.startedAt)/60000));

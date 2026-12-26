@@ -7,6 +7,59 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { bridge } from '../src/free-bridge.mjs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { syncDesktop } from '../src/desktop.mjs';
+import { randomUUID } from 'node:crypto';
+
+async function fixture(t){
+  const dir=await mkdtemp(join(tmpdir(),'gateway-profile-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const id=randomUUID();
+  const index=join(dir,'_meta.json'),file=join(dir,id+'.json');
+  const meta={appliedId:id,entries:[{id,name:'OpenRouter-Free'}]};
+  const raw='{\r\n  "inferenceGatewayBaseUrl" : "http://127.0.0.1:6868",\r\n'+
+    '"inferenceProvider":"gateway","inferenceCredentialKind":"static",'+
+    '"inferenceGatewayApiKey":"opaque-test\\u0031","other":{"n":9007199254740993,"text":"示例 6868"}}\r\n';
+  await writeFile(index,JSON.stringify(meta));
+  await writeFile(file,raw);
+  return {dir,index,file,meta,raw};
+}
+
+test('sync replaces only port digits and preserves opaque key, precision, formatting and metadata',async t=>{
+  const {dir,index,file,meta,raw}=await fixture(t);
+  const sync=(port,running=async()=>false)=>syncDesktop(port,dir,running);
+  assert.deepEqual(await sync(38681,async()=>true),{status:'pending',port:6868});
+  assert.equal(await readFile(file,'utf8'),raw);
+  for(const port of [38681,38682,38780]){
+    assert.deepEqual(await sync(port),{status:'updated',port});
+    assert.equal(await readFile(file,'utf8'),raw.replace('6868',String(port)));
+    assert.deepEqual(await sync(port),{status:'matched',port});
+  }
+  assert.equal(await readFile(index,'utf8'),JSON.stringify(meta));
+});
+
+test('sync refuses ambiguous, inactive, malformed, nonlocal and concurrently edited profiles',async t=>{
+  const {dir,index,file,meta,raw}=await fixture(t);
+  const sync=(running=async()=>false)=>syncDesktop(38681,dir,running);
+  await writeFile(index,JSON.stringify({...meta,appliedId:null}));
+  assert.equal((await sync()).status,'inactive');
+  await writeFile(index,JSON.stringify({...meta,entries:[...meta.entries,...meta.entries]}));
+  assert.equal((await sync()).status,'manual');
+  await writeFile(index,JSON.stringify(meta));
+  assert.equal((await sync(async()=>{throw Error('opaque-test')})).status,'manual');
+  assert.equal(await readFile(file,'utf8'),raw);
+  for(const value of [raw.replace('6868','8080'),raw.replace('127.0.0.1','example.org'),raw.slice(0,100)]){
+    await writeFile(file,value);
+    assert.deepEqual(await sync(),{status:'manual'});
+    assert.equal(await readFile(file,'utf8'),value);
+  }
+  await writeFile(file,raw);
+  let count=0;
+  assert.equal((await sync(async()=>{
+    if(++count===2)await writeFile(file,raw+' ');
+    return false;
+  })).status,'changed');
+  assert.equal(await readFile(file,'utf8'),raw+' ');
+});
 
 // 用临时入口验证真实的 CMD → WScript → Node 链路，不占用用户端口或打开浏览器。
 test('Windows launcher passes the dashboard flag and system CA option from a spaced path',

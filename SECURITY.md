@@ -12,6 +12,16 @@ The local dashboard has no separate login. Other local users or processes may re
 - Keep TLS verification enabled. Model aliases cannot guarantee compatibility with every client feature.
 - If a key leaks, revoke and replace it immediately in OpenRouter and review recent usage.
 
+## Local port synchronization
+
+Duplicate detection checks the local HTTP response without sending credentials. Another process can imitate that response. If the old port is occupied by another app, pause requests until the address matches.
+
+On Windows, startup and **同步配置** check the applied **OpenRouter-Free** entry in `%LOCALAPPDATA%\Claude-3p\configLibrary`. This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
+
+The gateway accepts only a unique active static gateway profile on IPv4 loopback at 6868 or 38681–38780. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. Only the port digits change. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path or destination.
+
 ## Private reports
 
 If private vulnerability reporting is enabled, select **Security → Report a vulnerability** on GitHub. Otherwise, use an existing private channel to contact the maintainer. Include the version, impact and sanitized reproduction steps. Keep credentials and exploit details out of public issues.
+
+[S1]: https://claude.com/docs/third-party/claude-desktop/in-app-configuration "Claude Desktop in-app configuration"
