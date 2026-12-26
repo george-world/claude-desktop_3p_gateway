@@ -39,7 +39,7 @@ test('local, roaming and package libraries are discovered without searching unre
     await copyFile(index,join(library,'_meta.json'));
     const target=join(library,meta.appliedId+'.json');
     await copyFile(file,target);
-    assert.deepEqual(await manage(38681),{mode:'auto',status:'updated',port:38681});
+    assert.deepEqual(await manage(38681),{mode:'auto',library,status:'updated',port:38681});
     assert.equal(await readFile(target,'utf8'),raw.replace('6868','38681'));
     await rm(library,{recursive:true});
   }
@@ -51,7 +51,8 @@ test('multiple libraries pause sync, native selection persists and stale choices
   const preference=join(dir,'desktop.local.json');
   const env={LOCALAPPDATA:dir};
   let choice=dir;
-  const options={env,preference,running:async()=>false,pick:async()=>choice};
+  const starts=[];
+  const options={env,preference,running:async()=>false,pick:async current=>{starts.push(current);return choice}};
   const manage=desktopManager(options);
   const libs=['Claude','Claude-3p'].map(app=>join(dir,app,'configLibrary'));
   for(const library of libs){
@@ -60,19 +61,20 @@ test('multiple libraries pause sync, native selection persists and stale choices
     await copyFile(file,join(library,meta.appliedId+'.json'));
   }
   assert.deepEqual(await manage(38681),{mode:'auto',status:'ambiguous'});
-  assert.deepEqual(await manage(38681,'choose'),{mode:'custom',status:'ready',port:6868});
+  assert.deepEqual(await manage(38681,'choose'),{mode:'custom',library:dir,status:'ready',port:6868});
   assert.equal(await readFile(file,'utf8'),raw);
   choice='';
   assert.deepEqual(await manage(38681,'choose'),{notice:'cancelled'});
+  assert.deepEqual(starts,[undefined,dir]);
   choice=join(dir,'invalid');
   assert.deepEqual(await manage(38681,'choose'),{notice:'invalid'});
   assert.deepEqual(JSON.parse(await readFile(preference,'utf8')),{library:dir});
-  assert.deepEqual(await desktopManager(options)(38681),{mode:'custom',status:'updated',port:38681});
+  assert.deepEqual(await desktopManager(options)(38681),{mode:'custom',library:dir,status:'updated',port:38681});
   assert.equal(await readFile(file,'utf8'),raw.replace('6868','38681'));
   await rm(index);
   await rm(libs[1],{recursive:true});
   assert.deepEqual(await manage(38681),{mode:'custom',status:'missing'});
-  assert.deepEqual(await manage(38681,'auto'),{mode:'auto',status:'ready',port:6868});
+  assert.deepEqual(await manage(38681,'auto'),{mode:'auto',library:libs[0],status:'ready',port:6868});
   assert.equal(await readFile(join(libs[0],meta.appliedId+'.json'),'utf8'),raw);
   await assert.rejects(readFile(preference),{code:'ENOENT'});
 });

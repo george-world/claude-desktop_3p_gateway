@@ -43,7 +43,9 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #connection .setup{border-left:1px solid #dce4e8;padding-left:20px}
 @media(max-width:920px){#connection .setup{border:0;padding-left:0;margin-left:0}}
 #library{padding:12px 20px;border-top:1px solid #edf1f3}
-#libraryNotice{flex:1 1 200px;color:#87421d}
+#libraryDetails{flex:1 1 260px;min-width:0}
+#libraryPath{display:block;overflow-wrap:anywhere;user-select:all;color:#355364;font-size:13px}
+#libraryNotice{color:#87421d}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
@@ -81,23 +83,10 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div class="flex"><h1>请求监控</h1><small class="right" id="updated"></small><button id="pause">暂停统计</button></div>
 <section id="management" aria-label="网关管理">
 <div id="tabs" role="tablist" aria-label="管理选项">
-<button id="menuTitle" role="tab" aria-selected="true" aria-controls="routing">Claude Desktop 会话模型</button>
-<button id="serviceTitle" role="tab" aria-selected="false" aria-controls="service" tabindex="-1">网关进程</button>
+<button id="serviceTitle" role="tab" aria-selected="true" aria-controls="service">网关进程</button>
+<button id="menuTitle" role="tab" aria-selected="false" aria-controls="routing" tabindex="-1">Claude Desktop 会话模型</button>
 </div>
-<div id="routing" role="tabpanel" aria-labelledby="menuTitle">
-<div class="flex head"><small id="modelCount"></small>
-<button class="right" id="refreshPrices" disabled>刷新价格</button>
-<button class="primary" id="openAdd" disabled>＋ 添加模型</button></div>
-<div id="restart" role="alert" hidden>
-<div><strong>请完全退出并重新打开 Claude Desktop，更新模型列表</strong>
-<p id="restartText"></p><p>保持网关运行。在 Windows 系统托盘右键单击 Claude 图标，选择「退出」（Quit），再重新打开 Claude Desktop。</p></div>
-<button id="dismiss">我已重启</button>
-</div>
-<p id="feedback" role="alert" hidden></p>
-<div id="items" aria-label="已添加的模型"></div>
-<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。</footer>
-</div>
-<div id="service" role="tabpanel" aria-labelledby="serviceTitle" hidden>
+<div id="service" role="tabpanel" aria-labelledby="serviceTitle">
 <div class="flex head">
 <span class="badge" id="serviceState" role="status">正在连接</span>
 <div><small>进程 PID</small><b id="pid">—</b></div>
@@ -118,9 +107,22 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 </div>
 <div id="library" class="flex" hidden>
 <strong>配置目录</strong><span id="libraryMode" class="badge running"></span>
-<small role="status" id="libraryNotice"></small>
+<div id="libraryDetails"><code id="libraryPath"></code><small role="status" id="libraryNotice"></small></div>
 <button id="chooseLibrary" disabled>选择目录…</button><button id="autoLibrary" disabled>重新探测</button>
 </div>
+</div>
+<div id="routing" role="tabpanel" aria-labelledby="menuTitle" hidden>
+<div class="flex head"><small id="modelCount"></small>
+<button class="right" id="refreshPrices" disabled>刷新价格</button>
+<button class="primary" id="openAdd" disabled>＋ 添加模型</button></div>
+<div id="restart" role="alert" hidden>
+<div><strong>请完全退出并重新打开 Claude Desktop，更新模型列表</strong>
+<p id="restartText"></p><p>保持网关运行。在 Windows 系统托盘右键单击 Claude 图标，选择「退出」（Quit），再重新打开 Claude Desktop。</p></div>
+<button id="dismiss">我已重启</button>
+</div>
+<p id="feedback" role="alert" hidden></p>
+<div id="items" aria-label="已添加的模型"></div>
+<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。</footer>
 </div>
 </section>
 <dialog id="addDialog" aria-labelledby="addTitle">
@@ -428,6 +430,8 @@ function showDesktop(info){
  $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
  $('library').hidden=!state?.mode;
  $('libraryMode').textContent=state?.mode==='custom'?'手动指定':'自动探测';
+ const path=state?.library||(state?.status==='ambiguous'?'有多个匹配目录':state?.mode?'未确认目录':'');
+ if($('libraryPath').textContent!==path)$('libraryPath').textContent=path;
  $('autoLibrary').textContent=state?.mode==='custom'?'恢复自动探测':'重新探测';
  $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
 }
@@ -445,7 +449,7 @@ async function desktopAction(action){
   if(!res.ok)throw Error();
   const result=await res.json();
   if(result.notice){
-   note.textContent=({cancelled:'已取消，原设置保持不变。',invalid:'目录无效或未应用 OpenRouter-Free。已保留原设置。',pickerError:'无法选择或保存目录，请检查 Windows 窗口和文件权限。'})[result.notice];
+   note.textContent=({cancelled:'已取消，原设置保持不变。',invalid:'目录无效或未应用 OpenRouter-Free。已保留原设置。',pickerError:'无法打开目录窗口，请检查 Windows PowerShell 是否可用。',pickerTimeout:'选择窗口已超时，请重新选择。',saveError:'无法保存目录，请检查网关 config 文件夹的写入权限。'})[result.notice];
   }else{
    data.service.desktop=result;
    note.textContent=action==='choose'?'已保存目录。此次选择未修改 Claude 配置。':'';

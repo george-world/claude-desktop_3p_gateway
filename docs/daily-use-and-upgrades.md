@@ -17,7 +17,7 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **Claude Desktop 会话模型**. Select **网关进程** to check the address, manage the process or choose a configuration folder. Statistics and request history remain visible on both tabs.
+The dashboard opens on **网关进程** to show the gateway address, process controls and configuration folder. Select **Claude Desktop 会话模型** to manage models. Statistics and request history remain visible on both tabs.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
@@ -39,7 +39,7 @@ On Windows, look under **网关进程 → 配置目录**. Automatic detection ch
 
 Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新探测** to check again after moving or setting up a profile.
 
-1. Select **选择目录…**. In the Windows folder picker, choose the folder containing `_meta.json` and the profile JSON files. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
+1. Check the full path next to **配置目录**. Select **选择目录…** to open the Windows picker at the last verified folder when available. Choose the folder containing `_meta.json` and the profile JSON files. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
 2. Check for **手动指定**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
 3. Choosing a folder only validates it. To apply the port, quit Claude and select **更新网关地址**, or start the gateway again with Claude closed.
 4. If the folder moves, select it again. **恢复自动探测** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.

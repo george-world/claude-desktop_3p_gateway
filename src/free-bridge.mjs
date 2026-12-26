@@ -45,11 +45,15 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   let closing = false, messages = 0;
-  let syncing;
+  let syncing, desktopVersion=0;
   // 启动和手动重试共用同一任务。端口始终来自本实例，不接受浏览器指定的地址。
   function updateDesktop(action='sync'){
     syncing=sync(server.address().port,action).then(result=>{
-      if(!result.notice)service.desktop=result;
+      if(!result.notice){
+        service.desktop=result;
+        // 同端口、同状态也可能切换了目录。用版本号刷新其他标签页，不在响应头携带路径。
+        desktopVersion++;
+      }
       return result;
     }).finally(()=>{syncing=null});
     return syncing;
@@ -190,7 +194,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return json(200,catalog.models);
         }
         if (path === '/dashboard/data') {
-          const tag = monitor.etag(revision+'-'+(service.desktop?.status??'checking')+'-'+(service.desktop?.port??'')+'-'+(service.desktop?.mode??''));
+          const tag = monitor.etag(revision+'-'+desktopVersion);
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
           return json(200, {...monitor.snapshot(),menu:menu(),service});

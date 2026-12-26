@@ -110,21 +110,33 @@ export async function syncDesktop(port,library,running=desktopRunning){
   return applyPort(port,await inspect(library),running);
 }
 
-// 路径只来自本机原生选择器，浏览器不能传入任意文件系统路径。
-async function pickLibrary(){
+// 后台网关没有可见的父窗口。用置顶的透明窗体承载选择器，避免对话框留在浏览器后方。
+// 初始目录只使用上次已验证的本机路径，不把路径拼入命令行。
+async function pickLibrary(current){
   const script=`
     $ErrorActionPreference='Stop'
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
     Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    $owner=New-Object System.Windows.Forms.Form
+    $owner.StartPosition='CenterScreen'
+    $owner.ShowInTaskbar=$true
+    $owner.Text='Claude Gateway'
+    $owner.Opacity=0
+    $owner.TopMost=$true
     $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description='Select the Claude configLibrary folder containing _meta.json'
+    $dialog.Description='请选择包含 _meta.json 的 Claude 配置目录（configLibrary）'
     $dialog.ShowNewFolderButton=$false
+    if($env:GATEWAY_PICKER_START){$dialog.SelectedPath=$env:GATEWAY_PICKER_START}
     try {
-      if($dialog.ShowDialog() -eq 'OK'){[Console]::Write($dialog.SelectedPath)}
-    } finally {$dialog.Dispose()}
+      $owner.Show()
+      $owner.Activate()
+      if($dialog.ShowDialog($owner) -eq 'OK'){[Console]::Write($dialog.SelectedPath)}
+    } finally {$dialog.Dispose();$owner.Dispose()}
   `;
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
-    ['-NoProfile','-STA','-NonInteractive','-Command',script],{windowsHide:true,timeout:120000});
+    ['-NoProfile','-STA','-NonInteractive','-Command',script],
+    {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||''}});
   return stdout;
 }
 
@@ -133,13 +145,16 @@ export function desktopManager({
   env=process.env, preference=fileURLToPath(new URL('../config/desktop.local.json',import.meta.url)),
   pick=pickLibrary, running=desktopRunning
 }={}){
+  let current;
   return async (port,action='sync')=>{
     if(!managedPort(port)||(!env.LOCALAPPDATA&&!env.APPDATA))return {status:'unsupported'};
     let mode='auto';
     try{
       let profile;
       if(action==='choose'){
-        const library=await pick();
+        let library;
+        try{library=await pick(current)}
+        catch(error){return {notice:error.killed?'pickerTimeout':'pickerError'}}
         if(!library)return {notice:'cancelled'};
         profile=await inspect(library);
         if(profile.status)return {notice:'invalid'};
@@ -159,11 +174,15 @@ export function desktopManager({
           profile=await inspect(JSON.parse(saved).library);
         }else profile=await detect(env);
       }
+      // 不返回配置内容或候选目录列表。仅展示通过配置校验的唯一目录。
+      current=profile.library;
       if(profile.status)return {mode,status:profile.status};
-      if(action!=='sync')return {mode,status:profile.old===port?'matched':'ready',port:profile.old};
-      return {mode,...await applyPort(port,profile,running)};
+      const result=action==='sync'?await applyPort(port,profile,running):
+        {status:profile.old===port?'matched':'ready',port:profile.old};
+      return {mode,library:current,...result};
     }catch{
-      if(action==='choose')return {notice:'pickerError'};
+      if(action==='choose')return {notice:'saveError'};
+      current=undefined;
       return {mode,status:'manual'};
     }
   };
