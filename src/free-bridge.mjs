@@ -26,6 +26,8 @@ const assets = new Map([
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
 ]);
+// IDs become part of an alias and a price lookup path. Accept one provider/model
+// pair and reserve router aliases for the built-in routes.
 function concreteModel(id) {
   return typeof id === 'string' && id.length <= 200 && !/sk-or-|^openrouter(?:-free)?\//i.test(id)
     && /^[a-z0-9][\w.-]*\/[a-z0-9][\w.+-]*(?::free)?$/i.test(id);
@@ -40,6 +42,7 @@ function entry(id) {
 }
 
 // Persist only explicitly added IDs. Missing files default to free only. Reject malformed files.
+// Keep the file URL alongside the IDs so later edits replace the same file.
 export async function loadPicker(file) {
   let ids = [];
   try { ids = JSON.parse(await readFile(file,'utf8')); }
@@ -50,6 +53,8 @@ export async function loadPicker(file) {
 
 // Create an unbound HTTP server with an injectable upstream for tests.
 // The caller chooses the port so tests can run alongside the desktop gateway.
+// The optional monitor enables management endpoints. A log callback alone
+// lets a caller observe inference without exposing the dashboard.
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
@@ -58,6 +63,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   // cancel those lookups but must wait for the final JSONL writes to finish.
   const shutdown = new AbortController();
   const background = new Set();
+  // A quota read can outlive the row that scheduled it. Track both lifetimes
+  // so a new process cannot race an older snapshot write.
   function track(task) {
     background.add(task);
     task.then(() => background.delete(task), () => background.delete(task));
@@ -76,6 +83,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     }).finally(()=>{syncing=null});
     return syncing;
   }
+  // Duration and HTTP status are frozen before this step. Metadata enrichment
+  // must never add time to the reported inference latency or resend the prompt.
   async function finalize(row, sent, auth) {
     if (sent && monitor){
       const refresh = track(monitor.afterRequest(auth,send,freeRoute(row.route)));
@@ -99,6 +108,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   const menu = () => ({ revision, ids:picker.ids });
   // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
   let catalog, pendingCatalog;
+  // Exclude models that explicitly lack text output. Older records may omit
+  // modality information, so absence alone is insufficient to exclude an ID.
   async function loadCatalog() {
     const response = await send('https://openrouter.ai/api/v1/models', {
       redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000)
@@ -149,12 +160,15 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (path === '/dashboard/service') {
           const action = selection?.action;
           if (!['stop','restart','sync','choose','auto'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
+          // A tab can outlive its process and reconnect to the same port after a restart.
           if (selection.instance !== service.instance) return fail(409,'Gateway changed');
           if (syncing) return fail(409,'Gateway busy');
           if (['sync','choose','auto'].includes(action)){
             if(!sync)return fail(400,'Sync unavailable');
             return json(200,await updateDesktop(action,selection.language==='zh-CN'?'zh-CN':'en'));
           }
+          // Finish active inference and menu edits normally. Only optional lookups can
+          // be interrupted safely once the response has been forwarded.
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
           // Register before draining in case the browser closes the tab mid-stop.
@@ -246,6 +260,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return json(200,catalog.models);
         }
         if (path === '/dashboard/data') {
+          // Menu edits and desktop synchronization can change this response without
+          // adding any inference records to the history.
           const tag = monitor.etag(revision+'-'+desktopVersion);
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
@@ -286,6 +302,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       try { input = JSON.parse(Buffer.concat(chunks).toString()); }
       catch { return fail(400,'Invalid JSON'); }
       // Validate the selected alias and messages array before calling the upstream.
+      // Resolve the alias against the current local menu on every request. A removed
+      // alias from an old chat must fail instead of changing its route silently.
       const selected = input?.model === alias ? free : picker.ids.find(id=>entry(id).id===input?.model);
       if (!selected || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
       // Forward only client-defined tools with input schemas. Reject unsupported server tools.
@@ -304,6 +322,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return json(429,{type:'error',error:{type:'rate_limit_error',
             message:'Daily free quota exhausted. Resets at '+new Date(reset).toISOString()+'. No inference request was sent.'}});
         }
+        // The client may have disconnected while this request waited for a quota read.
         if(res.destroyed)return;
       }
       const body = {model:row.route};
@@ -333,6 +352,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       res.writeHead(response.status,headers);
       if (!response.body) return res.end();
       // Respect downstream backpressure while forwarding response chunks as they arrive.
+      // Use the actual response type. A streaming request can receive a JSON error.
       const streaming = /^text\/event-stream/i.test(headers['content-type']);
       row.stream = streaming;
       await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start, freeRoute(selected)), res);

@@ -7,6 +7,8 @@ export function classify429(event,free){
   const metadata=error?.metadata??{};
   const reason=[error?.message,error?.type,error?.code,metadata.limit_source,metadata.reason]
     .filter(value=>typeof value==='string').join(' ').replace(/[_-]/g,' ');
+  // Provider errors can quote their own daily limits. Give provider attribution
+  // precedence over words that would otherwise imply account exhaustion.
   if(metadata.provider_name||metadata.provider||/upstream|provider returned error/i.test(reason))return 'provider';
   if(free && /\b(daily|per day|requests?\/day|rpd)\b/i.test(reason))return 'daily';
   if(/\b(per (?:1 )?min(?:ute)?|requests?\/min(?:ute)?|rpm|tpm)\b/i.test(reason))return 'minute';
@@ -21,6 +23,7 @@ function usage(row, data) {
   if (valid(data?.input_tokens)) {
     const total = [data.input_tokens, data.cache_read_input_tokens, data.cache_creation_input_tokens]
       .filter(valid).reduce((sum, n) => sum + n, 0);
+    // Later events may omit cache counters. Preserve the largest observed total.
     row.input = Math.max(row.input ?? 0, total);
   }
   if (valid(data?.output_tokens)) row.output = data.output_tokens;
@@ -33,6 +36,7 @@ function modelName(value) {
   if (/^[\w.-]+\/[\w.:@+/-]+$/.test(value)) return value;
 }
 
+// The ID can enter both a log record and a lookup URL. Restrict its shape and size.
 export function generationId(value) {
   return typeof value === 'string' && /^gen-[\w-]{1,150}$/.test(value) ? value : undefined;
 }
@@ -52,6 +56,7 @@ export async function lookupGeneration(row, auth, send, shutdown = new AbortCont
     });
     if (!response.ok) {
       await response.body?.cancel();
+      // Indexing can lag behind generation. Other errors end the lookup immediately.
       if (response.status === 404) continue;
       break;
     }
@@ -70,6 +75,7 @@ export function observeResponse(row, streaming, start = performance.now(), free 
   const limit = 1024 * 1024;
   let overflow = false;
 
+  // Skip frames that cannot be parsed. The caller still forwards the original bytes.
   function inspect(text) {
     try {
       const event = JSON.parse(text);
@@ -79,6 +85,7 @@ export function observeResponse(row, streaming, start = performance.now(), free 
       }
       if (event?.type === 'error') row.outcome = 'error';
       if (streaming && event?.type === 'message_delta') usage(row, event.usage);
+      // Heartbeat and message headers arrive before content and must not set first latency.
       if (streaming && event?.type === 'content_block_delta' && row.first == null) {
         row.first = Math.round(performance.now() - start);
       }
@@ -92,6 +99,8 @@ export function observeResponse(row, streaming, start = performance.now(), free 
     }
   }
 
+  // JSON needs one complete document. SSE can release completed events while
+  // holding just the unfinished suffix for the next chunk.
   function consume(text, end = false) {
     if (!streaming) {
       if (overflow) return;

@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 # Include only the listed files to exclude personal settings, logs and old archives.
 # Keep relative paths intact for the launcher, tests and documentation links.
+# When adding an asset, update the HTTP allowlist and this archive list together.
 $files = @(
   'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'Start-Claude-Gateway(OpenRouter-Free).cmd', 'package.json', 'package-lock.json',
   'src/free-bridge.mjs', 'src/request-log.mjs', 'test/bridge.test.mjs', 'test/config.test.mjs',
@@ -21,6 +22,8 @@ $dist = Join-Path $root 'dist'
 $zipPath = Join-Path $dist 'OpenRouter-Bridge.zip'
 # Stage the archive in the destination directory before replacing the previous build.
 $temp = Join-Path $dist ([IO.Path]::GetRandomFileName())
+# Create mode reserves the staging path. Cleanup begins only after this open
+# succeeds, so an existing file at a colliding name is left untouched.
 $zip = [IO.Compression.ZipFile]::Open($temp, 'Create')
 try {
   try {

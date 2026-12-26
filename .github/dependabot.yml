@@ -2,6 +2,7 @@ version: 2
 # Review monthly GitHub Actions updates through pull requests.
 updates:
   - package-ecosystem: github-actions
+    # The root entry covers workflow references under .github/workflows.
     directory: "/"
     schedule:
       interval: monthly

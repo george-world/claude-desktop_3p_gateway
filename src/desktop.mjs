@@ -33,6 +33,8 @@ async function inspect(library){
     const index=join(library,'_meta.json');
     const meta=await regularFile(index);
     const {entries,appliedId}=JSON.parse(meta);
+    // The display name selects a profile and appliedId confirms it is active.
+    // Never rewrite a similarly named profile in an inactive library.
     const matches=entries.filter(e=>e.name==='OpenRouter-Free');
     if(!matches.length)return {status:'missing'};
     if(matches.length!==1 || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(matches[0].id))
@@ -48,6 +50,8 @@ async function inspect(library){
        (!managedPort(old)&&old!==legacyPort))return {status:'manual'};
 
     // Replace only the unique port substring to preserve large numbers, escapes, credentials and formatting.
+    // Require one literal match whose digits agree with the parsed value. Ambiguous
+    // or escaped representations need manual review to preserve unrelated bytes.
     const fields=[...text.matchAll(/"inferenceGatewayBaseUrl"\s*:\s*"http:\/\/127\.0\.0\.1:(\d+)"/g)];
     if(fields.length!==1 || Number(fields[0][1])!==old)return {status:'manual'};
     const pos=fields[0].index+fields[0][0].length-1-fields[0][1].length;
@@ -58,6 +62,7 @@ async function inspect(library){
 async function applyPort(port,profile,running){
   if(profile.status)return {status:profile.status};
   const {library,index,meta,file,bytes,text,pos,old,length}=profile;
+  // A matching profile requires no write and can be checked while Claude is open.
   if(old===port)return {status:'matched',port};
   try{
     const next=text.slice(0,pos)+port+text.slice(pos+length);
@@ -92,6 +97,7 @@ async function candidates({LOCALAPPDATA:local,APPDATA:roaming}){
       roots.push(join(cache,'Local'),join(cache,'Roaming'));
     }
   }
+  // Cache roots can overlap. Deduplicate Windows paths before counting valid libraries.
   const paths=new Map();
   for(const root of roots)for(const app of ['Claude-3p','Claude']){
     const path=join(root,app,'configLibrary');
@@ -207,6 +213,8 @@ export function desktopManager({
     let mode='auto';
     try{
       let profile;
+      // Validate a new selection before replacing the preference. Cancellation and
+      // invalid selections must leave the last working choice intact.
       if(action==='choose'){
         let library;
         try{library=await pick(current,language)}
@@ -233,6 +241,8 @@ export function desktopManager({
       // Expose only the verified directory, never candidate lists or profile contents.
       current=profile.library;
       if(profile.status)return {mode,status:profile.status};
+      // Choosing a folder or rescanning only reports readiness. The sync action
+      // performs the additional running-process and file consistency checks.
       const result=action==='sync'?await applyPort(port,profile,running):
         {status:profile.old===port?'matched':'ready',port:profile.old};
       return {mode,library:current,...result};

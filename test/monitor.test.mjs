@@ -17,6 +17,7 @@ test('free gate uses the latest quota even when an older read finishes last', as
   const monitor = await createMonitor(await folder(t));
   const slow = Promise.withResolvers();
   const first = monitor.refresh('mock', () => slow.promise);
+  // Start waiting before the second lookup wins, as a concurrent free request would.
   const gate = monitor.freeReset('mock');
   await monitor.refresh('mock', async () => quotaReply(10));
   slow.resolve(quotaReply(8));
@@ -25,6 +26,7 @@ test('free gate uses the latest quota even when an older read finishes last', as
   await monitor.drain();
 });
 
+// Reopen the log from disk. The live in-memory list alone would hide a merged line.
 test('a partial last line cannot swallow the next request after restart', async t => {
   const dir = await folder(t);
   const file = join(dir,'requests.jsonl');
@@ -42,6 +44,7 @@ test('quota refresh batches free completions and reuses recent paid snapshots', 
   const slow = Promise.withResolvers();
   let calls = 0;
   const send = async () => ++calls === 1 ? slow.promise : quotaReply(10);
+  // Hold the first read open until every completion has joined the same burst.
   const burst = Array.from({length:8}, () => monitor.afterRequest('mock',send,true));
   const gate = monitor.freeReset('mock',send);
   slow.resolve(quotaReply(2));
@@ -63,6 +66,8 @@ async function folder(t) {
 }
 
 test('paid snapshot reuse expires after 30 seconds or at UTC midnight', async t => {
+  // Start 40 seconds before midnight so time-to-live and day rollover can be
+  // tested independently without sleeping.
   const start=Date.parse('2026-12-26T23:59:20Z');
   t.mock.timers.enable({apis:['Date'],now:start});
   const monitor=await createMonitor(await folder(t));
@@ -101,6 +106,8 @@ test('missing newline counts toward rotation without prepending a blank line to 
 test('restart cancels an unfinished generation lookup and preserves the completed row', {timeout:5000}, async t => {
   const dir = await folder(t);
   const monitor = await createMonitor(dir);
+  // The lookup signals when it starts and only settles on cancellation. This makes
+  // a restart that accidentally waits for normal completion fail by timeout.
   const lookup = Promise.withResolvers();
   const server = bridge(async (url,options) => {
     if (url.endsWith('/key')) return quotaReply(1);
@@ -125,6 +132,7 @@ test('restart cancels an unfinished generation lookup and preserves the complete
   assert.equal(result.status,202);
   await restarted;
   assert.equal(signal.aborted,true);
+  // Check what the replacement process can restore after the restart event.
   const rows=(await createMonitor(dir)).snapshot().rows;
   assert.equal(rows.length,1);
   assert.equal(rows[0].model,'unknown');
@@ -141,6 +149,7 @@ test('failed menu replacement removes staging files and preserves the revision',
   await listenOnce(server,0);
   const origin='http://127.0.0.1:'+server.address().port;
   const menu=async()=> (await (await fetch(origin+'/dashboard/data')).json()).menu;
+  // A failed rename must preserve both IDs and the revision seen by other tabs.
   const initial=await menu();
   const result=await fetch(origin+'/dashboard/model',{method:'POST',
     headers:{origin,'content-type':'application/json'},
@@ -150,6 +159,7 @@ test('failed menu replacement removes staging files and preserves the revision',
   assert.deepEqual(await readdir(dir),['models.local.json']);
 });
 
+// Provider attribution takes precedence even if the provider mentions a daily limit.
 test('429 classification needs explicit evidence and never labels paid requests as free exhaustion',()=>{
   assert.equal(classify429({error:{message:'Rate limit exceeded: free-models-per-day'}},true),'daily');
   assert.equal(classify429({error:{message:'Daily limit reached'}},false),'unknown');
@@ -159,6 +169,8 @@ test('429 classification needs explicit evidence and never labels paid requests 
   assert.equal(classify429({error:{message:'Rate limit exceeded'}},true),'unknown');
 });
 
+// Use two dummy credentials to separate per-key enforcement from the single
+// dashboard snapshot. Count inference calls separately from quota checks.
 test('zero free quota blocks only free routes for the same credential and never retries a paid 429',async t=>{
   const dir=await folder(t),monitor=await createMonitor(dir);
   const calls=[];
@@ -215,6 +227,7 @@ test('free gate expires at UTC midnight, revalidates after restart and fails ope
   assert.equal(await monitor.freeReset('key',empty),midnight);
   assert.equal(resetAt(start),midnight);
   await monitor.finish({time:new Date().toISOString(),outcome:'error'});
+  // Reconstruct state using the same directory and a fresh in-memory cache.
   const restored=await createMonitor(dir);
   assert.equal(restored.snapshot().quota.remaining,0);
   assert.equal(await restored.freeReset('new-key',unavailable),null);
@@ -226,6 +239,8 @@ test('free gate expires at UTC midnight, revalidates after restart and fails ope
 });
 
 for (const action of ['stop','restart']) test('dashboard controls only the current idle gateway: '+action, async t => {
+  // Hold the upstream response open while checking that service controls reject
+  // shutdown during inference, then release it to exercise the idle path.
   const started=Promise.withResolvers(), release=Promise.withResolvers();
   const server=bridge(async () => {
     started.resolve();
@@ -260,6 +275,7 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   t.after(()=>idle.destroy());
   await once(idle,'connect');
   idle.write('GET /dashboard HTTP/1.1\r\n');
+  // Subscribe before sending the command. A fast close can precede receipt of the body.
   const closed=once(server,'close');
   let result;
   for(let i=0;i<100;i++){
@@ -278,6 +294,7 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   assert.equal(restarted,action==='restart');
 });
 
+// Use the ephemeral listener port to detect accidental use of the default address.
 test('sync uses the actual listener, rejects foreign origins and refreshes cached dashboard data',async t=>{
   const calls=[];
   const server=bridge(fetch,null,await createMonitor(await folder(t)),{ids:[]},async port=>{
@@ -301,6 +318,7 @@ test('sync uses the actual listener, rejects foreign origins and refreshes cache
   assert.equal((await (await fetch(base+'/dashboard/config')).json()).inferenceGatewayBaseUrl,base);
 });
 
+// The browser can request a picker. Only its native result may select a path.
 test('directory actions require local confirmation and never forward browser paths',async t=>{
   const calls=[];
   const server=bridge(fetch,null,await createMonitor(await folder(t)),{ids:[]},async (...args)=>{
@@ -326,6 +344,7 @@ test('directory actions require local confirmation and never forward browser pat
 
 test('serial rotation bounds history and restores the newest requests', async t => {
   const dir = await folder(t);
+  // Use a tiny per-file budget to exercise rotation with only a few concurrent writes.
   const monitor = await createMonitor(dir, 220);
   await Promise.all(Array.from({length: 6}, (_, i) => monitor.finish({
     time: new Date(i * 1000).toISOString(), requestId: String(i), model: 'vendor/model', outcome: 'ok'
@@ -341,6 +360,7 @@ test('serial rotation bounds history and restores the newest requests', async t 
 
 test('dashboard handles delayed quota and never returns other key fields', async t => {
   const monitor = await createMonitor(await folder(t));
+  // The extra label acts as a sentinel for accidental exposure of the full key response.
   const send = async () => Response.json({data: {label:'never-display',free_model_daily_requests:{used:3,limit:50}}});
   await monitor.refresh('mock', send);
   assert.equal(monitor.snapshot().quota.remaining, 47);
@@ -350,6 +370,7 @@ test('dashboard handles delayed quota and never returns other key fields', async
   assert.equal(monitor.snapshot().quota.remaining, 47);
 });
 
+// Capture successful and failed lookups to catch fallback catalog requests as well.
 test('manual prices fetch only a saved model without credentials, cache or catalog fallback', async t => {
   const calls=[];
   const picker={ids:[]};
@@ -431,6 +452,7 @@ test('Desktop menu starts free and routes only explicitly added aliases per requ
   for (const invalid of ['openrouter/auto',alias,'bad','x/y,z','vendor/sk-or-mock',null])
     assert.equal((await choose(invalid)).status,400);
   assert.equal((await choose('vendor/test',base,false)).status,400);
+  // A menu update invalidates the dashboard ETag even without a new history row.
   const tag = (await fetch(base+'/dashboard/data')).headers.get('etag');
   const added = await choose('vendor/test');
   assert.equal(added.status,200);
@@ -466,6 +488,8 @@ for (const stream of [true,false]) test('monitor timing, tokens and dashboard AP
     if (url.endsWith('/key')) return Response.json({data:{free_model_daily_requests:{used:1,limit:50,remaining:49}}});
     assert.equal(monitor.snapshot().rows[0].outcome, 'running');
     if (!stream) return Response.json(message);
+    // Output counts are cumulative. The final event replaces the earlier count,
+    // while the cached input tokens from message_start still contribute to input.
     const events = [{type:'message_start', message}, {type:'content_block_delta'},
       {type:'message_delta',usage:{output_tokens:12}}, {type:'message_delta',usage:{output_tokens:15}}];
     return new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
@@ -482,6 +506,7 @@ for (const stream of [true,false]) test('monitor timing, tokens and dashboard AP
   for(let i=0; i<100 && !monitor.snapshot().bytes; i++) await new Promise(r=>setTimeout(r,10));
   const state = await (await fetch(base+'/dashboard/data')).json();
   const [row] = state.rows;
+  // The fixture reports 25 direct input tokens plus 5 cache reads.
   assert.equal(row.input,30);
   assert.equal(row.output,stream?15:9);
   assert.equal(row.model,'vendor/test');

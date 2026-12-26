@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 
 const dayMs=86400000;
+// Only explicit free aliases share this gate. Pricing metadata can change independently.
 export const freeRoute=id=>id==='openrouter/free'||id?.endsWith(':free');
+// All persisted times and reset boundaries use Unix milliseconds.
 export const resetAt=at=>at-at%dayMs+dayMs;
 
 // Keep only numeric counters. Cross-day and inconsistent responses cannot block a request.
@@ -20,6 +22,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   const file = join(dir, 'requests.jsonl');
   const previous = join(dir, 'previous.jsonl');
   await mkdir(dir, { recursive: true });
+  // Recover each complete record separately. Account for every on-disk byte,
+  // including skipped rows, when deciding whether the next append must rotate.
   async function load(path) {
     let raw;
     try { raw = await readFile(path, 'utf8'); }
@@ -38,6 +42,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   }
   let current = await load(file);
   let older = await load(previous);
+  // Log appends, rotation and snapshot writes share one queue. A rejected write
+  // must be handled locally so the next operation can still run.
   let pending = Promise.resolve();
   const quotaFile=join(dir,'free-quota.json');
   let quota = null;
@@ -66,6 +72,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     const ticket = ++sequence;
     const key=fingerprint(auth);
     const account=accounts.get(key)??{};
+    // Bound the number of credential fingerprints retained for the life of the process.
     if(accounts.size>=64&&!accounts.has(key))accounts.delete(accounts.keys().next().value);
     accounts.set(key,account);
     account.ticket=ticket;
@@ -98,6 +105,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     return account.trailing;
   }
 
+  // Timestamp the start of the lookup. Discard a reply crossing midnight because
+  // its counters could belong to either UTC day.
   async function readQuota(auth,send,ticket,account){
     const at=Date.now();
     try {
@@ -118,6 +127,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
       }
       return daily;
     } catch {
+      // Keep the last readable display snapshot on failure, but clear the affected
+      // credential's enforcement state so OpenRouter can decide the next request.
       if(ticket===sequence)quotaError=true;
       if(account.ticket===ticket)account.quota=null;
       return null;
@@ -153,6 +164,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     return null;
   }
 
+  // Queue one final record after optional metadata lookups. The returned promise
+  // settles after the write attempt and cache invalidation.
   function finish(row) {
     const line = JSON.stringify(row);
     console.log(line);
@@ -185,6 +198,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
 
   // Return display fields only. Exclude headers, generation IDs and model responses.
   function snapshot() {
+    // A row with a duration has finished forwarding and may still be awaiting
+    // metadata. Only rows without a final duration should appear as running.
     const rows = [...active.values(), ...current.rows, ...older.rows].map(row => ({
       time: row.time, model: row.model, status: row.status, input: row.input, output: row.output,
       outcome: active.has(row.requestId) && row.duration == null ? 'running' : row.outcome, duration: row.duration,
@@ -194,6 +209,8 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     return { rows, quota, quotaError, warning, bytes: current.size + older.size, cap: limit * 2 };
   }
   // Model changes must invalidate snapshots even when they do not generate log entries.
+  // Active rows can change between chunks without a disk write. Disable conditional
+  // responses until the final records have been published.
   const etag = (revision = '') => active.size ? null : '"' + epoch + '-' + version + '-' + revision + '"';
   return {
     start: row => active.set(row.requestId, row),

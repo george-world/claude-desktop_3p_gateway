@@ -15,6 +15,7 @@ function selectTab(selected){
 for(const [index,tab] of tabs.entries()){
  tab.onclick=()=>selectTab(tab);
  tab.onkeydown=event=>{
+  // Arrow keys wrap within the tab list, which has one keyboard focus stop.
   const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
   if(next===undefined)return;
   event.preventDefault();
@@ -27,17 +28,22 @@ const ms = n => Number.isFinite(n) ? decimal(n/1000,2)+' s' : '—';
 const day = () => new Date().toISOString().slice(0,10);
 const clock = time => new Date(time).toLocaleTimeString(locale,{hour12:false});
 const names = () => ({running:t('running'),ok:t('ok'),rejected:t('rejected'),error:t('error'),interrupted:t('interrupted')});
+// Polling can advance data while paused. Filters and pagination keep using
+// displayed until the user resumes statistics.
 let data = {rows:[]}, page=1, paused=false, busy=false, tag=null;
+// The menu holds saved IDs and a revision. The optional catalog supplies candidates.
 let menu, saving=false, catalog=[], loading=false;
 const dialog=$('addDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
 await initLanguage(redraw);
+// The modal makes the page behind it inert. Keep errors inside the active dialog.
 function feedback(message){
  const el=$(dialog.open?'dialogError':'feedback');
  el.textContent=message;
  el.hidden=!message;
 }
+// Persist actions and IDs so each tab can translate the reminder independently.
 function notice(message){
  lastNotice=message;
  let text='';
@@ -57,10 +63,13 @@ $('dismiss').onclick=()=>{
  notice('');
  try{localStorage.removeItem(restartKey)}catch{}
 };
+// Convert per-token quotes to prices per million. Reject blank strings before
+// numeric conversion, since an empty string would otherwise look free.
 function rate(value){
  if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||Number(value)<0)return t('unknown');
  return '$'+Number((Number(value)*1e6).toPrecision(8));
 }
+// A zero quote alone does not establish that a model uses the free routing policy.
 function pricing(m){
  const input=rate(m.input),output=rate(m.output);
  if(input==='$0'&&output==='$0')return m.id.endsWith(':free')?t('free'):t('zero');
@@ -101,6 +110,8 @@ function showPrice(id){
    fee.append(warning);
   }
 }
+// Rebuild controls after edits or language changes. Workers can update individual
+// price cells without losing focus on unrelated rows during a batch.
 function showMenu(value){
  menu=value;
  $('openAdd').disabled=!menu||saving||loading||refreshing;
@@ -146,6 +157,8 @@ function showMenu(value){
  }
  if(dialog.open)listModels($('model').value);
 }
+// Keep manual entry available if the catalog is offline. The gateway validates
+// the submitted ID before saving it.
 function listModels(filter=''){
  const select=$('choices'), term=filter.trim().toLowerCase(), id=$('model').value.trim();
  const matches=catalog.filter(m=>!menu?.ids.includes(m.id)&&(m.id+' '+m.name).toLowerCase().includes(term));
@@ -168,6 +181,7 @@ async function loadModels(){
  try{
   const res=await fetch('/dashboard/models',{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!res.ok)throw Error();
+  // The catalog may be cached. Use its original timestamp for price comparisons.
   const at=Number(res.headers.get('X-Catalog-Updated-At'));
   if(!at)throw Error();
   catalog=await res.json();
@@ -178,6 +192,8 @@ async function loadModels(){
 $('refreshPrices').onclick=async()=>{
  if(refreshing||!menu?.ids.length)return;
  refreshing=true;feedback('');
+ // Freeze the batch at click time. Workers recheck membership before each lookup
+ // because another tab can remove a model while its request is queued.
  const queue=[...menu.ids];
  $('refreshPrices').textContent=t('refreshing');
  showMenu(menu);
@@ -207,6 +223,7 @@ dialog.oncancel=e=>{if(saving)e.preventDefault()};
 $('retry').onclick=()=>loadModels();
 $('model').oninput=()=>{feedback('');listModels($('model').value)};
 $('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels()};
+// Submit the displayed revision. A conflicting edit requires a fresh menu.
 async function changeModel(model,action){
  if(!menu||saving)return;
  const add=action==='add';
@@ -229,6 +246,7 @@ async function changeModel(model,action){
   try{localStorage.setItem(restartKey,message)}catch{}
   $('restart').scrollIntoView({block:'nearest'});
  }catch(error){
+  // Only validation failures leave the current revision safe to reuse.
   if(error.message!=='400')menu=null;
   feedback(error.message==='400'?t('invalidModel'):error.message==='409'?t('menuChanged'):t('saveModelError'));
  }finally{tag=null;saving=false;$('cancel').disabled=false;$('model').disabled=false;showMenu(menu);refresh()}
@@ -239,6 +257,8 @@ let shownQuota,shownLocale;
 function updateQuota(){
  const q=data.quota,current=quotaClock(q?.at);
  if(current)$('countdown').textContent=t('timeLeft',{time:current.countdown});
+ // The countdown changes every second. Rebuild labels only when the snapshot,
+ // language or validity of the UTC window changes.
  if(shownQuota===q && shownLocale===locale && $('resetInfo').hidden===!current)return;
  shownQuota=q;
  shownLocale=locale;
@@ -259,6 +279,7 @@ function updateQuota(){
  $('quotaInfo').textContent=current ? t('quotaUsage',{count:fmt(q.used),time:clock(q.at)}) : t('waitingQuota');
 }
 
+// Local rejections have no upstream response. Distinguish them from remote 429s.
 function rateLabel(row){
  if(row.local)return t('localDaily');
  if(row.rateLimit==='daily')return t('dailyLimit');
@@ -276,6 +297,7 @@ function render(data=displayed){
  $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
  $('note').hidden=!$('note').textContent;
  const today=data.rows.filter(r=>r.time.startsWith(renderedDay)), good=today.filter(r=>r.outcome==='ok');
+ // Exclude missing metrics from each denominator while retaining measured zeroes.
  const values=(list,k)=>list.map(r=>r[k]).filter(Number.isFinite);
  const sum=a=>a.length?a.reduce((x,y)=>x+y,0):null;
  const mean=k=>{const a=values(good,k);return a.length?sum(a)/a.length:null};
@@ -288,6 +310,7 @@ function render(data=displayed){
  $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
  $('storage').textContent=decimal(data.bytes/1024,1)+' / '+data.cap/1024+' KiB';
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
+ // Search and pagination should leave the daily summary cards unchanged.
  const list=data.rows.filter(r=>{
   if(!(r.model||'').toLowerCase().includes(term))return false;
   if(s && r.outcome!==s && !(s==='failed'&&!['ok','running'].includes(r.outcome)))return false;
@@ -302,6 +325,7 @@ function render(data=displayed){
  page=Math.min(page,pages);
  const body=$('body');body.replaceChildren();
  for(const r of list.slice((page-1)*12,page*12)){
+  // Running rows have no final duration. Estimate elapsed time for display only.
   const tr=body.insertRow(),duration=r.duration??(r.outcome==='running'?Math.max(0,Date.now()-Date.parse(r.time)):null);
   const model=({unknown:t('unconfirmed'), 'not-sent':t('notSent')})[r.model]||r.model||r.route||t('routing');
   const date=new Date(r.time);
@@ -370,6 +394,7 @@ function showDesktop(info){
  $('autoLibrary').textContent=state?.mode==='custom'?t('resetFolder'):t('rescan');
  $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
 }
+// The native picker owns the filesystem path. Allow extra time for user input.
 async function desktopAction(action){
  if(action==='sync'&&!confirm(t('syncConfirm',{url:location.origin})))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
@@ -407,6 +432,8 @@ function showService(info){
   $('serviceNote').textContent=t('legacyHint');
   return;
  }
+ // The old process can answer one last poll after accepting a restart.
+ // Wait for a different instance before enabling the controls again.
  if(operation?.instance===info.instance)return;
  if(operation||$('pid').textContent!==String(info.pid))$('serviceNote').textContent='';
  operation=null;
@@ -417,6 +444,7 @@ function showService(info){
  const minutes=Math.max(0,Math.floor((Date.now()-info.startedAt)/60000));
  $('uptime').textContent=minutes<1?t('underMinute'):t(minutes>=60?'hoursMinutes':'minutes',{h:fmt(Math.floor(minutes/60)),m:fmt(minutes%60)});
 }
+// HTTP 202 acknowledges the command. Later polls determine the service state.
 async function control(action){
  const {instance,pid}=data.service;
  const restart=action==='restart';
@@ -445,10 +473,13 @@ $('restartGateway').onclick=()=>control('restart');
 $('stopGateway').onclick=()=>control('stop');
 async function refresh(){
  if(busy||saving||submitting||document.hidden)return;
+ // An edit can finish while the poll is in flight. Check object identity as well
+ // as the saving flag before applying the response.
  const previous=menu;
  busy=true;
  try{
   const res=await fetch('/dashboard/data',{cache:'no-store',headers:tag?{'If-None-Match':tag}:{},signal:AbortSignal.timeout(4500)});
+  // A 304 has no body. Uptime and time-dependent filters still need attention.
   if(res.status!==304){
    if(!res.ok)throw Error();
    const snapshot=await res.json();
@@ -510,5 +541,6 @@ function redraw(){
  }
  refresh();
 }
+// The one-second clock uses local data. Only the slower poll contacts the gateway.
 setInterval(updateQuota,1000);
 document.addEventListener('visibilitychange',refresh);refresh();setInterval(refresh,2000);

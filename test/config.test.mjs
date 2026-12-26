@@ -26,6 +26,8 @@ async function fixture(t){
   return {dir,index,file,meta,raw};
 }
 
+// Construct the Windows directory layout under a temporary root so discovery
+// cannot accidentally use an installed application profile.
 test('local, roaming and package libraries are discovered without searching unrelated directories',async t=>{
   const {dir,meta,index,file,raw}=await fixture(t);
   const env={LOCALAPPDATA:join(dir,'local'),APPDATA:join(dir,'roaming')};
@@ -48,6 +50,8 @@ test('local, roaming and package libraries are discovered without searching unre
   assert.equal(await readFile(file,'utf8'),raw);
 });
 
+// A saved choice remains authoritative if it disappears. Selecting the remaining
+// installation automatically could edit the wrong profile.
 test('multiple libraries pause sync, native selection persists and stale choices never fall back',async t=>{
   const {dir,meta,index,file,raw}=await fixture(t);
   const preference=join(dir,'desktop.local.json');
@@ -110,6 +114,7 @@ test('sync refuses ambiguous, inactive, malformed, nonlocal and concurrently edi
     assert.equal(await readFile(file,'utf8'),value);
   }
   await writeFile(file,raw);
+  // Change the file during the second process check to simulate an external editor.
   let count=0;
   assert.equal((await sync(async()=>{
     if(++count===2)await writeFile(file,raw+' ');
@@ -135,6 +140,8 @@ test('Windows launcher passes the dashboard flag and system CA option from a spa
     `);
     execFileSync(process.env.ComSpec,['/d','/c','call "'+join(dir,launcher)+'"'],
       {windowsVerbatimArguments:true,windowsHide:true,stdio:'ignore',timeout:10000});
+    // The CMD launcher returns before WScript finishes. Poll for the fake entry point's
+    // result instead of assuming a fixed Windows startup delay.
     for(let i=0;i<100;i++){
       try {
         const args=JSON.parse(await readFile(join(dir,'result.json'),'utf8'));

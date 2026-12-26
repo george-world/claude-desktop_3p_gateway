@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
 
+// Compare both sides of the same boundary without waiting for a network poll.
 test('quota countdown expires at UTC midnight without a new snapshot',()=>{
   const reset=Date.UTC(2026,11,27),at=reset-86400000;
   assert.deepEqual(quotaClock(at,at),{reset,countdown:'24:00:00'});
@@ -15,6 +16,7 @@ test('quota countdown expires at UTC midnight without a new snapshot',()=>{
 
 const source=name=>readFile(new URL('../src/dashboard/'+name,import.meta.url),'utf8');
 
+// Explicit preferences win even when the browser reports a different language.
 test('automatic language uses Chinese for all Chinese locales and English otherwise',()=>{
   for(const device of ['zh','zh-CN','zh-Hant-TW','zh-HK','ZH_sg']){
     assert.equal(resolveLanguage('auto',device),'zh-CN');
@@ -40,6 +42,7 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.deepEqual(variables(en[key]),variables(zh[key]),key);
   }
   const html=await source('index.html'),js=await source('app.js');
+  // Cover both static HTML bindings and translation calls with literal JS keys.
   for(const [,key] of html.matchAll(/data-(?:i18n|title|aria-label|placeholder)="([^"]+)"/g))
     assert.ok(Object.hasOwn(en,key),key);
   for(const [,key] of js.matchAll(/\bt\('([^']+)'/g))assert.ok(Object.hasOwn(en,key),key);

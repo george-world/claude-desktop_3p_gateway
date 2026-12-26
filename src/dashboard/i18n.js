@@ -7,6 +7,7 @@ export function quotaClock(at,now=Date.now()){
   if(!Number.isFinite(at)||at>now)return null;
   const reset=at-at%86400000+86400000;
   if(now>=reset)return null;
+  // Round up so a fraction of a second never displays as an expired quota.
   const seconds=Math.ceil((reset-now)/1000);
   const countdown=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
     .map(n=>String(n).padStart(2,'0')).join(':');
@@ -20,6 +21,7 @@ export function resolveLanguage(preference,device){
   return /^zh(?:[-_]|$)/i.test(device)?'zh-CN':'en';
 }
 
+// Resolve missing keys individually so a partial translation can still be used.
 export function translate(messages,language,key,values={}){
   const template=messages[language]?.[key]??messages.en[key]??key;
   // A replacement callback keeps dollar signs in model names and prices literal.
@@ -46,6 +48,8 @@ export async function initLanguage(onChange){
     select.value=['en','zh-CN'].includes(preference)?preference:'auto';
     const language=resolveLanguage(select.value,navigator.languages?.[0]||navigator.language);
     const next=dictionaries[language]?language:'en';
+    // A preference change can resolve to the same language. Keep the selection
+    // without rebuilding all translated controls.
     if(!initial&&locale===next)return;
     locale=next;
     document.documentElement.lang=locale;
@@ -55,6 +59,8 @@ export async function initLanguage(onChange){
         el.setAttribute(attr,t(el.getAttribute('data-'+attr)));
       }
     }
+    // The initial caller is still setting up handlers. Later changes also need
+    // to repaint values generated dynamically by the dashboard.
     if(!initial)onChange();
   };
   let saved;

@@ -16,6 +16,8 @@ If Err.Number <> 0 Then
   MsgBox "Cannot launch Node.js. Check that Node.js 24 is on PATH.", vbCritical, "Claude Gateway"
   WScript.Quit 1
 End If
+' Restore normal error handling after checking the shell launch. A nonzero
+' child exit code below means the process started and reported a failure.
 On Error GoTo 0
 If result <> 0 Then
   MsgBox "Gateway exited with an error. Check ports 38681-38780 and run npm start in " & root & " for details.", vbCritical, "Claude Gateway"

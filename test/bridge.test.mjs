@@ -26,11 +26,15 @@ const base='http://127.0.0.1:'+server.address().port;
 const models=await (await fetch(base+'/v1/models')).json();
 assert.deepEqual(models.data.map(m=>m.id),[alias]);
 // Let tests override the default model and include query parameters.
+// The query string exercises local path matching. The mock above expects the
+// fixed upstream URL without client query parameters.
 const post=(extra,auth='Bearer sk-or-mock')=>fetch(base+'/v1/messages?beta=true',{method:'POST',headers:{authorization:auth},body:JSON.stringify({model:alias,messages:[],...extra})});
 // Reject missing credentials, unknown aliases and unsupported tools locally.
 assert.equal((await post({},'')).status,401);
 assert.equal((await post({model:'unlisted'})).status,400);
 assert.equal((await post({tools:[{type:'web_search'}]})).status,400);
+// Check the call count before positive cases so an accidental forward cannot
+// be masked by a later request failing locally.
 assert.equal(count,0);
 // Verify that only the JSON and streaming requests reached the upstream.
 assert.deepEqual(await (await post({models:['paid'],plugins:[{}],provider:{}})).json(),{ok:true});

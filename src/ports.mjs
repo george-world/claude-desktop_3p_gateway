@@ -9,6 +9,7 @@ export const managedPort = port => Number.isInteger(port) && port >= defaultPort
 // Probe local listeners without credentials or redirects. Check the legacy port only on upgrade.
 async function existing(port) {
   try {
+    // Older builds lack the identity endpoint. Match their published discovery record.
     const legacy = port === legacyPort;
     const response = await fetch('http://127.0.0.1:'+port+(legacy?'/v1/models':'/dashboard/identity'), {
       redirect:'error', signal:AbortSignal.timeout(600)
@@ -23,6 +24,8 @@ async function existing(port) {
 
 // Bind first to avoid a gap between probing a vacant port and claiming it.
 // Only a verified gateway counts as a successful duplicate launch.
+// Return true for a new listener and false for an existing gateway. An unrelated
+// listener remains an error so the caller can try another port.
 export async function listenOnce(server,port=defaultPort) {
   try {
     server.listen({host:'127.0.0.1',port,exclusive:true});
@@ -40,6 +43,7 @@ export async function startGateway(server,file,ports=Array.from({length:lastPort
   let saved;
   try { saved=JSON.parse(await readFile(file,'utf8'))?.port; }
   catch (error) { if(error.code!=='ENOENT' && !(error instanceof SyntaxError))throw error; }
+  // Probe the legacy port only when there is no current installation preference.
   if(!ports.includes(saved) && checkLegacy && await existing(legacyPort))return {started:false,port:legacyPort};
   // Preserve the remembered port even when a lower port becomes available.
   // Set keeps insertion order and removes the second attempt at that port.
@@ -47,6 +51,7 @@ export async function startGateway(server,file,ports=Array.from({length:lastPort
     let started;
     try { started=await listenOnce(server,port); }
     catch(error){
+      // A Windows port reservation may return EACCES even with no visible listener.
       if(['EADDRINUSE','EACCES'].includes(error.code))continue;
       throw error;
     }

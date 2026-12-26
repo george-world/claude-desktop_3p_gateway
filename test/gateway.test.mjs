@@ -36,6 +36,7 @@ test('busy ports fall back, remember the new listener and reuse it on concurrent
   assert.deepEqual(await startGateway(servers[2],state,ports,false),{port:ports[1],started:true});
 });
 
+// The identity probe must distinguish a running gateway from an arbitrary HTTP server.
 test('simultaneous launches leave one server, unrelated listeners are not replaced', async t => {
   const first = bridge();
   t.after(() => first.close());
@@ -61,6 +62,7 @@ async function request(t, send, model = alias) {
     body: JSON.stringify({ model, messages: [{ role: 'user', content: 'private-input' }] })
   });
   const text = await response.text();
+  // Check the whole persisted object so newly added fields cannot silently leak content.
   const row = await promise;
   assert.doesNotMatch(JSON.stringify(row), /private-input|private-output|sk-or-/);
   return { text, row };
@@ -89,6 +91,8 @@ test('SSE survives split UTF-8, CRLF and a mid-stream error', async t => {
   assert.equal(row.outcome, 'error');
 });
 
+// Only the generation endpoint should follow the first POST. Retrying inference
+// would spend another request and could yield a different model.
 test('a router alias triggers only a generation lookup, never another inference', async t => {
   const calls = [];
   const { row } = await request(t, async (url, options) => {
@@ -102,6 +106,7 @@ test('a router alias triggers only a generation lookup, never another inference'
   assert.equal(calls[1], 'https://openrouter.ai/api/v1/generation?id=gen-123');
 });
 
+// An unresolved upstream model and a locally rejected request need distinct log labels.
 test('distinguish missing metadata from requests blocked locally', async t => {
   const missing = await request(t, async () => Response.json({model: alias}));
   assert.equal(missing.row.model, 'unknown');
