@@ -1,4 +1,4 @@
-import {initLanguage,locale,t} from './i18n.js';
+import {initLanguage,locale,t,quotaClock} from './i18n.js';
 
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
@@ -211,12 +211,40 @@ async function changeModel(model,action){
  }finally{tag=null;saving=false;$('cancel').disabled=false;$('model').disabled=false;showMenu(menu);refresh()}
 }
 $('apply').onclick=()=>changeModel($('model').value.trim(),'add');
-function render(data=displayed){
- const q=data.quota, current=q && new Date(q.at).toISOString().startsWith(day());
+// Keep the quota warning current even while history is paused or unchanged.
+let shownQuota,shownLocale;
+function updateQuota(){
+ const q=data.quota,current=quotaClock(q?.at);
+ if(current)$('countdown').textContent=t('timeLeft',{time:current.countdown});
+ if(shownQuota===q && shownLocale===locale && $('resetInfo').hidden===!current)return;
+ shownQuota=q;
+ shownLocale=locale;
+ const exhausted=!!current&&q.remaining===0;
+ $('quotaAlert').hidden=!exhausted;
+ $('quotaCard').classList.toggle('exhausted',exhausted);
+ $(exhausted?'quotaAlert':'quotaCard').append($('resetInfo'));
+ $('resetInfo').hidden=!current;
+ if(current){
+  const time=new Date(current.reset).toLocaleString(locale,{
+   month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'
+  });
+  $('resetTime').textContent=t('resetTime',{time});
+ }
  $('meter').hidden=!current;
  $('quota').textContent=current ? fmt(q.remaining)+' / '+fmt(q.limit) : '—';
  if(current) $('meter').value=q.remaining/(q.limit||1);
  $('quotaInfo').textContent=current ? t('quotaUsage',{count:fmt(q.used),time:clock(q.at)}) : t('waitingQuota');
+}
+
+function rateLabel(row){
+ if(row.local)return t('localDaily');
+ if(row.rateLimit==='daily')return t('dailyLimit');
+ if(row.rateLimit==='minute')return t('minuteLimit');
+ if(row.rateLimit==='provider')return t('providerLimit');
+ return t('unknownLimit');
+}
+
+function render(data=displayed){
  $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
  $('note').hidden=!$('note').textContent;
  const today=data.rows.filter(r=>r.time.startsWith(day())), good=today.filter(r=>r.outcome==='ok');
@@ -243,7 +271,12 @@ function render(data=displayed){
   const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
   fields.forEach((value,i)=>{
    const cell=tr.insertCell();
-   if(i===2){const tag=document.createElement('span');tag.className=r.outcome;tag.textContent=value+(r.status?' '+r.status:'');cell.append(tag)}
+   if(i===2){
+    const tag=document.createElement('span');
+    tag.className=r.outcome;
+    tag.textContent=r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
+    cell.append(tag);
+   }
    else cell.textContent=value;
   });
   tr.cells[1].title=r.route||'';
@@ -384,6 +417,7 @@ async function refresh(){
    const snapshot=await res.json();
    if(submitting||saving||menu!==previous)return;
    data=snapshot;
+   updateQuota();
    if(menu?.revision!==data.menu.revision)showMenu(data.menu);
    tag=res.headers.get('etag');
   }
@@ -415,6 +449,7 @@ $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?t('resume'):t('pause');$('live').textContent=paused?t('paused'):t('connecting');refresh()};
 // Repaint the current view without reloading, changing filters or unpausing statistics.
 function redraw(){
+ updateQuota();
  $('pause').textContent=paused?t('resume'):t('pause');
  if(refreshing)$('refreshPrices').textContent=t('refreshing');
  for(const id of ['feedback','dialogError','libraryNotice','serviceNote']){
@@ -433,4 +468,5 @@ function redraw(){
  }
  refresh();
 }
+setInterval(updateQuota,1000);
 document.addEventListener('visibilitychange',refresh);refresh();setInterval(refresh,2000);

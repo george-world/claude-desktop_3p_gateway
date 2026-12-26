@@ -21,6 +21,8 @@ Use the language menu in the dashboard header to choose **Auto**, **English** or
 
 Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Refreshing prices queries only the models you added. Each row has its own timestamp. Price changes require no restart.
 
+The dashboard shows the next free quota reset in local time. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
+
 The dashboard checks for changes every two seconds. Filter requests by model, status or time. The gateway retains up to 512 KiB across two log files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
 
 ```powershell

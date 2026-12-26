@@ -21,6 +21,11 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #note{color:#ac4822}footer{gap:10px}main>p{margin:15px 2px}.dim{color:#617886;font-size:12px}
 [hidden]{display:none!important}
 #management{margin-top:18px}
+#quotaAlert,#quotaCard.exhausted{background:#fff4e4;color:#8c370b;border:1px solid #f2c68d}
+#quotaAlert{margin-top:18px;border-radius:14px;padding:14px 20px}
+#quotaAlert p,#quotaAlert small{color:inherit}
+#quotaAlert small{margin-left:auto}
+#countdown{white-space:nowrap}
 #tabs{display:flex;gap:clamp(12px,3vw,32px);padding:0 clamp(10px,2vw,20px);border-bottom:1px solid #dce4e8}
 #tabs button{padding:15px 0 12px;border:0;border-bottom:3px solid transparent;border-radius:0;font-size:clamp(13px,3.4vw,16px);font-weight:600;color:#596e7c}
 #tabs button:hover,#tabs [aria-selected=true]{background:white;color:#006e66}

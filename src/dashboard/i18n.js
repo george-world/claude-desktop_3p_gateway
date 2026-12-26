@@ -2,6 +2,17 @@ const preferenceKey='gateway.language';
 export let locale='en';
 let dictionaries;
 
+// Compute the UTC boundary from the snapshot, even when the device changes time zones.
+export function quotaClock(at,now=Date.now()){
+  if(!Number.isFinite(at)||at>now)return null;
+  const reset=at-at%86400000+86400000;
+  if(now>=reset)return null;
+  const seconds=Math.ceil((reset-now)/1000);
+  const countdown=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(n=>String(n).padStart(2,'0')).join(':');
+  return {reset,countdown};
+}
+
 export function resolveLanguage(preference,device){
   if(preference==='en'||preference==='zh-CN')return preference;
   return /^zh(?:[-_]|$)/i.test(device)?'zh-CN':'en';

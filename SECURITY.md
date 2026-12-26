@@ -2,6 +2,8 @@
 
 Run the gateway only on a trusted computer. It receives a bearer token from Claude Desktop and forwards it to OpenRouter over HTTPS. OpenRouter and upstream providers may process prompts, attachments and tool results.
 
+The gateway saves only the free limit, usage, remaining count and timestamp in `logs/free-quota.json`. It uses a process-specific keyed digest in memory to separate quota checks by credential. Request logs can include a rate limit category and a local rejection flag. They omit upstream error messages and provider metadata.
+
 The gateway logs timestamps, request and generation IDs, models, status, usage, cost and timing. It excludes headers, conversations and response bodies. The local `logs/` directory is excluded from Git and release archives. Redact identifiers before sharing logs.
 
 The local dashboard has no separate login. Other local users or processes may read statistics, change the allowed models, stop the gateway or restart it. Same-origin checks and the instance ID guard against cross-site requests and stale tabs. Local programs can supply these values. Never expose the port to the internet.

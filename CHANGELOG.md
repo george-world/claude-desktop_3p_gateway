@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- Added a daily free quota warning, local reset time, countdown and HTTP 429 categories in both dashboard languages. Exhausted keys skip repeat free inference requests. Paid routes bypass the check.
+
 - Split the dashboard into HTML, CSS, JavaScript and two translation files. The dashboard follows the browser language by default and remembers manual English or Simplified Chinese selections.
 - Windows can detect multiple Claude configuration locations. Choose a folder in the dashboard if several profiles match or the library lives elsewhere.
 - The gateway remembers the last working port and falls back within 38681–38780. The dashboard displays the actual URL, provides a keyless download and can sync the active local Windows profile while Claude is closed.

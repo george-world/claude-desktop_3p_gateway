@@ -30,7 +30,10 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | expected a gateway model route referencing an Anthropic model | Enable **Model discovery** and clear **Model list** so Claude Desktop reads compatible aliases from the gateway. |
 | 400 or unknown route | Check the model list. Try a new chat without attachments or tools. Some tool formats are unsupported. |
 | 401 or 403 | Check the bearer scheme, key status and local address. The gateway rejects requests with a browser Origin header. |
-| 429 | Check free quota and upstream capacity. Wait as directed before retrying. Leave the existing gateway running. |
+| 429 · Daily free limit | Wait for the displayed reset or select a paid model manually if you accept the cost. **Blocked locally** means the gateway skipped inference. |
+| 429 · Per-minute limit | Slow down and follow the upstream retry interval. |
+| 429 · Provider limit | Wait for provider capacity or manually select another model after checking its price. |
+| 429 · Cause unknown | Older logs and ambiguous responses may lack a reason. Check OpenRouter activity for that request. Restarting the gateway cannot reset account limits. |
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running, enable discovery and clear the fixed list. Quit Claude from the system tray and reopen it. The gateway rejects removed models even if the menu still lists them. |
 | Price refresh disabled | Refresh is unnecessary with only the free route. Wait for catalog loading or list updates to finish. |

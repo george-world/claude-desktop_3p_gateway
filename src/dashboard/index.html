@@ -9,6 +9,10 @@
 </select></nav></header>
 <main>
 <div class="flex"><h1 data-i18n="monitor">Request monitor</h1><small class="right" id="updated"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
+<aside id="quotaAlert" class="flex" hidden>
+ <div><strong role="alert" data-i18n="exhausted">Daily free quota used up</strong>
+ <p data-i18n="paidHint">You can select a paid model manually. The gateway never switches automatically.</p></div>
+</aside>
 <section id="management" data-aria-label="management" aria-label="Gateway management">
 <div id="tabs" role="tablist" data-aria-label="tabs" aria-label="Management tabs">
 <button id="serviceTitle" role="tab" aria-selected="true" aria-controls="service" data-i18n="gateway">Gateway process</button>
@@ -76,7 +80,8 @@
 <div class="flex"><button class="right" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" id="apply" disabled data-i18n="apply">Add model</button></div>
 </dialog>
 <div class="grid">
-<article><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small></article>
+<article id="quotaCard"><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small>
+<small id="resetInfo" hidden><span id="resetTime"></span> · <strong id="countdown"></strong></small></article>
 <article><span data-i18n="requests">Requests today</span> <b id="count">—</b><small id="success"></small></article>
 <article><span data-i18n="tokens">Tokens today</span> <b id="tokens">—</b><small id="parts"></small></article>
 <article><span data-i18n="latency">Average response time</span> <b id="latency">—</b><small id="first"></small></article>

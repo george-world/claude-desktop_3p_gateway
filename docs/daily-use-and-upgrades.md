@@ -68,10 +68,18 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 
 ### Read request statistics
 
-- **Free requests today** shows the most recent OpenRouter account snapshot fetched after inference, by UTC date. The gateway retains no key. After a restart or a new UTC day, wait for the next request. Missing limits remain blank and failed lookups may leave a stale snapshot. [[S1]]
+- **Free requests left today** shows the latest account snapshot and its timestamp. The countdown continues while history is paused. A failed refresh can leave an older reading on screen.
 - **Local totals** include only retained requests, grouped by start date in UTC. Input tokens include separately reported cache reads and writes. Streaming output uses cumulative counts. Missing historical metrics appear as a dash.
 - **Duration** runs from request arrival through response forwarding. It excludes later model and quota lookups. Time to first chunk measures the wait for the first streaming content delta. Output speed divides output tokens by total seconds, including wait time.
 - **History** shows local time and up to 12 requests per page. One chat can trigger multiple requests. The oldest records disappear as logs rotate.
+
+### Quota and rate limits
+
+OpenRouter resets the daily free allowance at midnight UTC. The dashboard shows this time in your device’s time zone. The warning clears at reset and the count stays blank until the next successful lookup. Other apps can use the same allowance. The dashboard shows one recent snapshot across keys. [[S1]]
+
+The gateway checks OpenRouter’s `/api/v1/key` after forwarding inference requests. Dashboard polling uses local data only. When the current key has zero free requests left, the gateway returns HTTP 429 with `Retry-After` for `openrouter/free` and model IDs ending in `:free`. A local rejection sends no inference request. Paid routes bypass this check and can still have their own limits. The gateway never retries automatically or switches to a paid model.
+
+The next free request after five minutes rechecks a zero balance. A saved same-day zero also triggers a fresh lookup for an unfamiliar key or after restart. If the lookup fails or the counters are invalid, the gateway lets OpenRouter decide. The saved snapshot alone cannot block a request.
 
 ## Identify the actual model
 

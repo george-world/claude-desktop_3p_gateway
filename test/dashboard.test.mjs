@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
-import { resolveLanguage, translate } from '../src/dashboard/i18n.js';
+import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
+
+test('quota countdown expires at UTC midnight without a new snapshot',()=>{
+  const reset=Date.UTC(2026,11,27),at=reset-86400000;
+  assert.deepEqual(quotaClock(at,at),{reset,countdown:'24:00:00'});
+  assert.equal(quotaClock(at,reset-3723000).countdown,'01:02:03');
+  assert.equal(quotaClock(at,reset-1).countdown,'00:00:01');
+  for(const now of [at-1,reset,reset+1])assert.equal(quotaClock(at,now),null);
+  assert.equal(quotaClock(undefined),null);
+});
 
 const source=name=>readFile(new URL('../src/dashboard/'+name,import.meta.url),'utf8');
 
