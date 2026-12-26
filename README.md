@@ -11,7 +11,9 @@ Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). 
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 
-Windows checks the active **OpenRouter-Free** profile on startup. Quit Claude Desktop before starting the gateway or select **同步配置** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
+Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** profile. If it finds several matches or you use a custom location, use **配置目录 → 选择目录…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
+
+Quit Claude Desktop before starting the gateway or select **同步配置** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
 
 ## Models and monitoring
 

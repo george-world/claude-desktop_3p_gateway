@@ -28,6 +28,20 @@ The Windows launcher opens the dashboard in your default browser. The **网关�
 
 Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **旧版网关**, stop the old process once and start the updated launcher.
 
+### Choose the configuration folder
+
+On Windows, look under **网关进程 → 配置目录**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
+
+- `%LOCALAPPDATA%` and `%APPDATA%`
+- The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
+
+Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新探测** to check again after moving or setting up a profile.
+
+1. Select **选择目录…**. In the Windows folder picker, choose the folder containing `_meta.json` and the profile JSON files. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
+2. Check for **手动指定**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
+3. Choosing a folder only validates it. To apply the port, quit Claude and select **同步配置**, or start the gateway again with Claude closed.
+4. If the folder moves, select it again. **恢复自动探测** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
+
 ### Sync the Claude Desktop address
 
 1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **停止网关** in the old dashboard and double-click the updated launcher.

@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { lstat, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { legacyPort, managedPort } from './ports.mjs';
 
 const run = promisify(execFile);
@@ -20,19 +21,18 @@ async function regularFile(path){
   return readFile(path);
 }
 
-// 只返回有限状态和端口。配置、解析异常、密钥及其加密表示均不得进入日志或响应。
-export async function syncDesktop(port,library, running=desktopRunning){
-  if(!managedPort(port))return {status:'unsupported'};
-  if(!library){
-    if(process.platform!=='win32'||!process.env.LOCALAPPDATA)return {status:'unsupported'};
-    library=join(process.env.LOCALAPPDATA,'Claude-3p','configLibrary');
-  }
+// 只读指定目录，不递归搜索用户文件。拒绝软链接、目录联接和非本地路径。
+async function inspect(library){
   try{
-    if(!(await lstat(library)).isDirectory())return {status:'manual'};
+    if(typeof library!=='string'||!isAbsolute(library)||/^[\\/]{2}/.test(library)||
+       (process.platform==='win32'&&!/^[a-z]:[\\/]/i.test(library)))return {status:'manual'};
+    if(!(await lstat(library)).isDirectory() ||
+       (await realpath(library)).toLowerCase()!==resolve(library).toLowerCase())return {status:'manual'};
     const index=join(library,'_meta.json');
     const meta=await regularFile(index);
     const {entries,appliedId}=JSON.parse(meta);
     const matches=entries.filter(e=>e.name==='OpenRouter-Free');
+    if(!matches.length)return {status:'missing'};
     if(matches.length!==1 || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(matches[0].id))
       return {status:'manual'};
     if(matches[0].id!==appliedId)return {status:'inactive'};
@@ -44,13 +44,21 @@ export async function syncDesktop(port,library, running=desktopRunning){
     const old=Number(/^http:\/\/127\.0\.0\.1:(\d+)$/.exec(url)?.[1]);
     if(profile.inferenceProvider!=='gateway'||profile.inferenceCredentialKind!=='static'||
        (!managedPort(old)&&old!==legacyPort))return {status:'manual'};
-    if(old===port)return {status:'matched',port};
 
     // 限定唯一的原始 URL 字段，避免序列化改写大整数、转义、密钥或其他设置。
     const fields=[...text.matchAll(/"inferenceGatewayBaseUrl"\s*:\s*"http:\/\/127\.0\.0\.1:(\d+)"/g)];
     if(fields.length!==1 || Number(fields[0][1])!==old)return {status:'manual'};
     const pos=fields[0].index+fields[0][0].length-1-fields[0][1].length;
-    const next=text.slice(0,pos)+port+text.slice(pos+fields[0][1].length);
+    return {library,index,meta,file,bytes,text,pos,old,length:fields[0][1].length};
+  }catch(error){return {status:error.code==='ENOENT'?'missing':'manual'};}
+}
+
+async function applyPort(port,profile,running){
+  if(profile.status)return {status:profile.status};
+  const {library,index,meta,file,bytes,text,pos,old,length}=profile;
+  if(old===port)return {status:'matched',port};
+  try{
+    const next=text.slice(0,pos)+port+text.slice(pos+length);
     if(JSON.parse(next).inferenceGatewayBaseUrl!=='http://127.0.0.1:'+port)return {status:'manual'};
     if(await running())return {status:'pending',port:old};
     const temp=join(library,'.gateway-'+randomUUID()+'.tmp');
@@ -63,4 +71,100 @@ export async function syncDesktop(port,library, running=desktopRunning){
       return {status:'updated',port};
     }finally{await unlink(temp).catch(()=>{});}
   }catch(error){return {status:error.code==='ENOENT'?'missing':'manual'};}
+}
+
+// 仅枚举 Claude 应用包名和固定候选路径，保留 Windows 本地与漫游数据布局。
+async function candidates({LOCALAPPDATA:local,APPDATA:roaming}){
+  const roots=[local,roaming].filter(Boolean);
+  if(local){
+    const packages=join(local,'Packages');
+    const entries=await readdir(packages,{withFileTypes:true}).catch(error=>{
+      if(error.code==='ENOENT')return [];
+      throw error;
+    });
+    for(const entry of entries){
+      if(!entry.isDirectory()||!/^Claude_[a-z0-9]+$/i.test(entry.name))continue;
+      const cache=join(packages,entry.name,'LocalCache');
+      roots.push(join(cache,'Local'),join(cache,'Roaming'));
+    }
+  }
+  const paths=new Map();
+  for(const root of roots)for(const app of ['Claude-3p','Claude']){
+    const path=join(root,app,'configLibrary');
+    paths.set(path.toLowerCase(),path);
+  }
+  return [...paths.values()];
+}
+
+async function detect(env){
+  const results=await Promise.all((await candidates(env)).map(inspect));
+  const valid=results.filter(item=>!item.status);
+  if(valid.length>1)return {status:'ambiguous'};
+  return valid[0]??results.find(item=>item.status==='manual')??
+    results.find(item=>item.status==='inactive')??{status:'missing'};
+}
+
+// 只返回有限状态和端口。配置、路径、解析异常和密钥均不得进入日志或响应。
+export async function syncDesktop(port,library,running=desktopRunning){
+  if(!managedPort(port))return {status:'unsupported'};
+  return applyPort(port,await inspect(library),running);
+}
+
+// 路径只来自本机原生选择器，浏览器不能传入任意文件系统路径。
+async function pickLibrary(){
+  const script=`
+    $ErrorActionPreference='Stop'
+    [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description='Select the Claude configLibrary folder containing _meta.json'
+    $dialog.ShowNewFolderButton=$false
+    try {
+      if($dialog.ShowDialog() -eq 'OK'){[Console]::Write($dialog.SelectedPath)}
+    } finally {$dialog.Dispose()}
+  `;
+  const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+    ['-NoProfile','-STA','-NonInteractive','-Command',script],{windowsHide:true,timeout:120000});
+  return stdout;
+}
+
+// 目录选择与端口写入分开。手动目录失效时不自动切换到另一份配置。
+export function desktopManager({
+  env=process.env, preference=fileURLToPath(new URL('../config/desktop.local.json',import.meta.url)),
+  pick=pickLibrary, running=desktopRunning
+}={}){
+  return async (port,action='sync')=>{
+    if(!managedPort(port)||(!env.LOCALAPPDATA&&!env.APPDATA))return {status:'unsupported'};
+    let mode='auto';
+    try{
+      let profile;
+      if(action==='choose'){
+        const library=await pick();
+        if(!library)return {notice:'cancelled'};
+        profile=await inspect(library);
+        if(profile.status)return {notice:'invalid'};
+        const temp=preference+'.'+randomUUID()+'.tmp';
+        try{
+          await writeFile(temp,JSON.stringify({library})+'\n',{flag:'wx',mode:0o600});
+          await rename(temp,preference);
+        }finally{await unlink(temp).catch(()=>{});}
+        mode='custom';
+      }else{
+        if(action==='auto')await unlink(preference).catch(error=>{if(error.code!=='ENOENT')throw error});
+        let saved;
+        try{saved=await regularFile(preference)}
+        catch(error){if(error.code!=='ENOENT')throw error}
+        if(saved){
+          mode='custom';
+          profile=await inspect(JSON.parse(saved).library);
+        }else profile=await detect(env);
+      }
+      if(profile.status)return {mode,status:profile.status};
+      if(action!=='sync')return {mode,status:profile.old===port?'matched':'ready',port:profile.old};
+      return {mode,...await applyPort(port,profile,running)};
+    }catch{
+      if(action==='choose')return {notice:'pickerError'};
+      return {mode,status:'manual'};
+    }
+  };
 }

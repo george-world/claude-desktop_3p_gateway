@@ -16,7 +16,9 @@ The local dashboard has no separate login. Other local users or processes may re
 
 Duplicate detection checks the local HTTP response without sending credentials. Another process can imitate that response. If the old port is occupied by another app, pause requests until the address matches.
 
-On Windows, startup and **同步配置** check the applied **OpenRouter-Free** entry in `%LOCALAPPDATA%\Claude-3p\configLibrary`. This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
+On Windows, startup and **同步配置** check the applied **OpenRouter-Free** entry in a [recognized or manually selected library](docs/daily-use-and-upgrades.md#choose-the-configuration-folder). This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
+
+The Windows picker supplies the folder directly to the local gateway. The dashboard receives the selection mode and status without the full path. The local preference file `config/desktop.local.json` contains only the chosen directory and is excluded from Git and the distribution. Multiple valid matches block automatic updates. An invalid saved directory blocks sync until you choose another folder or reset detection.
 
 The gateway accepts only a unique active static gateway profile on IPv4 loopback at 6868 or 38681–38780. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. Only the port digits change. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path or destination.
 

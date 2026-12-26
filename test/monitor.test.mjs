@@ -91,6 +91,29 @@ test('sync uses the actual listener, rejects foreign origins and refreshes cache
   assert.equal((await (await fetch(base+'/dashboard/config')).json()).inferenceGatewayBaseUrl,base);
 });
 
+test('directory actions require local confirmation and never forward browser paths',async t=>{
+  const calls=[];
+  const server=bridge(fetch,null,await createMonitor(await folder(t)),{ids:[]},async (...args)=>{
+    calls.push(args);
+    if(args[1]==='choose')return {notice:'cancelled'};
+    return {mode:'auto',status:'missing'};
+  });
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  const port=server.address().port,base='http://127.0.0.1:'+port;
+  const {service}=await (await fetch(base+'/dashboard/data')).json();
+  const request=(action,origin=base,confirmed=true)=>fetch(base+'/dashboard/service',{
+    method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action,instance:service.instance,confirmed,library:'untrusted'})
+  });
+  assert.equal((await request('choose','https://example.org')).status,403);
+  assert.equal((await request('auto',base,false)).status,400);
+  assert.deepEqual(await (await request('auto')).json(),{mode:'auto',status:'missing'});
+  assert.deepEqual(await (await request('choose')).json(),{notice:'cancelled'});
+  assert.deepEqual(calls,[[port,'auto'],[port,'choose']]);
+  assert.equal((await (await fetch(base+'/dashboard/data')).json()).service.desktop.status,'missing');
+});
+
 test('serial rotation bounds history and restores the newest requests', async t => {
   const dir = await folder(t);
   const monitor = await createMonitor(dir, 220);

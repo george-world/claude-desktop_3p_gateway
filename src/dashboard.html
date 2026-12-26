@@ -36,6 +36,8 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #connection code{user-select:all;color:#006e66;font-size:14px}
 #connection .flex{gap:8px}#desktopState{max-width:440px}
 #desktopState.warn{color:#99461e}
+#library{padding:12px 20px;border-top:1px solid #edf1f3}
+#libraryNotice{flex:1 1 200px;color:#87421d}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
@@ -86,6 +88,11 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div><small>Claude Desktop · OpenRouter-Free</small><p role="status" id="desktopState">检查中…</p></div>
 <div class="flex right"><button id="copyUrl">复制地址</button><button id="syncDesktop" disabled>同步配置</button>
 <a href="/dashboard/config" download="OpenRouter-Free.json">下载无密钥配置 ↓</a></div>
+</div>
+<div id="library" class="flex" hidden>
+<strong>配置目录</strong><span id="libraryMode" class="badge running"></span>
+<small role="status" id="libraryNotice"></small>
+<button id="chooseLibrary" disabled>选择目录…</button><button id="autoLibrary" disabled>重新探测</button>
 </div>
 </section>
 <section id="routing" aria-labelledby="menuTitle">
@@ -368,32 +375,51 @@ function showDesktop(info){
   matched:'已匹配当前地址',updated:'端口已同步，可以打开 Claude Desktop',
   pending:'仍为端口 '+state?.port+'。请先退出 Claude，再点「同步配置」。同步前请勿发送请求。',
   changed:'同步期间配置或进程发生变化，请检查后重试。',
+  ready:'配置端口为 '+state?.port+'。请退出 Claude 后点「同步配置」。',
+  ambiguous:'发现多个可用目录，已暂停同步。请手动选择 configLibrary。',
   inactive:'当前未应用此配置，请在 Claude 中确认所选配置。',
-  missing:'未找到配置。首次设置可下载无密钥配置。',
+  missing:state?.mode==='custom'?'指定目录或配置已失效，请重新选择或恢复自动探测。':'未找到配置。可手动选择目录，或下载首次设置模板。',
   manual:'无法安全同步，请在 Claude 中仅修改 Gateway Base URL。',
   unsupported:'请在 Claude 中手动核对 Gateway Base URL。'
  };
  $('desktopState').textContent=info.defaultPort?messages[state?.status]||'正在检查…':'请先停止旧网关，再双击新版启动器。';
  $('desktopState').classList.toggle('warn',!['matched','updated'].includes(state?.status));
  $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
+ $('library').hidden=!state?.mode;
+ $('libraryMode').textContent=state?.mode==='custom'?'手动指定':'自动探测';
+ $('autoLibrary').textContent=state?.mode==='custom'?'恢复自动探测':'重新探测';
+ $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
 }
-$('syncDesktop').onclick=async()=>{
- if(!confirm('请先完全退出 Claude Desktop。仅同步当前 OpenRouter-Free 的本地端口，保留 API Key 和其他设置。'))return;
+async function desktopAction(action){
+ if(action==='sync'&&!confirm('请先完全退出 Claude Desktop。仅同步当前 OpenRouter-Free 的本地端口，保留 API Key 和其他设置。'))return;
+ if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm('清除已保存的目录偏好并恢复自动探测？本次不会修改 Claude 配置。'))return;
+ const note=$('libraryNotice');
+ note.textContent=action==='choose'?'请在 Windows 窗口选择包含 _meta.json 的 configLibrary 文件夹。':'';
  submitting=true;
- serviceState('同步中');
+ serviceState(action==='sync'?'同步中':'选择目录中');
  try{
   const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action:'sync',instance:data.service.instance,confirmed:true}),signal:AbortSignal.timeout(15000)});
+    body:JSON.stringify({action,instance:data.service.instance,confirmed:true}),signal:AbortSignal.timeout(action==='choose'?130000:15000)});
+  if(res.status===409){note.textContent='其他操作正在进行或网关已重启，请稍后重试。';return}
   if(!res.ok)throw Error();
-  data.service.desktop=await res.json();
- }catch{$('serviceNote').textContent='无法确认同步结果，请检查连接并重试。'}
+  const result=await res.json();
+  if(result.notice){
+   note.textContent=({cancelled:'已取消，原设置保持不变。',invalid:'目录无效或未应用 OpenRouter-Free。已保留原设置。',pickerError:'无法选择或保存目录，请检查 Windows 窗口和文件权限。'})[result.notice];
+  }else{
+   data.service.desktop=result;
+   note.textContent=action==='choose'?'已保存目录。此次选择未修改 Claude 配置。':'';
+  }
+ }catch{note.textContent='无法确认操作结果，请检查连接并重试。'}
  finally{submitting=false;tag=null;refresh()}
-};
+}
+$('syncDesktop').onclick=()=>desktopAction('sync');
+$('chooseLibrary').onclick=()=>desktopAction('choose');
+$('autoLibrary').onclick=()=>desktopAction('auto');
 function serviceState(label,online=false){
  $('serviceState').textContent=label;
  $('serviceState').classList.toggle('ok',online);
  $('restartGateway').disabled=$('stopGateway').disabled=!online;
- if(!online)$('syncDesktop').disabled=true;
+ if(!online)$('syncDesktop').disabled=$('chooseLibrary').disabled=$('autoLibrary').disabled=true;
 }
 function showService(info){
  if(!info){

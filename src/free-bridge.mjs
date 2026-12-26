@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { defaultPort, startGateway } from './ports.mjs';
-import { syncDesktop } from './desktop.mjs';
+import { desktopManager } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
 import { createMonitor } from './monitor.mjs';
@@ -47,11 +47,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   let closing = false, messages = 0;
   let syncing;
   // 启动和手动重试共用同一任务。端口始终来自本实例，不接受浏览器指定的地址。
-  function updateDesktop(){
-    if(!syncing){
-      syncing=sync(server.address().port).then(result=>service.desktop=result)
-        .finally(()=>{syncing=null});
-    }
+  function updateDesktop(action='sync'){
+    syncing=sync(server.address().port,action).then(result=>{
+      if(!result.notice)service.desktop=result;
+      return result;
+    }).finally(()=>{syncing=null});
     return syncing;
   }
   const models = () => [model,...picker.ids.map(entry)];
@@ -107,11 +107,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (closing) return fail(503,'Gateway shutting down');
         if (path === '/dashboard/service') {
           const action = selection?.action;
-          if (!['stop','restart','sync'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
+          if (!['stop','restart','sync','choose','auto'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
           if (selection.instance !== service.instance) return fail(409,'Gateway changed');
-          if (action==='sync' && sync) return json(200,await updateDesktop());
-          if (action==='sync')return fail(400,'Sync unavailable');
-          if (messages || writing || syncing) return fail(409,'Gateway busy');
+          if (syncing) return fail(409,'Gateway busy');
+          if (['sync','choose','auto'].includes(action)){
+            if(!sync)return fail(400,'Sync unavailable');
+            return json(200,await updateDesktop(action));
+          }
+          if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
           res.setHeader('Connection','close');
           // 浏览器预连接或未发完的 HTTP 头会阻塞 close 回调。先发完确认，再清理连接。
@@ -187,7 +190,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return json(200,catalog.models);
         }
         if (path === '/dashboard/data') {
-          const tag = monitor.etag(revision+'-'+(service.desktop?.status??'checking')+'-'+(service.desktop?.port??''));
+          const tag = monitor.etag(revision+'-'+(service.desktop?.status??'checking')+'-'+(service.desktop?.port??'')+'-'+(service.desktop?.mode??''));
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
           return json(200, {...monitor.snapshot(),menu:menu(),service});
@@ -283,6 +286,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     }
   });
   if(sync)server.once('gatewayReady',updateDesktop);
+  else service.desktop={status:'unsupported'};
   return server;
 }
 
@@ -292,7 +296,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const previous=Number(process.argv.find(arg=>arg.startsWith('--restart-from='))?.split('=')[1]);
     const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
-    const server = bridge(fetch, null, await createMonitor(), picker, syncDesktop);
+    const server = bridge(fetch, null, await createMonitor(), picker, process.platform==='win32'?desktopManager():null);
     // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { bridge } from '../src/free-bridge.mjs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { syncDesktop } from '../src/desktop.mjs';
+import { desktopManager, syncDesktop } from '../src/desktop.mjs';
 import { randomUUID } from 'node:crypto';
 
 async function fixture(t){
@@ -23,6 +23,59 @@ async function fixture(t){
   await writeFile(file,raw);
   return {dir,index,file,meta,raw};
 }
+
+test('local, roaming and package libraries are discovered without searching unrelated directories',async t=>{
+  const {dir,meta,index,file,raw}=await fixture(t);
+  const env={LOCALAPPDATA:join(dir,'local'),APPDATA:join(dir,'roaming')};
+  const manage=desktopManager({env,preference:join(dir,'choice.json'),running:async()=>false});
+  assert.deepEqual(await manage(38681),{mode:'auto',status:'missing'});
+  for(const root of [
+    join(env.LOCALAPPDATA,'Claude-3p'),
+    join(env.APPDATA,'Claude'),
+    join(env.LOCALAPPDATA,'Packages','Claude_test123','LocalCache','Roaming','Claude-3p')
+  ]){
+    const library=join(root,'configLibrary');
+    await mkdir(library,{recursive:true});
+    await copyFile(index,join(library,'_meta.json'));
+    const target=join(library,meta.appliedId+'.json');
+    await copyFile(file,target);
+    assert.deepEqual(await manage(38681),{mode:'auto',status:'updated',port:38681});
+    assert.equal(await readFile(target,'utf8'),raw.replace('6868','38681'));
+    await rm(library,{recursive:true});
+  }
+  assert.equal(await readFile(file,'utf8'),raw);
+});
+
+test('multiple libraries pause sync, native selection persists and stale choices never fall back',async t=>{
+  const {dir,meta,index,file,raw}=await fixture(t);
+  const preference=join(dir,'desktop.local.json');
+  const env={LOCALAPPDATA:dir};
+  let choice=dir;
+  const options={env,preference,running:async()=>false,pick:async()=>choice};
+  const manage=desktopManager(options);
+  const libs=['Claude','Claude-3p'].map(app=>join(dir,app,'configLibrary'));
+  for(const library of libs){
+    await mkdir(library,{recursive:true});
+    await copyFile(index,join(library,'_meta.json'));
+    await copyFile(file,join(library,meta.appliedId+'.json'));
+  }
+  assert.deepEqual(await manage(38681),{mode:'auto',status:'ambiguous'});
+  assert.deepEqual(await manage(38681,'choose'),{mode:'custom',status:'ready',port:6868});
+  assert.equal(await readFile(file,'utf8'),raw);
+  choice='';
+  assert.deepEqual(await manage(38681,'choose'),{notice:'cancelled'});
+  choice=join(dir,'invalid');
+  assert.deepEqual(await manage(38681,'choose'),{notice:'invalid'});
+  assert.deepEqual(JSON.parse(await readFile(preference,'utf8')),{library:dir});
+  assert.deepEqual(await desktopManager(options)(38681),{mode:'custom',status:'updated',port:38681});
+  assert.equal(await readFile(file,'utf8'),raw.replace('6868','38681'));
+  await rm(index);
+  await rm(libs[1],{recursive:true});
+  assert.deepEqual(await manage(38681),{mode:'custom',status:'missing'});
+  assert.deepEqual(await manage(38681,'auto'),{mode:'auto',status:'ready',port:6868});
+  assert.equal(await readFile(join(libs[0],meta.appliedId+'.json'),'utf8'),raw);
+  await assert.rejects(readFile(preference),{code:'ENOENT'});
+});
 
 test('sync replaces only port digits and preserves opaque key, precision, formatting and metadata',async t=>{
   const {dir,index,file,meta,raw}=await fixture(t);

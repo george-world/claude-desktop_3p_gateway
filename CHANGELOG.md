@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Windows can detect multiple Claude configuration locations. Choose a folder in the dashboard if several profiles match or the library lives elsewhere.
 - The gateway remembers the last working port and falls back within 38681–38780. The dashboard displays the actual URL, provides a keyless download and can sync the active local Windows profile while Claude is closed.
 - The Windows launcher starts the gateway in the background and opens the dashboard in the default browser. The dashboard shows the gateway PID and uptime and can stop or restart an idle gateway.
 - Added model discovery for Claude Desktop. New chats default to the free route. Users can switch to manually added models beside the message box. Failed free requests never fall back to paid models.
