@@ -11,6 +11,8 @@ test('busy ports fall back, remember the new listener and reuse it on concurrent
   const dir=await mkdtemp(join(tmpdir(),'gateway-ports-'));
   const state=join(dir,'port.local.json');
   t.after(()=>rm(dir,{recursive:true,force:true}));
+  // This listener deliberately responds with unrelated JSON. Port discovery
+  // must leave it running and never send a credential to identify it.
   const busy=createServer((req,res)=>{
     assert.equal(req.headers.authorization,undefined);
     res.end('{}');
@@ -77,6 +79,7 @@ test('SSE survives split UTF-8, CRLF and a mid-stream error', async t => {
   const raw = ': 心跳\r\n\r\nevent: message_start\r\ndata: {"type":"message_start","message":{"model":"vendor/live"}}\r\n\r\ndata: {"type":"error"}\n\n';
   const { row, text } = await request(t, async () => new Response(new ReadableStream({
     start(controller) {
+      // Split every UTF-8 character and CRLF delimiter at the transport layer.
       for (const byte of Buffer.from(raw)) controller.enqueue(Uint8Array.of(byte));
       controller.close();
     }

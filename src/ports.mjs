@@ -21,6 +21,8 @@ async function existing(port) {
   } catch { return false; }
 }
 
+// Bind first to avoid a gap between probing a vacant port and claiming it.
+// Only a verified gateway counts as a successful duplicate launch.
 export async function listenOnce(server,port=defaultPort) {
   try {
     server.listen({host:'127.0.0.1',port,exclusive:true});
@@ -39,6 +41,8 @@ export async function startGateway(server,file,ports=Array.from({length:lastPort
   try { saved=JSON.parse(await readFile(file,'utf8'))?.port; }
   catch (error) { if(error.code!=='ENOENT' && !(error instanceof SyntaxError))throw error; }
   if(!ports.includes(saved) && checkLegacy && await existing(legacyPort))return {started:false,port:legacyPort};
+  // Preserve the remembered port even when a lower port becomes available.
+  // Set keeps insertion order and removes the second attempt at that port.
   for(const port of new Set(ports.includes(saved)?[saved,...ports]:ports)){
     let started;
     try { started=await listenOnce(server,port); }
@@ -46,6 +50,7 @@ export async function startGateway(server,file,ports=Array.from({length:lastPort
       if(['EADDRINUSE','EACCES'].includes(error.code))continue;
       throw error;
     }
+    // Only the process that owns the socket may publish the chosen port.
     if(started && saved!==port){
       const temp=file+'.'+process.pid+'.tmp';
       try {

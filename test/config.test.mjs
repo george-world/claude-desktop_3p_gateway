@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { desktopManager, syncDesktop } from '../src/desktop.mjs';
 import { randomUUID } from 'node:crypto';
 
+// Deliberately include CRLF, an escaped placeholder and an integer beyond
+// JS precision. Parsing and reserializing the whole profile would alter it.
 async function fixture(t){
   const dir=await mkdtemp(join(tmpdir(),'gateway-profile-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

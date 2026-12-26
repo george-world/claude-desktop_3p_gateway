@@ -13,6 +13,7 @@ const server=bridge(async(url,options)=>{
   // Exclude client-supplied fallback models, plugins and routing overrides.
   assert.ok(!b.models && !b.plugins && !b.provider);
   assert.equal(options.redirect,'error');
+  // The observer may ignore unrecognized events but must forward their bytes.
   // End the minimal SSE event with a blank line.
   if(b.stream) return new Response('data: test\n\n',{headers:{'content-type':'text/event-stream'}});
   return Response.json({ok:true});

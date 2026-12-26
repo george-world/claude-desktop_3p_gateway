@@ -15,6 +15,8 @@ async function desktopRunning(){
   return /^"claude\.exe",/im.test(stdout);
 }
 
+// Bound reads before parsing. A hard-linked file might also be used outside
+// the selected library, so it is never eligible for automatic replacement.
 async function regularFile(path){
   const stat=await lstat(path);
   if(!stat.isFile() || stat.nlink!==1 || stat.size>1024*1024)throw Error();
@@ -61,6 +63,8 @@ async function applyPort(port,profile,running){
     const next=text.slice(0,pos)+port+text.slice(pos+length);
     if(JSON.parse(next).inferenceGatewayBaseUrl!=='http://127.0.0.1:'+port)return {status:'manual'};
     if(await running())return {status:'pending',port:old};
+    // Claude can start or change profiles while we stage the edit. Recheck
+    // both the active profile index and its exact bytes just before rename.
     const temp=join(library,'.gateway-'+randomUUID()+'.tmp');
     try{
       await writeFile(temp,next,{flag:'wx',mode:0o600});
@@ -96,6 +100,8 @@ async function candidates({LOCALAPPDATA:local,APPDATA:roaming}){
   return [...paths.values()];
 }
 
+// Multiple valid installations require an explicit choice. Directory order
+// alone cannot tell us which instance the user intends to configure.
 async function detect(env){
   const results=await Promise.all((await candidates(env)).map(inspect));
   const valid=results.filter(item=>!item.status);
@@ -181,6 +187,8 @@ public static class GatewayFolderPicker {
       [Console]::Write([GatewayFolderPicker]::Choose($owner.Handle,$env:GATEWAY_PICKER_START))
     } finally {$owner.Dispose()}
   `;
+  // Keep translated text and paths out of the script source. Only the fixed
+  // script is encoded for PowerShell, and the selected path returns via stdout.
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-STA','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
     {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||'',
