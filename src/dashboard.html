@@ -46,13 +46,21 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #desktopState.warn{color:#99461e}#connection small{margin-top:3px}
 #connection .setup{border-left:1px solid #dce4e8;padding-left:20px}
 @media(max-width:920px){#connection .setup{border:0;padding-left:0;margin-left:0}}
-#library{padding:12px 20px;border-top:1px solid #edf1f3}
+#library{position:relative;padding:12px 20px;border-top:1px solid #edf1f3}
 #libraryDetails{flex:1 1 260px;min-width:0}
 #libraryPath{display:block;overflow-wrap:anywhere;user-select:all;color:#355364;font-size:13px}
 #libraryNotice{color:#87421d}
-#folderHelp{flex-basis:100%;font-size:13px}
-#folderHelp summary{cursor:pointer;width:fit-content;color:#006e66}
-#folderHelp p{margin-top:6px}
+#folderChoice{display:inline-flex;align-items:center;gap:5px}
+#helpIcon{display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:50%;color:#006e66;font-weight:700}
+#folderHelp{display:none;position:absolute;right:16px;bottom:calc(50% + 12px);width:min(352px,calc(100% - 32px));padding:12px 15px;background:#122735;border-radius:10px;box-shadow:0 4px 16px #12273526;z-index:2}
+#folderHelp p{color:white;line-height:1.65}
+#folderHelp p+p{margin-top:8px}
+#folderHelp b{color:#94e6d6}
+#helpIcon:hover+#folderHelp,#helpIcon:focus+#folderHelp,#folderHelp:hover{display:block}
+@supports (bottom:anchor(top)){
+ #helpIcon{anchor-name:--folder-help}
+ #folderHelp{position-anchor:--folder-help;bottom:anchor(top);right:clamp(16px,calc(anchor(right) - 24px),calc(100% - 368px))}
+}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
 .primary{color:white;background:#006e66;border-color:#006e66;font-weight:600}
 .primary:hover:enabled{background:#00554f}
@@ -116,12 +124,15 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <div id="library" class="flex" hidden>
 <strong>Claude 配置文件夹</strong><span id="libraryMode" class="badge running"></span>
 <div id="libraryDetails"><code id="libraryPath"></code><small role="status" id="libraryNotice"></small></div>
-<button id="chooseLibrary" disabled>选择文件夹…</button><button id="autoLibrary" disabled>重新查找</button>
-<details id="folderHelp">
-<summary>怎么选？</summary>
-<p><b>直接浏览</b>　点「选择文件夹…」，找到并打开 <code>configLibrary</code> 文件夹，再点窗口右下角的「选择文件夹」。</p>
-<p><b>已有完整路径</b>　先复制文件夹路径。打开选择窗口，点击顶部地址栏的空白处，粘贴路径，按回车。确认位置后点「选择文件夹」。</p>
-</details>
+<div id="folderChoice">
+<button id="chooseLibrary" disabled>选择文件夹…</button>
+<button id="helpIcon" aria-label="如何选择配置文件夹" aria-describedby="folderHelp">?</button>
+<div id="folderHelp" role="tooltip">
+<p><b>直接浏览</b>　打开 <code>configLibrary</code> 文件夹，点击「选择文件夹」。</p>
+<p><b>已有路径</b>　先复制完整路径。点击弹窗顶部的地址栏，粘贴路径并按回车，再点「选择文件夹」。</p>
+</div>
+</div>
+<button id="autoLibrary" disabled>重新查找</button>
 </div>
 </div>
 </div>
