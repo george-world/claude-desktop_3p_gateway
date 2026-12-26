@@ -1,7 +1,19 @@
-import { mkdir, readFile, appendFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, appendFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+
+const dayMs=86400000;
+export const freeRoute=id=>id==='openrouter/free'||id?.endsWith(':free');
+export const resetAt=at=>at-at%dayMs+dayMs;
+
+// Keep only numeric counters. Cross-day and inconsistent responses cannot block a request.
+function counters(source,at){
+  const {limit,used,remaining=limit-used}=source??{};
+  if(![limit,used,remaining,at].every(Number.isSafeInteger)||limit<=0||used<0||
+     Math.max(0,remaining)!==Math.max(0,limit-used))return null;
+  return {limit,used,remaining:Math.max(0,remaining),at};
+}
 
 // Serialize writes and rotation across both log files, bounded to 512 KiB in total.
 export async function createMonitor(dir = fileURLToPath(new URL('../logs/', import.meta.url)), limit = 256 * 1024) {
@@ -25,7 +37,16 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   let current = await load(file);
   let older = await load(previous);
   let pending = Promise.resolve();
+  const quotaFile=join(dir,'free-quota.json');
   let quota = null;
+  try{
+    const saved=JSON.parse(await readFile(quotaFile,'utf8'));
+    if(saved.at<=Date.now() && resetAt(saved.at)>Date.now())quota=counters(saved,saved.at);
+  }catch{ /* A missing or damaged display snapshot is never a reason to block a request. */ }
+  // The disk snapshot is for display only. Scope enforcement to the requesting credential in memory.
+  const salt=randomBytes(32);
+  const fingerprint=auth=>createHmac('sha256',salt).update(auth).digest('hex');
+  const accounts=new Map();
   let warning = false;
   let quotaError = false;
   let sequence = 0;
@@ -35,21 +56,55 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   let version = 0;
 
   // Use credentials briefly after a client request. Dashboard polling reads only local snapshots.
-  async function refresh(auth, send) {
+  function refresh(auth, send) {
     const ticket = ++sequence;
+    const key=fingerprint(auth);
+    const account=accounts.get(key)??{};
+    if(accounts.size>=64&&!accounts.has(key))accounts.delete(accounts.keys().next().value);
+    accounts.set(key,account);
+    account.ticket=ticket;
+    account.pending=readQuota(auth,send,ticket,account);
+    return account.pending;
+  }
+
+  async function readQuota(auth,send,ticket,account){
+    const at=Date.now();
     try {
       const response = await send('https://openrouter.ai/api/v1/key', {
         headers: { authorization: auth }, redirect: 'error', signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) { await response.body?.cancel(); throw Error(); }
-      const daily = (await response.json()).data?.free_model_daily_requests;
-      if (!Number.isSafeInteger(daily?.limit) || !Number.isSafeInteger(daily.used)) throw Error();
-      if (ticket !== sequence) return;
-      quota = { limit: daily.limit, used: daily.used, at: Date.now(),
-        remaining: Math.max(0, Number.isSafeInteger(daily.remaining) ? daily.remaining : daily.limit - daily.used) };
-      quotaError = false;
-    } catch { if (ticket === sequence) quotaError = true; }
-    finally { version++; }
+      const daily=counters((await response.json()).data?.free_model_daily_requests,at);
+      if(!daily||resetAt(at)<=Date.now())throw Error();
+      if(account.ticket===ticket)account.quota=daily;
+      if(ticket===sequence){
+        quota=daily;
+        quotaError=false;
+        pending=pending.then(()=>writeFile(quotaFile,JSON.stringify(daily),{mode:0o600}))
+          .catch(()=>{warning=true});
+      }
+      return daily;
+    } catch {
+      if(ticket===sequence)quotaError=true;
+      if(account.ticket===ticket)account.quota=null;
+      return null;
+    } finally {
+      if(account.ticket===ticket)account.pending=null;
+      version++;
+    }
+  }
+
+  async function freeReset(auth,send){
+    const account=accounts.get(fingerprint(auth));
+    let daily=account?.quota;
+    if(account?.pending)daily=await account.pending;
+    // Recheck a saved zero with this key after restart, and allow for same-day limit increases.
+    else if((!account&&quota?.remaining===0&&resetAt(quota.at)>Date.now())||
+      (daily?.remaining===0&&resetAt(daily.at)>Date.now()&&Date.now()-daily.at>=300000)){
+      daily=await refresh(auth,send);
+    }
+    if(daily?.remaining===0&&resetAt(daily.at)>Date.now())return resetAt(daily.at);
+    return null;
   }
 
   function finish(row) {
@@ -78,11 +133,12 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     const rows = [...active.values(), ...current.rows, ...older.rows].map(row => ({
       time: row.time, model: row.model, status: row.status, input: row.input, output: row.output,
       outcome: active.has(row.requestId) ? 'running' : row.outcome, duration: row.duration,
-      first: row.first, stream: row.stream, cost: row.cost, route: row.route
+      first: row.first, stream: row.stream, cost: row.cost, route: row.route,
+      rateLimit: row.rateLimit, local: row.local
     })).sort((a,b) => b.time.localeCompare(a.time));
     return { rows, quota, quotaError, warning, bytes: current.size + older.size, cap: limit * 2 };
   }
   // Model changes must invalidate snapshots even when they do not generate log entries.
   const etag = (revision = '') => active.size ? null : '"' + epoch + '-' + version + '-' + revision + '"';
-  return { start: row => active.set(row.requestId, row), finish, refresh, snapshot, etag };
+  return { start: row => active.set(row.requestId, row), finish, refresh, freeReset, snapshot, etag };
 }

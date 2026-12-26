@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMonitor } from '../src/monitor.mjs';
+import { createMonitor, resetAt } from '../src/monitor.mjs';
+import { classify429 } from '../src/request-log.mjs';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { connect } from 'node:net';
@@ -14,6 +15,81 @@ async function folder(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('429 classification needs explicit evidence and never labels paid requests as free exhaustion',()=>{
+  assert.equal(classify429({error:{message:'Rate limit exceeded: free-models-per-day'}},true),'daily');
+  assert.equal(classify429({error:{message:'Daily limit reached'}},false),'unknown');
+  assert.equal(classify429({error:{message:'20 requests per minute'}},true),'minute');
+  assert.equal(classify429({error:{message:'free-models-per-min'}},true),'minute');
+  assert.equal(classify429({error:{metadata:{provider_name:'vendor'}}},false),'provider');
+  assert.equal(classify429({error:{message:'Rate limit exceeded'}},true),'unknown');
+});
+
+test('zero free quota blocks only free routes for the same credential and never retries a paid 429',async t=>{
+  const dir=await folder(t),monitor=await createMonitor(dir);
+  const calls=[];
+  const payload={error:{message:'Rate limit exceeded',metadata:{raw:'sensitive-details'}}};
+  const send=async(url,options)=>{
+    const other=options.headers.authorization.endsWith('other');
+    if(url.endsWith('/key'))return Response.json({data:{free_model_daily_requests:{limit:50,used:other?1:51}}});
+    const {model}=JSON.parse(options.body);
+    calls.push(model);
+    if(other||model==='vendor/paid')return Response.json({model:'vendor/actual'});
+    if(model==='vendor/limited')return Response.json({error:{message:'Rate limited upstream'}},{status:429});
+    return Response.json(payload,{status:429,headers:{'Retry-After':'42'}});
+  };
+  const server=bridge(send,null,monitor,{ids:['vendor/test:free','vendor/paid','vendor/limited']});
+  await listenOnce(server,0);
+  t.after(()=>server.close());
+  const base='http://127.0.0.1:'+server.address().port;
+  const [free,variant,paid,limited]=(await (await fetch(base+'/v1/models')).json()).data;
+  const post=async (model,key='mock')=>{
+    const response=await fetch(base+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-'+key},
+      body:JSON.stringify({model:model.id,messages:[]})});
+    return {status:response.status,body:await response.json(),retry:response.headers.get('retry-after')};
+  };
+  assert.deepEqual(await post(free),{status:429,body:payload,retry:'42'});
+  for(const model of [free,variant]){
+    const result=await post(model);
+    assert.equal(result.status,429);
+    assert.equal(result.body.error.type,'rate_limit_error');
+    assert.ok(Number(result.retry)>0&&Number(result.retry)<=86400);
+  }
+  assert.equal((await post(paid)).status,200);
+  assert.equal((await post(limited)).status,429);
+  assert.equal((await post(free,'other')).status,200);
+  assert.equal((await post(free)).status,429);
+  assert.deepEqual(calls,['openrouter/free','vendor/paid','vendor/limited','openrouter/free']);
+  for(let i=0;i<100 && monitor.snapshot().rows.filter(r=>r.local).length<3;i++)await new Promise(r=>setTimeout(r,10));
+  const rows=monitor.snapshot().rows;
+  assert.equal(rows.filter(r=>r.local&&r.model==='not-sent'&&r.rateLimit==='daily').length,3);
+  assert.equal(rows.find(r=>r.route==='vendor/limited').rateLimit,'provider');
+  assert.ok(rows.some(r=>!r.local&&r.rateLimit==='daily'));
+  for(const file of ['requests.jsonl','free-quota.json']){
+    assert.doesNotMatch(await readFile(join(dir,file),'utf8'),/sk-or-|sensitive-details/);
+  }
+});
+
+test('free gate expires at UTC midnight, revalidates after restart and fails open on unavailable quota',async t=>{
+  const dir=await folder(t);
+  const start=Date.parse('2026-12-26T23:50:00Z'),midnight=Date.parse('2026-12-27T00:00:00Z');
+  t.mock.timers.enable({apis:['Date'],now:start});
+  const monitor=await createMonitor(dir);
+  const empty=async()=>Response.json({data:{free_model_daily_requests:{limit:50,used:50}}});
+  const unavailable=async()=>Response.json({data:{}});
+  await monitor.refresh('key',empty);
+  assert.equal(await monitor.freeReset('key',empty),midnight);
+  assert.equal(resetAt(start),midnight);
+  await monitor.finish({time:new Date().toISOString(),outcome:'error'});
+  const restored=await createMonitor(dir);
+  assert.equal(restored.snapshot().quota.remaining,0);
+  assert.equal(await restored.freeReset('new-key',unavailable),null);
+  t.mock.timers.tick(300001);
+  assert.equal(await monitor.freeReset('key',unavailable),null);
+  await monitor.refresh('key',empty);
+  t.mock.timers.setTime(midnight);
+  assert.equal(await monitor.freeReset('key',empty),null);
+});
 
 for (const action of ['stop','restart']) test('dashboard controls only the current idle gateway: '+action, async t => {
   const started=Promise.withResolvers(), release=Promise.withResolvers();

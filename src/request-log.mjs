@@ -1,6 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Transform } from 'node:stream';
 
+// Record only a category. Error text and provider metadata can contain sensitive details.
+export function classify429(event,free){
+  const error=event?.error??event;
+  const metadata=error?.metadata??{};
+  const reason=[error?.message,error?.type,error?.code,metadata.limit_source,metadata.reason]
+    .filter(value=>typeof value==='string').join(' ').replace(/[_-]/g,' ');
+  if(metadata.provider_name||metadata.provider||/upstream|provider returned error/i.test(reason))return 'provider';
+  if(free && /\b(daily|per day|requests?\/day|rpd)\b/i.test(reason))return 'daily';
+  if(/\b(per (?:1 )?min(?:ute)?|requests?\/min(?:ute)?|rpm|tpm)\b/i.test(reason))return 'minute';
+  return 'unknown';
+}
+
 // Output counts in message_delta are cumulative. Include cache reads and writes in the input count.
 function usage(row, data) {
   // Use reported costs only. Current prices cannot reconstruct historical charges.
@@ -48,7 +60,7 @@ export async function lookupGeneration(row, auth, send) {
 
 // Observe bytes without rewriting them. Bound JSON storage and parse SSE event by event.
 // Isolate partial frames and identifiers across concurrent requests.
-export function observeResponse(row, streaming, start = performance.now()) {
+export function observeResponse(row, streaming, start = performance.now(), free = false) {
   let pending = '';
   const decoder = new TextDecoder();
   const limit = 1024 * 1024;
@@ -57,6 +69,10 @@ export function observeResponse(row, streaming, start = performance.now()) {
   function inspect(text) {
     try {
       const event = JSON.parse(text);
+      if(row.status===429){
+        if(!row.rateLimit||row.rateLimit==='unknown')row.rateLimit=classify429(event,free);
+        return;
+      }
       if (event?.type === 'error') row.outcome = 'error';
       if (streaming && event?.type === 'message_delta') usage(row, event.usage);
       if (streaming && event?.type === 'content_block_delta' && row.first == null) {

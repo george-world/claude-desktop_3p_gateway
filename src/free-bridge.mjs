@@ -8,7 +8,7 @@ import { defaultPort, startGateway } from './ports.mjs';
 import { desktopManager } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
-import { createMonitor } from './monitor.mjs';
+import { createMonitor, freeRoute, resetAt } from './monitor.mjs';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 
 // Keep the original free alias for existing configurations and conversations.
@@ -254,6 +254,18 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       }
       // Route by the current conversation alias. Never send the free alias to a paid model.
       row.route = selected;
+      // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
+      if(monitor && freeRoute(selected)){
+        const reset=await monitor.freeReset(auth,send);
+        if(reset){
+          row.rateLimit='daily';
+          row.local=true;
+          res.setHeader('Retry-After',String(Math.max(1,Math.ceil((reset-Date.now())/1000))));
+          return json(429,{type:'error',error:{type:'rate_limit_error',
+            message:'Daily free quota exhausted. Resets at '+new Date(reset).toISOString()+'. No inference request was sent.'}});
+        }
+        if(res.destroyed)return;
+      }
       const body = {model:row.route};
       // Copy only allowed own properties, including explicit zero and false values.
       for (const key of ['messages','system','max_tokens','stream','temperature','top_p','stop_sequences','tools','tool_choice']) {
@@ -270,6 +282,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       });
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.
       row.outcome = response.ok ? 'ok' : 'error';
+      if(response.status===429){
+        row.status=429;
+        row.rateLimit='unknown';
+      }
       row.generationId = generationId(response.headers.get('x-generation-id'));
       const headers = {'content-type':response.headers.get('content-type') || 'application/json','cache-control':'no-store'};
       // Let the client decide when to retry to avoid spending extra quota.
@@ -279,7 +295,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Respect downstream backpressure while forwarding response chunks as they arrive.
       const streaming = /^text\/event-stream/i.test(headers['content-type']);
       row.stream = streaming;
-      await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start), res);
+      await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start, freeRoute(selected)), res);
     } catch {
       if (row) row.outcome = res.destroyed ? 'interrupted' : 'error';
       // Once streaming starts, terminate failed responses without appending an error object.
@@ -290,7 +306,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (row && (log || monitor)) {
         row.duration = Math.round(performance.now() - start);
         row.status = res.headersSent ? res.statusCode : null;
-        if (sent && monitor) void monitor.refresh(auth, send);
+        if (sent && monitor){
+          const refresh=monitor.refresh(auth,send);
+          // The response has already been forwarded. Only an ambiguous free 429 needs confirmation.
+          if(row.status===429&&freeRoute(row.route)&&row.rateLimit==='unknown'){
+            const daily=await refresh;
+            if(daily?.remaining===0 && daily.at<resetAt(Date.parse(row.time)))row.rateLimit='daily';
+          }
+        }
         if (sent && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
           try { await lookupGeneration(row, auth, send); }
           catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
