@@ -1,8 +1,42 @@
 import { test } from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { bridge } from '../src/free-bridge.mjs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+
+// 用临时入口验证真实的 CMD → WScript → Node 链路，不占用用户端口或打开浏览器。
+test('Windows launcher passes the dashboard flag and system CA option from a spaced path',
+  {skip:process.platform!=='win32'}, async t => {
+    const dir=await mkdtemp(join(tmpdir(),'Gateway (test) '));
+    t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5}));
+    const launcher='Start-Claude-Gateway(OpenRouter-Free).cmd';
+    for(const name of ['scripts','src'])await mkdir(join(dir,name));
+    for(const file of [launcher,'scripts/start-gateway.vbs']){
+      await copyFile(new URL('../'+file,import.meta.url),join(dir,file));
+    }
+    await writeFile(join(dir,'src/free-bridge.mjs'),`
+      import {writeFileSync} from 'node:fs';
+      writeFileSync(new URL('../result.json',import.meta.url),
+        JSON.stringify([...process.execArgv,...process.argv.slice(2)]));
+    `);
+    execFileSync(process.env.ComSpec,['/d','/c','call "'+join(dir,launcher)+'"'],
+      {windowsVerbatimArguments:true,windowsHide:true,stdio:'ignore',timeout:10000});
+    for(let i=0;i<100;i++){
+      try {
+        const args=JSON.parse(await readFile(join(dir,'result.json'),'utf8'));
+        assert.deepEqual(args,['--use-system-ca','--open-dashboard']);
+        return;
+      } catch(error) {
+        if(error.code!=='ENOENT')throw error;
+        await delay(100);
+      }
+    }
+    assert.fail('Windows launcher did not start Node.js');
+  });
 
 // 以测试模块的位置为基准读取发行模板，确保解压后仍能按相对路径找到它。
 test('Desktop template matches the local gateway and contains no credentials', async () => {

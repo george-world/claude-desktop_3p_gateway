@@ -6,10 +6,14 @@
 
 1. Check the [local catalog]. If your gateway is already running, open Claude Desktop.
 2. Otherwise, double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd) in the project root.
-3. Wait for `http://127.0.0.1:6868` to appear. Leave the window open or minimize it. Open Claude Desktop separately.
+3. Wait for the dashboard to open in your default browser. Check **网关进程 → 运行中**. Open Claude Desktop separately.
 4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
 
-Starting the launcher or running `npm start` again exits cleanly if the existing service returns this project's model catalog. If another service occupies the port, the launcher reports an error and leaves that process running. This check detects duplicate starts but cannot prove the listener's identity.
+The launcher runs Node.js in the background through Windows Script Host. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
+
+Launching again opens the dashboard if the existing service returns this project's model catalog. If another service occupies the port, the launcher reports an error and leaves that process running. This check detects duplicate starts but cannot prove the listener's identity.
+
+For foreground diagnostics, run `npm start` from the project root. It leaves the browser alone. Ctrl+C stops the foreground instance. Restarting from the dashboard moves the new instance into the background.
 
 ## Use the dashboard
 
@@ -40,7 +44,7 @@ Both actions require confirmation. Wait for active requests and model changes to
 
 ## Identify the actual model
 
-The [model picker](setup-claude-desktop.md#switch-models-in-a-chat) displays gateway labels. After inference, check the launcher window or `logs/requests.jsonl`. Each line represents one request. Connection tests also generate records. Catalog lookups are excluded.
+The [model picker](setup-claude-desktop.md#switch-models-in-a-chat) displays gateway labels. After inference, check the dashboard or `logs/requests.jsonl`. Each line represents one request. Connection tests also generate records. Catalog lookups are excluded.
 
 Run this command from the project root in PowerShell. Ctrl+C stops only the log viewer.
 
@@ -65,7 +69,7 @@ Logs exclude keys, prompts and replies. Before a write would exceed 256 KiB, the
 
 ## Stop, upgrade or roll back
 
-- Wait for chats to finish and press Ctrl+C in the launcher. For a background instance, verify its path and PID in Task Manager and end only that process.
+- Wait for chats to finish and choose **停止网关** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
 - To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
 - The gateway does not start at boot. Restart it after code changes. Apply Claude configuration changes inside Claude Desktop.

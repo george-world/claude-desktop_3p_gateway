@@ -1,7 +1,4 @@
 @echo off
-rem Node handles duplicate launches for both this shortcut and npm start.
-rem Resolve the entry point relative to this launcher, even from a desktop shortcut.
-rem Use trusted Windows certificates while keeping TLS verification enabled.
-node --use-system-ca "%~dp0src\free-bridge.mjs" --open-dashboard
-rem Keep startup errors visible when this file is opened by double-clicking.
-if errorlevel 1 pause
+rem Explorer may briefly show cmd.exe. The desktop shortcut can invoke WScript directly.
+rem Hand off immediately so the gateway never depends on this console.
+start "" "%SystemRoot%\System32\wscript.exe" //nologo "%~dp0scripts\start-gateway.vbs"

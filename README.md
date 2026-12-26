@@ -5,9 +5,9 @@ Run a local gateway for Claude Desktop at `127.0.0.1:6868`. New chats start on `
 ## Quick start
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
-2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd` to open the [dashboard] in your default browser. If the gateway is already running, the launcher opens the dashboard and exits. To start without opening a browser, run `npm start` from the project root. Leave the original gateway window open.
+2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The gateway runs in the background and opens the [dashboard] in your default browser. A second launch reopens the dashboard for the existing process. For a [shortcut without a console flash](docs/daily-use-and-upgrades.md#start-the-gateway), use the included Windows script.
 3. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
-4. Open a new chat and check the selected model. When you finish, press Ctrl+C in the gateway window to stop it.
+4. Open a new chat and check the selected model. Use **网关进程** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 

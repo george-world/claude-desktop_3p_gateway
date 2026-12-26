@@ -15,11 +15,11 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 2. Choose **Claude.ai** or the standard account sign-in option. Sign in with the account that holds your subscription. Allow the browser to reopen Claude Desktop if prompted. [[S1]]
 3. Verify the account, workspace and plan. Select **New** and check the model picker. If **Gateway** still appears, see [Troubleshooting](#troubleshooting).
 4. For an extra check, leave the gateway running and note the latest request time on the [dashboard]. Send a short message in a new chat. When the reply finishes, refresh the dashboard. If the gateway was otherwise idle, there should be no matching entry. Use the account and model as your primary checks.
-5. If you are done with the gateway, wait for pending requests to finish and press Ctrl+C in its console. Switching does not reset your subscription quota early.
+5. If you are done with the gateway, wait for pending requests to finish and select **停止网关** on the dashboard. Switching does not reset your subscription quota early.
 
 ## Switch to OpenRouter
 
-1. Double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd). Leave the window open. Check that the [local catalog] includes `OpenRouter Free (non-Claude)`.
+1. Double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd). When the dashboard opens, check that the [local catalog] includes `OpenRouter Free (non-Claude)`.
 2. Open **☰ → Developer → Configure Third-Party Inference…**. If the menu is unavailable, choose **Log out** in the account menu and stay on the sign-in screen. If **Developer** is missing, choose **☰ → Help → Troubleshooting → Enable Developer Mode** and restart when prompted. [[S2]]
 3. Select **OpenRouter-Free** in the upper-right dropdown. In **Connection**, confirm **Gateway** and `http://127.0.0.1:6868` without a trailing `/v1`. Keep the saved key. Only [import the template](setup-claude-desktop.md#first-time-setup) if the configuration is missing.
 4. Select **Apply Changes**, then **Save & Restart** or **Relaunch now**, depending on your version. For diagnostics, **Test connection** sends a real request that may use free quota. [[S2]]
@@ -29,7 +29,7 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 
 - **Continuing a task across modes** — Third-party chats are stored locally. Before switching, summarize the goal, progress and next steps. Remove sensitive details before pasting into a new chat. Avoid relying on automatic synchronization. Third-party requests can send prompts, files and tool results to OpenRouter and its providers. [[S1]]
 - **Claude returns to Gateway after logout** — Look for standard Claude sign-in. If organization policies restrict the device or settings are read-only, keep the local configuration and ask your administrator about deployment settings. [[S1]]
-- **Connection failure or missing key** — Check the gateway console and port, then review **Gateway → Setup**. Enter keys only in a trusted configuration window. Avoid exporting or committing configurations containing keys. [[S2]]
+- **Connection failure or missing key** — Check the dashboard and port, then review **Gateway → Setup**. Enter keys only in a trusted configuration window. Avoid exporting or committing configurations containing keys. [[S2]]
 - **Unclear quota usage** — The dashboard covers only requests through this gateway. Compare timestamps, models and costs in the [OpenRouter logs]. Check subscription usage in your Claude account.
 
 [dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"

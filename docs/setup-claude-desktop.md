@@ -14,7 +14,7 @@ Complete setup once. If you already use an older gateway, start with the port ch
 
 ## First-time setup
 
-Install Node.js 24 and extract the project with its directory structure intact. Double-click `Start-Claude-Gateway(OpenRouter-Free).cmd` and leave the window open.
+Install Node.js 24 and extract the project with its directory structure intact. Double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The [dashboard] opens automatically when the background gateway is ready.
 
 Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the project and keep it out of chats. System instructions, conversations, attachments and tool results can reach OpenRouter and upstream providers. Use a blank chat without attachments for the first test.
 

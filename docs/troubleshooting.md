@@ -18,6 +18,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Symptom | What to do |
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
+| No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If Windows Script Host or VBScript is unavailable, run `npm start` in the project root and keep that terminal open. |
 | EADDRINUSE | Check the PID and command line in Task Manager. Verify whether the listener is this project's `src/free-bridge.mjs`. |
 | Connection refused | Start the gateway. Check the address in Claude Desktop and remove any trailing `/v1`. |
 | expected a gateway model route referencing an Anthropic model | Enable **Model discovery** and clear **Model list** so Claude Desktop reads compatible aliases from the gateway. |
@@ -31,3 +32,5 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Catalog works but chat fails | The catalog is local. Check the inference test and OpenRouter request status, then compare a chat without tools. |
 
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
+
+[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"

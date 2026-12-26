@@ -298,6 +298,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1]], {
+        // 新进程必须独立于即将退出的父进程，同时隐藏窗口并断开标准流。
         detached:true, windowsHide:true, stdio:'ignore'
       });
       child.once('error', error => console.error('Gateway restart failed:',error.message));
@@ -305,13 +306,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     });
     const started = await listenOnce(server);
     const dashboard = 'http://127.0.0.1:6868/dashboard';
-    console.log(started
-      ? `${dashboard}  |  Default: openrouter/free  |  Ctrl+C to stop`
-      : 'Claude Gateway is already running on 6868. No new instance started.');
+    // 隐藏启动时由 Dashboard 管理进程，npm start 保留前台诊断输出。
     if (process.platform === 'win32' && process.argv.includes('--open-dashboard')) {
       exec(`start "" "${dashboard}"`, { windowsHide: true }, error => {
         if (error) console.warn(`Could not open the browser. Open ${dashboard} manually.`);
       });
+    } else {
+      console.log(started
+        ? `${dashboard}  |  Default: openrouter/free  |  Ctrl+C to stop`
+        : 'Claude Gateway is already running on 6868. No new instance started.');
     }
   } catch (error) {
     console.error(error.message);
