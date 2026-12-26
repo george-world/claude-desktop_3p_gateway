@@ -20,7 +20,7 @@ Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the p
 
 1. From the main window or sign-in screen, select **☰ → Help → Troubleshooting → Enable Developer Mode**. Skip this step if **Developer** is visible.
 2. Restart Claude Desktop and select **Developer → Configure Third-Party Inference…**. [[S1]]
-3. Open the configuration dropdown in the upper right. Choose **Import configuration…** and select the file from **下载配置模板** in the dashboard. The [bundled template](../config/OpenRouter-Free.json) assumes port 38681. Keep the existing **Default** configuration. Confirm the new name is **OpenRouter-Free**.
+3. Open the configuration dropdown in the upper right. Choose **Import configuration…** and select the file from **连接设置 → 下载配置模板** in the dashboard. The [bundled template](../config/OpenRouter-Free.json) assumes port 38681. Keep the existing **Default** configuration. Confirm the new name is **OpenRouter-Free**.
 4. Check the **Connection** settings below. Enter your key only in **Gateway API key** and keep it masked.
 5. Select **Test connection**. Once it succeeds, select **Apply Changes → Save & Restart**. [[S2]]
 

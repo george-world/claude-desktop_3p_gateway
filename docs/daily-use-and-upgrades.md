@@ -17,7 +17,7 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **网关进程** to show the gateway address, process controls and configuration folder. Select **Claude Desktop 会话模型** to manage models. Statistics and request history remain visible on both tabs.
+The dashboard opens on **网关进程**. **连接设置** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop 会话模型** to manage models. Statistics and request history remain visible on both tabs.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
@@ -32,14 +32,14 @@ Both actions require confirmation. Wait for active requests and model changes to
 
 ### Choose the configuration folder
 
-On Windows, look under **网关进程 → 配置目录**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
+On Windows, look under **网关进程 → 连接设置 → 配置目录**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
 
 - `%LOCALAPPDATA%` and `%APPDATA%`
 - The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
 
 Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **重新探测** to check again after moving or setting up a profile.
 
-1. Check the full path next to **配置目录**. Select **选择目录…** to open the Windows picker at the last verified folder when available. Choose the folder containing `_meta.json` and the profile JSON files. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
+1. Select **选择目录…**. Browse to the folder containing `_meta.json` and the profile JSON files, or press Ctrl+L, paste the full path and press Enter. Confirm with **选择文件夹**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
 2. Check for **手动指定**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
 3. Choosing a folder only validates it. To apply the port, quit Claude and select **更新网关地址**, or start the gateway again with Claude closed.
 4. If the folder moves, select it again. **恢复自动探测** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
@@ -48,7 +48,7 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 
 1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **停止网关** in the old dashboard and double-click the updated launcher.
 2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If the address needs updating, quit Claude and select **更新网关地址**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
-3. Check **网关进程** before reopening Claude. **Claude Desktop 的网关地址正确** or **已更新 Claude Desktop 的网关地址** means the saved address matches. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
+3. After the address matches, the warning disappears and **连接设置** collapses. Expand it to check the address before reopening Claude. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
 4. For unsupported layouts or an inactive profile, use **复制地址** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **下载配置模板** for a new profile only. The download uses the actual listening port and contains no personal settings.
 
 ### Manage models and prices

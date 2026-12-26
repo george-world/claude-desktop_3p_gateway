@@ -110,32 +110,77 @@ export async function syncDesktop(port,library,running=desktopRunning){
   return applyPort(port,await inspect(library),running);
 }
 
-// 后台网关没有可见的父窗口。用置顶的透明窗体承载选择器，避免对话框留在浏览器后方。
-// 初始目录只使用上次已验证的本机路径，不把路径拼入命令行。
+// 调用 Windows 通用打开对话框的文件夹模式。路径只通过环境变量传入，浏览器不能指定写入位置。
 async function pickLibrary(current){
   const script=`
     $ErrorActionPreference='Stop'
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.Application]::EnableVisualStyles()
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class GatewayFolderPicker {
+    // IFileDialog 的 COM 方法必须按系统接口顺序声明，保留未用的方法槽。
+    [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileDialog {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(); void SetFileTypeIndex(); void GetFileTypeIndex();
+        void Advise(); void Unadvise();
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder();
+        void SetFolder(IShellItem item);
+        void GetFolder(); void GetCurrentSelection(); void SetFileName(); void GetFileName();
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void SetFileNameLabel();
+        void GetResult(out IShellItem result);
+    }
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem {
+        void BindToHandler(); void GetParent();
+        void GetDisplayName(uint format, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid, out IShellItem item);
+
+    public static string Choose(IntPtr owner,string start) {
+        var dialog=(IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7")));
+        const uint PickFolders=0x20, ForceFileSystem=0x40, PathMustExist=0x800, DontAddToRecent=0x2000000;
+        uint options;
+        dialog.GetOptions(out options);
+        dialog.SetOptions(options | PickFolders | ForceFileSystem | PathMustExist | DontAddToRecent);
+        dialog.SetTitle("选择配置目录 · Claude Gateway");
+        dialog.SetOkButtonLabel("选择文件夹");
+        var iid=typeof(IShellItem).GUID;
+        IShellItem folder;
+        if(!String.IsNullOrEmpty(start) && SHCreateItemFromParsingName(start,IntPtr.Zero,ref iid,out folder)==0)
+            dialog.SetFolder(folder);
+        int result=dialog.Show(owner);
+        if(result==unchecked((int)0x800704C7))return null;
+        Marshal.ThrowExceptionForHR(result);
+        dialog.GetResult(out folder);
+        string path;
+        folder.GetDisplayName(0x80058000,out path); // SIGDN_FILESYSPATH
+        return path;
+    }
+}
+'@
+    # 后台进程没有前台窗口，使用透明的置顶宿主。
     $owner=New-Object System.Windows.Forms.Form
     $owner.StartPosition='CenterScreen'
-    $owner.ShowInTaskbar=$true
-    $owner.Text='Claude Gateway'
     $owner.Opacity=0
+    $owner.ShowInTaskbar=$false
     $owner.TopMost=$true
-    $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description='请选择包含 _meta.json 的 Claude 配置目录（configLibrary）'
-    $dialog.ShowNewFolderButton=$false
-    if($env:GATEWAY_PICKER_START){$dialog.SelectedPath=$env:GATEWAY_PICKER_START}
     try {
       $owner.Show()
       $owner.Activate()
-      if($dialog.ShowDialog($owner) -eq 'OK'){[Console]::Write($dialog.SelectedPath)}
-    } finally {$dialog.Dispose();$owner.Dispose()}
+      [Console]::Write([GatewayFolderPicker]::Choose($owner.Handle,$env:GATEWAY_PICKER_START))
+    } finally {$owner.Dispose()}
   `;
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
-    ['-NoProfile','-STA','-NonInteractive','-Command',script],
+    ['-NoProfile','-STA','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
     {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||''}});
   return stdout;
 }
