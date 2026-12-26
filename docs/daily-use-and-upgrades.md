@@ -17,6 +17,8 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
+The dashboard opens on **Claude Desktop 会话模型**. Select **网关进程** to check the address, manage the process or choose a configuration folder. Statistics and request history remain visible on both tabs.
+
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
 ### Manage the gateway process

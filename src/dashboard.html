@@ -26,8 +26,12 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 .ok{background:#e5f7f0;color:#08745e}.running{background:#e5efff;color:#285cac}
 #note{color:#ac4822}footer{gap:10px}main>p{margin:15px 2px}.dim{color:#617886;font-size:12px}
 [hidden]{display:none!important}
-#routing{margin-top:18px}
-#service{margin-top:18px}
+#management{margin-top:18px}
+#tabs{display:flex;gap:clamp(12px,3vw,32px);padding:0 clamp(10px,2vw,20px);border-bottom:1px solid #dce4e8}
+#tabs button{padding:15px 0 12px;border:0;border-bottom:3px solid transparent;border-radius:0;font-size:clamp(13px,3.4vw,16px);font-weight:600;color:#596e7c}
+#tabs button:hover,#tabs [aria-selected=true]{background:white;color:#006e66}
+#tabs [aria-selected=true]{border-bottom-color:#008673}
+#tabs button:focus-visible{outline:2px solid #008673;outline-offset:-2px}
 #service .head{gap:12px 22px}
 #service small{display:block}
 #serviceNote{padding:0 20px 15px;color:#8b451e}
@@ -75,9 +79,27 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <header><nav><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1c4953"/><path d="M4 17h6l4-10 5 18 4-10h5" stroke="#72ead0" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>Claude Gateway <small>／　OpenRouter</small><span id="live" class="right" role="status">连接中</span></nav></header>
 <main>
 <div class="flex"><h1>请求监控</h1><small class="right" id="updated"></small><button id="pause">暂停统计</button></div>
-<section id="service" aria-labelledby="serviceTitle">
+<section id="management" aria-label="网关管理">
+<div id="tabs" role="tablist" aria-label="管理选项">
+<button id="menuTitle" role="tab" aria-selected="true" aria-controls="routing">Claude Desktop 会话模型</button>
+<button id="serviceTitle" role="tab" aria-selected="false" aria-controls="service" tabindex="-1">网关进程</button>
+</div>
+<div id="routing" role="tabpanel" aria-labelledby="menuTitle">
+<div class="flex head"><small id="modelCount"></small>
+<button class="right" id="refreshPrices" disabled>刷新价格</button>
+<button class="primary" id="openAdd" disabled>＋ 添加模型</button></div>
+<div id="restart" role="alert" hidden>
+<div><strong>请完全退出并重新打开 Claude Desktop，更新模型列表</strong>
+<p id="restartText"></p><p>保持网关运行。在 Windows 系统托盘右键单击 Claude 图标，选择「退出」（Quit），再重新打开 Claude Desktop。</p></div>
+<button id="dismiss">我已重启</button>
+</div>
+<p id="feedback" role="alert" hidden></p>
+<div id="items" aria-label="已添加的模型"></div>
+<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。</footer>
+</div>
+<div id="service" role="tabpanel" aria-labelledby="serviceTitle" hidden>
 <div class="flex head">
-<div class="flex"><h2 id="serviceTitle">网关进程</h2><span class="badge" id="serviceState" role="status">正在连接</span></div>
+<span class="badge" id="serviceState" role="status">正在连接</span>
 <div><small>进程 PID</small><b id="pid">—</b></div>
 <div><small>监听地址</small><b id="address">—</b></div>
 <div><small>启动时间</small><b id="startedAt">—</b></div>
@@ -99,19 +121,7 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 <small role="status" id="libraryNotice"></small>
 <button id="chooseLibrary" disabled>选择目录…</button><button id="autoLibrary" disabled>重新探测</button>
 </div>
-</section>
-<section id="routing" aria-labelledby="menuTitle">
-<div class="flex head"><h2 id="menuTitle">Claude Desktop 会话模型</h2><small id="modelCount"></small>
-<button class="right" id="refreshPrices" disabled>刷新价格</button>
-<button class="primary" id="openAdd" disabled>＋ 添加模型</button></div>
-<div id="restart" role="alert" hidden>
-<div><strong>请完全退出并重新打开 Claude Desktop，更新模型列表</strong>
-<p id="restartText"></p><p>保持网关运行。在 Windows 系统托盘右键单击 Claude 图标，选择「退出」（Quit），再重新打开 Claude Desktop。</p></div>
-<button id="dismiss">我已重启</button>
 </div>
-<p id="feedback" role="alert" hidden></p>
-<div id="items" aria-label="已添加的模型"></div>
-<footer>新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。</footer>
 </section>
 <dialog id="addDialog" aria-labelledby="addTitle">
 <div class="flex"><h2 id="addTitle">添加 OpenRouter 模型</h2><a class="right" href="https://openrouter.ai/models" target="_blank" rel="noreferrer">查看官方价格 ↗</a></div>
@@ -145,6 +155,26 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 </main>
 <script>
 const $ = id => document.getElementById(id);
+// 切换时保留两个面板的内容，后台刷新不改变当前选项卡。
+const tabs=[...$('tabs').querySelectorAll('[role=tab]')];
+function selectTab(selected){
+ for(const tab of tabs){
+  const active=tab===selected;
+  tab.setAttribute('aria-selected',String(active));
+  tab.tabIndex=active?0:-1;
+  $(tab.getAttribute('aria-controls')).hidden=!active;
+ }
+ selected.focus({preventScroll:true});
+}
+for(const [index,tab] of tabs.entries()){
+ tab.onclick=()=>selectTab(tab);
+ tab.onkeydown=event=>{
+  const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+  if(next===undefined)return;
+  event.preventDefault();
+  selectTab(tabs[next]);
+ };
+}
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—';
 const ms = n => Number.isFinite(n) ? (n/1000).toFixed(2)+' s' : '—';
 const day = () => new Date().toISOString().slice(0,10);
