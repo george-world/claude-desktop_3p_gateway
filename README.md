@@ -2,6 +2,12 @@
 
 Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). New chats start on `openrouter/free`. If a free request fails, the gateway never retries it on a paid model. You can add other models to the [dashboard] and select them in individual chats.
 
+## Requirements
+
+For the full desktop workflow, use a supported Windows 11 release with Node.js 24 on `PATH`. The gateway requires Node.js 24 or later. The Windows launcher also needs Windows Script Host and VBScript. See [platform requirements](docs/daily-use-and-upgrades.md#platform-requirements) for Windows 10 compatibility, optional components and other operating systems.
+
+Dashboard status, stop and restart use standard Node.js APIs. Automatic browser launch, Claude configuration detection, folder selection and address updates are Windows-only.
+
 ## Quick start
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
@@ -23,7 +29,7 @@ Use the [dashboard] to add or remove models. Keep the gateway running, quit Clau
 
 The dashboard shows the next free quota reset in local time. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
 
-The dashboard checks for changes every two seconds. Filter requests by model, status or time. The gateway retains up to 512 KiB across two log files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
+The dashboard checks for changes every two seconds. Filter requests by model, status or time. [Request history](docs/daily-use-and-upgrades.md#request-log-retention) survives restarts and rotates by size, with a total limit of 512 KiB across two files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
 
 ```powershell
 Get-Content .\logs\requests.jsonl -Tail 10 -Wait

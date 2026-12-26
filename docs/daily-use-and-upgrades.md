@@ -2,6 +2,21 @@
 
 [Set up Claude Desktop](setup-claude-desktop.md) · [Troubleshooting](troubleshooting.md) · [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md)
 
+## Platform requirements
+
+Use a supported Windows 11 release for the full workflow. Claude Desktop and Node.js 24 both list Windows 10 as the minimum Windows client version. Node.js excludes operating systems that have reached end of support. The gateway has no separate Windows build check. This project has not verified every Windows 10 edition or build. [[S2]] [[S3]]
+
+Install Node.js 24 or later on `PATH` and use a writable project directory. CI targets Node.js 24 on Windows and Ubuntu. The Windows desktop workflow has been tested locally on Windows 11. The project has no macOS CI job.
+
+| Feature | Requirements |
+| --- | --- |
+| Dashboard, model list, history, PID, uptime, stop and restart | Node.js and a modern browser. These controls work through the local gateway API. Restart requires permission to launch a detached Node.js process. |
+| Double-click launch and automatic browser opening | Windows with a default browser. The bundled launcher calls Windows Script Host (`wscript.exe`) and requires VBScript. Microsoft is retiring VBScript, so check availability if the launcher fails. [[S4]] |
+| Claude folder detection and address updates | Native Windows Node.js, a recognized local profile and access to its files. The gateway uses `tasklist.exe` to check that Claude has exited before writing. |
+| **Choose folder** | An interactive Windows desktop with Windows PowerShell (`powershell.exe`), Windows Forms and permission to run `Add-Type` for the native folder dialog. PowerShell 7 is only needed for the release packaging script. |
+
+On macOS, Linux or Windows without the launcher, run `npm start` from the project root. Open the dashboard URL printed in the terminal. On non-Windows hosts, enter the gateway address in your client manually. After a port change, check `config/port.local.json` for the new port and update both the dashboard URL and the client. Running Linux Node.js inside WSL uses the Linux code path.
+
 ## Start the gateway
 
 1. If the dashboard is open, check the listening address. Links in this guide assume port 38681. Use the displayed port for the [local catalog] and dashboard.
@@ -34,7 +49,7 @@ The Windows folder picker uses the selected language for its title and confirmat
 The Windows launcher opens the dashboard in your default browser. The **Gateway process** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
 
 - **Restart gateway** starts a new background process after the current listener closes. Keep the tab open to reconnect and check the new PID. If it stays offline, run the launcher again.
-- **Stop gateway** shuts down the gateway. Double-click the launcher to start it again. Closing the dashboard tab leaves the gateway running.
+- **Stop gateway** shuts down only this gateway instance. Start it again with the Windows launcher or `npm start`. Closing the dashboard tab leaves the gateway running.
 
 Both actions require confirmation. Wait for active requests and model changes to finish before retrying a busy gateway. If the panel shows **Older gateway**, stop the old process once and start the updated launcher.
 
@@ -104,7 +119,19 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait |
 | `generationId` / `requestId` | Match the generation ID and timestamp against the [OpenRouter logs]. The request ID identifies a local record only. |
 | `status` / `outcome` | Check both HTTP status and processing result. Streaming can fail after the response starts. |
 
-Logs exclude keys, prompts and replies. Before a write would exceed 256 KiB, the gateway rotates the current file to `previous.jsonl`, keeping just one previous copy. Restart the viewer after rotation. Stop the gateway before archiving or deleting logs.
+## Request log retention
+
+Request records have **no fixed expiration date**. The gateway reloads both log files on startup. A quiet gateway can keep records indefinitely. Heavy traffic shortens the available history. Dashboard filters only change what you see.
+
+| File | Retention |
+| --- | --- |
+| `logs/requests.jsonl` | Current requests, up to 256 KiB. |
+| `logs/previous.jsonl` | One previous batch, up to 256 KiB. Before the next write would overflow the current file, the gateway replaces this batch with the current file and starts a new one. |
+| `logs/free-quota.json` | Separate snapshot of the latest limit, usage, remaining count and timestamp. Each successful refresh replaces it. The gateway ignores stale snapshots from earlier UTC days. |
+
+The **512 KiB** cap covers the two request files together. It excludes the quota snapshot and any copies you make or capture from standard output. Restart the PowerShell viewer after rotation. Stop the gateway before archiving or deleting logs.
+
+Records can include timestamps, request and generation IDs, route and model names, status, rate limit category, local rejection flag, token counts, costs and timing. They exclude API keys, prompts, replies and raw upstream error messages. See [security guidance](../SECURITY.md) before sharing logs.
 
 ## Stop, upgrade or roll back
 
@@ -125,3 +152,6 @@ Full MCP workflows, server-side tools, automatic review and token-counting endpo
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [S1]: https://openrouter.ai/docs/api_reference/limits "OpenRouter free request limits and usage"
+[S2]: https://support.claude.com/en/articles/10065433-install-claude-desktop "Install Claude Desktop"
+[S3]: https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list "Node.js 24 supported platforms"
+[S4]: https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features-resources "Microsoft Windows deprecated features and VBScript retirement"

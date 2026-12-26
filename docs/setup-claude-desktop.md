@@ -2,6 +2,8 @@
 
 [Home](../README.md) · [Daily use and upgrades](daily-use-and-upgrades.md) · [Troubleshooting](troubleshooting.md)
 
+Before installation, check the [Windows and Node.js requirements](daily-use-and-upgrades.md#platform-requirements).
+
 Complete setup once. If you already use an older gateway, start with the port change below. Otherwise, skip to [first-time setup](#first-time-setup).
 
 ## Move an existing configuration to the current port
