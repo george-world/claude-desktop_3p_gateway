@@ -1,0 +1,436 @@
+import {initLanguage,locale,t} from './i18n.js';
+
+const $ = id => document.getElementById(id);
+// Switch panels without discarding state or letting polling reset the active tab.
+const tabs=[...$('tabs').querySelectorAll('[role=tab]')];
+function selectTab(selected){
+ for(const tab of tabs){
+  const active=tab===selected;
+  tab.setAttribute('aria-selected',String(active));
+  tab.tabIndex=active?0:-1;
+  $(tab.getAttribute('aria-controls')).hidden=!active;
+ }
+ selected.focus({preventScroll:true});
+}
+for(const [index,tab] of tabs.entries()){
+ tab.onclick=()=>selectTab(tab);
+ tab.onkeydown=event=>{
+  const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+  if(next===undefined)return;
+  event.preventDefault();
+  selectTab(tabs[next]);
+ };
+}
+const fmt = n => Number.isFinite(n) ? n.toLocaleString(locale) : '—';
+const decimal=(n,digits)=>n.toLocaleString(locale,{minimumFractionDigits:digits,maximumFractionDigits:digits});
+const ms = n => Number.isFinite(n) ? decimal(n/1000,2)+' s' : '—';
+const day = () => new Date().toISOString().slice(0,10);
+const clock = time => new Date(time).toLocaleTimeString(locale,{hour12:false});
+const names = () => ({running:t('running'),ok:t('ok'),rejected:t('rejected'),error:t('error'),interrupted:t('interrupted')});
+let data = {rows:[]}, page=1, paused=false, busy=false, tag=null;
+let menu, saving=false, catalog=[], loading=false;
+const dialog=$('addDialog');
+const restartKey='gateway.restart';
+let lastNotice, lastUpdate, displayed=data;
+await initLanguage(redraw);
+function feedback(message){
+ const el=$(dialog.open?'dialogError':'feedback');
+ el.textContent=message;
+ el.hidden=!message;
+}
+function notice(message){
+ lastNotice=message;
+ let text='';
+ if(message){
+  // Older versions stored a rendered sentence. Keep the reminder without mixing languages.
+  try{
+   const {action,model}=JSON.parse(message);
+   text=t(action==='add'?'added':'removed',{model});
+  }catch{text=t('restartChanged')}
+ }
+ $('restartText').textContent=text;
+ $('restart').hidden=!message;
+}
+try{notice(localStorage.getItem(restartKey))}catch{}
+window.addEventListener('storage',e=>{if(e.key===restartKey)notice(e.newValue)});
+$('dismiss').onclick=()=>{
+ notice('');
+ try{localStorage.removeItem(restartKey)}catch{}
+};
+function rate(value){
+ if(value==null||String(value).trim()===''||!Number.isFinite(Number(value))||Number(value)<0)return t('unknown');
+ return '$'+Number((Number(value)*1e6).toPrecision(8));
+}
+function pricing(m){
+ const input=rate(m.input),output=rate(m.output);
+ if(input==='$0'&&output==='$0')return m.id.endsWith(':free')?t('free'):t('zero');
+ if(input===t('unknown')&&output===t('unknown'))return t('noPrice');
+ return t('pricePair',{input,output});
+}
+let catalogAt=0, refreshing=false;
+// Keep numeric quotes in the browser. Never replace a newer quote with an older catalog entry.
+const prices={}, failedPrices=new Set();
+try{Object.assign(prices,JSON.parse(localStorage.getItem('gateway.prices.v2')))}catch{}
+function savePrice(model,at){
+ const id=model.id;
+ if(!menu?.ids.includes(id)||at<(prices[id]?.at||0))return;
+ prices[id]={input:model.input,output:model.output,at};
+ failedPrices.delete(id);
+}
+function showMenu(value){
+ menu=value;
+ $('openAdd').disabled=!menu||saving||loading||refreshing;
+ $('refreshPrices').disabled=$('openAdd').disabled||!menu?.ids.length;
+ $('modelCount').textContent=menu?t('modelCount',{count:fmt(menu.ids.length+1)}):'';
+ $('items').replaceChildren();
+ if(!menu){$('items').textContent=t('menuUnavailable');return}
+ for(const id of Object.keys(prices)){
+  if(!menu.ids.includes(id))delete prices[id];
+ }
+ for(const id of failedPrices)if(!menu.ids.includes(id))failedPrices.delete(id);
+ for(const id of ['openrouter/free',...menu.ids]){
+  const free=id==='openrouter/free';
+  const row=document.createElement('div');
+  row.className='modelRow';
+  const info=document.createElement('div'), title=document.createElement('b'), detail=document.createElement('small');
+  title.textContent=free?'OpenRouter Free':id.split('/')[1];
+  detail.textContent=id;
+  info.append(title,detail);
+  const fee=document.createElement('div'), unit=document.createElement('small');
+  const quote=prices[id];
+  fee.textContent=free?t('free'):quote?pricing({id,...quote}):t('noPrice');
+  const time=quote?.at?new Date(quote.at).toLocaleString(locale,{hour12:false}):quote?.date;
+  unit.textContent=free?t('autoRoute'):time?t('priceTime',{time}):t('neverUpdated');
+  fee.append(unit);
+  if(failedPrices.has(id)){
+   const warning=document.createElement('small');
+   warning.className='priceError';
+   warning.textContent=quote?t('stalePrice'):t('retryPrice');
+   fee.append(warning);
+  }
+  const action=document.createElement(free?'span':'button');
+  if(free){
+   action.className='badge ok';action.textContent=t('defaultModel');
+  }else{
+   action.className='remove';action.textContent=t('remove');
+   action.setAttribute('aria-label',t('removeId',{id}));
+   action.disabled=saving||refreshing;
+   action.onclick=()=>changeModel(id,'remove');
+  }
+  row.append(info,fee,action);
+  $('items').append(row);
+ }
+ try{localStorage.setItem('gateway.prices.v2',JSON.stringify(prices))}catch{}
+ if(dialog.open)listModels($('model').value);
+}
+function listModels(filter=''){
+ const select=$('choices'), term=filter.trim().toLowerCase(), id=$('model').value.trim();
+ const matches=catalog.filter(m=>!menu?.ids.includes(m.id)&&(m.id+' '+m.name).toLowerCase().includes(term));
+ const hint=loading?t('loading'):matches.length?t('pickModel',{count:fmt(matches.length)}):t('noMatch');
+ select.replaceChildren(new Option(hint,''),...matches.map(m=>new Option(m.id+'  ·  '+pricing(m),m.id)));
+ select.disabled=loading||saving||!matches.length;
+ const model=matches.find(m=>m.id===id);
+ if(model)select.value=id;
+ const duplicate=menu?.ids.includes(id)||id==='openrouter/free';
+ $('price').textContent=duplicate?t('duplicate'):model?model.name+' · '+pricing(model)
+  :loading?t('loadingCatalog'):!catalog.length?t('catalogError')
+  :id.includes('/')?t('priceMissing'):t('enterId');
+ $('apply').disabled=!menu||saving||duplicate||!id.includes('/');
+}
+async function loadModels(){
+ if(loading)return;
+ loading=true;$('retry').hidden=true;feedback('');
+ $('openAdd').disabled=$('refreshPrices').disabled=true;
+ listModels();
+ try{
+  const res=await fetch('/dashboard/models',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!res.ok)throw Error();
+  const at=Number(res.headers.get('X-Catalog-Updated-At'));
+  if(!at)throw Error();
+  catalog=await res.json();
+  catalogAt=at;
+ }catch{catalog=[];$('retry').hidden=false}
+ finally{loading=false;showMenu(menu)}
+}
+$('refreshPrices').onclick=async()=>{
+ if(refreshing||!menu?.ids.length)return;
+ refreshing=true;feedback('');
+ const queue=[...menu.ids];
+ $('refreshPrices').textContent=t('refreshing');
+ showMenu(menu);
+ // Refresh up to four saved IDs at once. Keep prior quotes on failure.
+ async function worker(){
+  while(queue.length){
+   const id=queue.shift();
+   if(!menu?.ids.includes(id))continue;
+   try{
+    const res=await fetch('/dashboard/price?model='+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(12000)});
+    if(!res.ok)throw Error();
+    const quote=await res.json();
+    savePrice(quote,quote.at);
+   }catch{failedPrices.add(id)}
+   showMenu(menu);
+  }
+ }
+ try{await Promise.all(Array.from({length:Math.min(queue.length,4)},worker))}
+ finally{refreshing=false;$('refreshPrices').textContent=t('refreshPrices');showMenu(menu)}
+};
+$('openAdd').onclick=()=>{
+ $('model').value='';feedback('');dialog.showModal();feedback('');
+ if(loading)listModels();else loadModels();
+};
+$('cancel').onclick=()=>dialog.close();
+dialog.oncancel=e=>{if(saving)e.preventDefault()};
+$('retry').onclick=()=>loadModels();
+$('model').oninput=()=>{feedback('');listModels($('model').value)};
+$('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels()};
+async function changeModel(model,action){
+ if(!menu||saving)return;
+ const add=action==='add';
+ if(add&&menu.ids.includes(model))return feedback(t('alreadyAdded'));
+ if(!add&&!confirm(t('removeConfirm',{model})))return;
+ saving=true;$('cancel').disabled=true;$('model').disabled=true;showMenu(menu);feedback('');
+ try{
+  const res=await fetch('/dashboard/model',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({model,revision:menu.revision,action,confirmed:add}),signal:AbortSignal.timeout(5000)});
+  if(!res.ok)throw Error(res.status);
+  menu=await res.json();
+  if(add){
+   // Use the catalog timestamp for known models. Other IDs need a price refresh.
+   const selected=catalog.find(m=>m.id===model);
+   if(selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
+   dialog.close();
+  }
+  const message=JSON.stringify({action,model});
+  notice(message);
+  try{localStorage.setItem(restartKey,message)}catch{}
+  $('restart').scrollIntoView({block:'nearest'});
+ }catch(error){
+  if(error.message!=='400')menu=null;
+  feedback(error.message==='400'?t('invalidModel'):error.message==='409'?t('menuChanged'):t('saveModelError'));
+ }finally{tag=null;saving=false;$('cancel').disabled=false;$('model').disabled=false;showMenu(menu);refresh()}
+}
+$('apply').onclick=()=>changeModel($('model').value.trim(),'add');
+function render(data=displayed){
+ const q=data.quota, current=q && new Date(q.at).toISOString().startsWith(day());
+ $('meter').hidden=!current;
+ $('quota').textContent=current ? fmt(q.remaining)+' / '+fmt(q.limit) : '—';
+ if(current) $('meter').value=q.remaining/(q.limit||1);
+ $('quotaInfo').textContent=current ? t('quotaUsage',{count:fmt(q.used),time:clock(q.at)}) : t('waitingQuota');
+ $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
+ $('note').hidden=!$('note').textContent;
+ const today=data.rows.filter(r=>r.time.startsWith(day())), good=today.filter(r=>r.outcome==='ok');
+ const values=(list,k)=>list.map(r=>r[k]).filter(Number.isFinite);
+ const sum=a=>a.length?a.reduce((x,y)=>x+y,0):null;
+ const mean=k=>{const a=values(good,k);return a.length?sum(a)/a.length:null};
+ const input=sum(values(today,'input')), output=sum(values(today,'output'));
+ $('count').textContent=fmt(today.length);
+ $('success').textContent=t('counts',{ok:fmt(good.length),running:fmt(today.filter(r=>r.outcome==='running').length),failed:fmt(today.filter(r=>!['ok','running'].includes(r.outcome)).length)});
+ $('tokens').textContent=fmt(input==null&&output==null?null:input+output);
+ $('parts').textContent=t('parts',{input:fmt(input),output:fmt(output)});
+ $('latency').textContent=ms(mean('duration'));
+ $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
+ $('storage').textContent=decimal(data.bytes/1024,1)+' / '+data.cap/1024+' KiB';
+ const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
+ const list=data.rows.filter(r=>(r.model||'').toLowerCase().includes(term)&&(!s||r.outcome===s||(s==='failed'&&!['ok','running'].includes(r.outcome)))&&(p==='all'||(p==='today'?r.time.startsWith(day()):Date.now()-Date.parse(r.time)<=3600000)));
+ const pages=Math.max(1,Math.ceil(list.length/12));
+ page=Math.min(page,pages);
+ const body=$('body');body.replaceChildren();
+ for(const r of list.slice((page-1)*12,page*12)){
+  const tr=body.insertRow(),duration=r.duration??(r.outcome==='running'?Math.max(0,Date.now()-Date.parse(r.time)):null);
+  const model=({unknown:t('unconfirmed'), 'not-sent':t('notSent')})[r.model]||r.model||r.route||t('routing');
+  const date=new Date(r.time);
+  const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
+  fields.forEach((value,i)=>{
+   const cell=tr.insertCell();
+   if(i===2){const tag=document.createElement('span');tag.className=r.outcome;tag.textContent=value+(r.status?' '+r.status:'');cell.append(tag)}
+   else cell.textContent=value;
+  });
+  tr.cells[1].title=r.route||'';
+  tr.cells[0].title=date.toLocaleString(locale);
+ }
+ if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=9;cell.className='empty';cell.textContent=data.rows.length?t('noResults'):t('empty')}
+ $('total').textContent=t('total',{count:fmt(list.length)});$('page').textContent=page+' / '+pages;
+ $('prev').disabled=page===1;$('next').disabled=page===pages;
+}
+let operation=null, submitting=false;
+$('address').textContent=location.host;
+$('baseUrl').textContent=location.origin;
+$('copyUrl').onclick=async()=>{
+ try{await navigator.clipboard.writeText(location.origin);$('copyUrl').textContent=t('copied')}
+ catch{prompt(t('copyPrompt'),location.origin)}
+ setTimeout(()=>$('copyUrl').textContent=t('copy'),1600);
+};
+let lastIssue;
+function expandSettings(open){
+ $('settings').hidden=!open;
+ $('toggleSettings').setAttribute('aria-expanded',String(open));
+}
+$('toggleSettings').onclick=()=>expandSettings($('settings').hidden);
+function showDesktop(info){
+ $('connection').hidden=false;
+ const state=info.desktop;
+ $('portMode').textContent=info.defaultPort&&Number(location.port)!==info.defaultPort?t('fallbackPort'):'';
+ // A matching local address does not verify upstream connectivity or credentials.
+ const messages={
+  pending:[t('mismatch'),t('quitTray')],
+  ready:[t('mismatch'),t('quitFirst')],
+  changed:[t('unchanged'),t('quitRetry')],
+  ambiguous:[t('ambiguous'),t('chooseActive')],
+  inactive:[t('inactive'),t('activate')],
+  missing:state?.mode==='custom'?[t('missingFolder'),t('chooseAgain')]:[t('missing'),t('missingHint')],
+  manual:[t('manual'),t('manualHint')],
+  unsupported:[t('verify'),t('verifyHint')]
+ };
+ // Preserve manual expansion until the issue changes.
+ const issue=!info.defaultPort?'legacy':messages[state?.status]?state.status:'';
+ if(issue!==lastIssue){expandSettings(Boolean(issue));lastIssue=issue}
+ $('toggleSettings').classList.toggle('warn',Boolean(issue));
+ $('desktopMessage').hidden=!issue;
+ const [title,hint]=info.defaultPort?messages[state?.status]||[t('checkingAddress'),'']:[t('upgrade'),t('upgradeHint')];
+ $('desktopState').textContent=title;
+ $('desktopHint').textContent=hint;
+ $('desktopState').classList.toggle('warn',Boolean(issue));
+ $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
+ $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
+ $('library').hidden=!state?.mode;
+ $('libraryMode').textContent=state?.mode==='custom'?t('customFolder'):t('autoFolder');
+ const path=state?.library||'';
+ if($('libraryPath').textContent!==path)$('libraryPath').textContent=path;
+ $('autoLibrary').textContent=state?.mode==='custom'?t('resetFolder'):t('rescan');
+ $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
+}
+async function desktopAction(action){
+ if(action==='sync'&&!confirm(t('syncConfirm',{url:location.origin})))return;
+ if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
+ const note=$('libraryNotice');
+ note.textContent=action==='choose'?t('chooseHint'):'';
+ submitting=true;
+ serviceState(action==='sync'?t('updating'):action==='choose'?t('choosing'):t('searching'));
+ try{
+  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,instance:data.service.instance,confirmed:true,language:locale}),signal:AbortSignal.timeout(action==='choose'?130000:15000)});
+  if(res.status===409){note.textContent=t('busy');return}
+  if(!res.ok)throw Error();
+  const result=await res.json();
+  if(result.notice){
+   note.textContent=({cancelled:'',invalid:t('invalidFolder'),pickerError:t('pickerError'),pickerTimeout:t('pickerTimeout'),saveError:t('saveFolderError')})[result.notice];
+  }else{
+   data.service.desktop=result;
+   note.textContent=action==='choose'?t('savedFolder'):'';
+  }
+ }catch{note.textContent=t('actionError')}
+ finally{submitting=false;tag=null;refresh()}
+}
+$('syncDesktop').onclick=()=>desktopAction('sync');
+$('chooseLibrary').onclick=()=>desktopAction('choose');
+$('autoLibrary').onclick=()=>desktopAction('auto');
+function serviceState(label,online=false){
+ $('serviceState').textContent=label;
+ $('serviceState').classList.toggle('ok',online);
+ $('restartGateway').disabled=$('stopGateway').disabled=!online;
+ if(!online)$('syncDesktop').disabled=$('chooseLibrary').disabled=$('autoLibrary').disabled=true;
+}
+function showService(info){
+ if(!info){
+  serviceState(t('legacy'));
+  $('serviceNote').textContent=t('legacyHint');
+  return;
+ }
+ if(operation?.instance===info.instance)return;
+ if(operation||$('pid').textContent!==String(info.pid))$('serviceNote').textContent='';
+ operation=null;
+ serviceState(t('online'),!saving);
+ showDesktop(info);
+ $('pid').textContent=info.pid;
+ $('startedAt').textContent=new Date(info.startedAt).toLocaleString(locale,{hour12:false});
+ const minutes=Math.max(0,Math.floor((Date.now()-info.startedAt)/60000));
+ $('uptime').textContent=minutes<1?t('underMinute'):t(minutes>=60?'hoursMinutes':'minutes',{h:fmt(Math.floor(minutes/60)),m:fmt(minutes%60)});
+}
+async function control(action){
+ const {instance,pid}=data.service;
+ const restart=action==='restart';
+ const hint=restart?t('restartHintProcess'):t('stopHint');
+ if(!confirm(t(restart?'confirmRestart':'confirmStop',{pid})+'\n'+hint))return;
+ submitting=true;
+ serviceState(t('submitting'));
+ $('serviceNote').textContent='';
+ try{
+  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({instance,action,confirmed:true}),signal:AbortSignal.timeout(5000)});
+  if(res.status!==202){
+   $('serviceNote').textContent=res.status===409?t('serviceBusy'):t('denied');
+   return;
+  }
+  operation={instance,action,at:Date.now()};
+  serviceState(restart?t('restarting'):t('stopping'));
+  showMenu(null);
+ }catch{
+  $('serviceNote').textContent=t('checkingResult');
+ }finally{
+  submitting=false;tag=null;refresh();
+ }
+}
+$('restartGateway').onclick=()=>control('restart');
+$('stopGateway').onclick=()=>control('stop');
+async function refresh(){
+ if(busy||saving||submitting||document.hidden)return;
+ const previous=menu;
+ busy=true;
+ try{
+  const res=await fetch('/dashboard/data',{cache:'no-store',headers:tag?{'If-None-Match':tag}:{},signal:AbortSignal.timeout(4500)});
+  if(res.status!==304){
+   if(!res.ok)throw Error();
+   const snapshot=await res.json();
+   if(submitting||saving||menu!==previous)return;
+   data=snapshot;
+   if(menu?.revision!==data.menu.revision)showMenu(data.menu);
+   tag=res.headers.get('etag');
+  }
+  if(submitting)return;
+  showService(data.service);
+  $('live').textContent=paused?t('statsPaused'):t('live');
+  if(!paused){
+   displayed=data;
+   lastUpdate=Date.now();
+   render();
+   $('updated').textContent=t('updatedAt',{time:clock(lastUpdate)});
+  }
+ }catch{
+  if(submitting)return;
+  if(!saving&&menu===previous){tag=null;showMenu(null)}
+  const stopped=operation?.action==='stop';
+  const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
+  const label=stopped?t('stopped'):restarting?t('restarting'):t('disconnected');
+  serviceState(label);
+  $('connection').hidden=true;
+  $('live').textContent=label;
+  $('serviceNote').textContent=restarting?t('waitingRestart'):
+   (stopped?t('offline'):t('unreachable'))+t('startHint');
+  for(const id of ['pid','startedAt','uptime'])$(id).textContent='—';
+ }finally{busy=false}
+}
+for(const id of ['search','state','period'])$(id).oninput=()=>{page=1;render()};
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?t('resume'):t('pause');$('live').textContent=paused?t('paused'):t('connecting');refresh()};
+// Repaint the current view without reloading, changing filters or unpausing statistics.
+function redraw(){
+ $('pause').textContent=paused?t('resume'):t('pause');
+ if(refreshing)$('refreshPrices').textContent=t('refreshing');
+ for(const id of ['feedback','dialogError','libraryNotice','serviceNote']){
+  $(id).textContent='';
+ }
+ $('feedback').hidden=$('dialogError').hidden=true;
+ notice(lastNotice);
+ showMenu(menu);
+ if(lastUpdate){
+  render();
+  $('updated').textContent=t('updatedAt',{time:clock(lastUpdate)});
+ }
+ if(data.service&&!operation&&!submitting&&!$('connection').hidden){
+  showService(data.service);
+  $('live').textContent=paused?t('statsPaused'):t('live');
+ }
+ refresh();
+}
+document.addEventListener('visibilitychange',refresh);refresh();setInterval(refresh,2000);

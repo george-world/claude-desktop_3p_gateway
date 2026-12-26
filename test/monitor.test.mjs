@@ -110,7 +110,7 @@ test('directory actions require local confirmation and never forward browser pat
   assert.equal((await request('auto',base,false)).status,400);
   assert.deepEqual(await (await request('auto')).json(),{mode:'auto',status:'missing'});
   assert.deepEqual(await (await request('choose')).json(),{notice:'cancelled'});
-  assert.deepEqual(calls,[[port,'auto'],[port,'choose']]);
+  assert.deepEqual(calls,[[port,'auto','en'],[port,'choose','en']]);
   assert.equal((await (await fetch(base+'/dashboard/data')).json()).service.desktop.status,'missing');
 });
 
@@ -264,7 +264,7 @@ for (const stream of [true,false]) test('monitor timing, tokens and dashboard AP
   await listenOnce(server,0);
   t.after(()=>server.close());
   const base = 'http://127.0.0.1:'+server.address().port;
-  assert.match(await (await fetch(base+'/dashboard')).text(), /请求监控/);
+  assert.match(await (await fetch(base+'/dashboard')).text(), /Request monitor/);
   assert.equal((await fetch(base+'/dashboard/data',{headers:{origin:'https://example.org'}})).status,403);
   const result = await fetch(base+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-mock'},
     body:JSON.stringify({model:alias,messages:[{content:'private-text'}],stream})});

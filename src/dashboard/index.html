@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-i18n="title">Request monitor · Claude Gateway</title>
+<link rel="stylesheet" href="/dashboard/style.css">
+<header><nav><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1c4953"/><path d="M4 17h6l4-10 5 18 4-10h5" stroke="#72ead0" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>Claude Gateway <small>/ OpenRouter</small><span id="live" class="right" role="status" data-i18n="connecting">Connecting</span><select id="language" data-aria-label="language" aria-label="Language">
+<option value="auto" data-i18n="auto">Auto</option><option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">简体中文</option>
+</select></nav></header>
+<main>
+<div class="flex"><h1 data-i18n="monitor">Request monitor</h1><small class="right" id="updated"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
+<section id="management" data-aria-label="management" aria-label="Gateway management">
+<div id="tabs" role="tablist" data-aria-label="tabs" aria-label="Management tabs">
+<button id="serviceTitle" role="tab" aria-selected="true" aria-controls="service" data-i18n="gateway">Gateway process</button>
+<button id="menuTitle" role="tab" aria-selected="false" aria-controls="routing" tabindex="-1" data-i18n="models">Claude Desktop models</button>
+</div>
+<div id="service" role="tabpanel" aria-labelledby="serviceTitle">
+<div class="flex head">
+<span class="badge" id="serviceState" role="status" data-i18n="starting">Connecting</span>
+<div><small data-i18n="pid">Process ID</small><b id="pid">—</b></div>
+<div><small data-i18n="listener">Listening on</small><b id="address">—</b></div>
+<div><small data-i18n="started">Started</small><b id="startedAt">—</b></div>
+<div><small data-i18n="uptime">Uptime</small><b id="uptime">—</b></div>
+<div class="flex right"><button id="restartGateway" disabled data-i18n="restart">Restart gateway</button><button id="stopGateway" class="remove" disabled data-i18n="stop">Stop gateway</button>
+<button id="toggleSettings" aria-controls="settings" aria-expanded="false" data-i18n="settings">Connection settings</button></div>
+</div>
+<p id="serviceNote" role="status"></p>
+<div id="settings" hidden>
+<div id="connection" class="flex head">
+<div id="desktopMessage"><p role="status" id="desktopState" data-i18n="checking">Checking…</p>
+<small id="desktopHint"></small></div>
+<button id="syncDesktop" hidden disabled data-i18n="updateAddress">Update address</button>
+<div class="flex address"><strong><span data-i18n="address">Gateway address</span> <span id="portMode"></span></strong><code id="baseUrl"></code>
+<button id="copyUrl" data-i18n="copy">Copy address</button></div>
+<div class="setup"><span data-i18n="newUser">First time?</span> <a href="/dashboard/config" download="OpenRouter-Free.json" data-title="keyless" title="No API key included" data-i18n="download">Download setup template ↓</a></div>
+</div>
+<div id="library" class="flex" hidden>
+<strong data-i18n="folder">Claude settings folder</strong><span id="libraryMode" class="badge running"></span>
+<div id="libraryDetails"><code id="libraryPath"></code><small role="status" id="libraryNotice"></small></div>
+<div id="folderChoice">
+<button id="chooseLibrary" disabled data-i18n="choose">Choose folder…</button>
+<button id="helpIcon" data-aria-label="folderHelp" aria-label="How to choose the settings folder" aria-describedby="folderHelp">?</button>
+<div id="folderHelp" role="tooltip">
+<p><b data-i18n="browse">Browse</b> <span data-i18n="openFolder">Open the configLibrary folder and click “Select folder”.</span></p>
+<p><b data-i18n="paste">Use a path</b> <span data-i18n="pasteHint">Copy the full path. Click the address bar at the top of the dialog, paste the path, press Enter, then click “Select folder”.</span></p>
+</div>
+</div>
+<button id="autoLibrary" disabled data-i18n="rescan">Scan again</button>
+</div>
+</div>
+</div>
+<div id="routing" role="tabpanel" aria-labelledby="menuTitle" hidden>
+<div class="flex head"><small id="modelCount"></small>
+<button class="right" id="refreshPrices" disabled data-i18n="refreshPrices">Refresh prices</button>
+<button class="primary" id="openAdd" disabled data-i18n="add">＋ Add model</button></div>
+<div id="restart" role="alert" hidden>
+<div><strong data-i18n="restartTitle">Restart Claude Desktop to update the model list</strong>
+<p id="restartText"></p><p data-i18n="restartHint">Leave the gateway running. Right-click Claude in the Windows system tray, choose Quit, then reopen Claude Desktop.</p></div>
+<button id="dismiss" data-i18n="dismiss">I’ve restarted</button>
+</div>
+<p id="feedback" role="alert" hidden></p>
+<div id="items" data-aria-label="savedModels" aria-label="Added models"></div>
+<footer data-i18n="freeHint">New chats start on the free route. You can switch models next to the message box. Other models may incur charges.</footer>
+</div>
+</section>
+<dialog id="addDialog" aria-labelledby="addTitle">
+<div class="flex"><h2 id="addTitle" data-i18n="addTitle">Add an OpenRouter model</h2><a class="right" href="https://openrouter.ai/models" target="_blank" rel="noreferrer" data-i18n="pricing">Official prices ↗</a></div>
+<label for="model" data-i18n="searchModels">Search by name or enter a full model ID</label>
+<input id="model" data-placeholder="example" placeholder="e.g. openai/gpt-4o-mini" autocomplete="off" maxlength="200" spellcheck="false" autofocus>
+<label for="choices"><span data-i18n="available">Available models</span> <small data-i18n="units">Estimated USD per million tokens</small></label>
+<select id="choices"></select>
+<p id="price" role="status"></p>
+<button id="retry" hidden data-i18n="retry">Reload models</button>
+<p data-i18n="costHint">Paid models incur charges. Estimates exclude caching, images and other fees. Check your bill for actual charges. Adding a model leaves your current chat unchanged.</p>
+<p id="dialogError" role="alert" hidden></p>
+<div class="flex"><button class="right" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" id="apply" disabled data-i18n="apply">Add model</button></div>
+</dialog>
+<div class="grid">
+<article><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small></article>
+<article><span data-i18n="requests">Requests today</span> <b id="count">—</b><small id="success"></small></article>
+<article><span data-i18n="tokens">Tokens today</span> <b id="tokens">—</b><small id="parts"></small></article>
+<article><span data-i18n="latency">Average response time</span> <b id="latency">—</b><small id="first"></small></article>
+</div>
+<p id="note" hidden></p>
+<section>
+<div class="flex head"><h2 data-i18n="history">Request history</h2><small id="storage"></small>
+<input class="right" type="search" id="search" data-placeholder="search" placeholder="Search actual model" data-aria-label="search" aria-label="Search actual model">
+<select id="state" data-aria-label="filterState" aria-label="Filter by status"><option value="" data-i18n="allStates">All statuses</option><option value="running" data-i18n="running">In progress</option><option value="ok" data-i18n="ok">Successful</option><option value="failed" data-i18n="failed">Failed</option></select>
+<select id="period" data-aria-label="filterTime" aria-label="Filter by time"><option value="all" data-i18n="allTimes">All time</option><option value="today" data-i18n="today">Today (UTC)</option><option value="hour" data-i18n="hour">Last hour</option></select>
+</div>
+<div class="scroll"><table><thead><tr><th data-i18n="localTime">Local time</th><th data-i18n="actual">Actual model</th><th data-i18n="status">Status</th><th data-i18n="cost">Cost (USD)</th><th data-i18n="inputTokens">Input tokens</th><th data-i18n="outputTokens">Output tokens</th><th data-i18n="first">First chunk</th><th data-i18n="duration">Duration</th><th data-i18n="speed">Output tok/s</th></tr></thead><tbody id="body"></tbody></table></div>
+<footer><span id="total"></span><button id="prev" class="right" data-i18n="prev">Previous</button><span id="page"></span><button id="next" data-i18n="next">Next</button></footer>
+</section>
+<p><span data-i18n="statsHint">Each day starts at midnight UTC. Quota comes from the latest OpenRouter account snapshot. Other totals cover today’s requests still stored on this device.</span> <br><span data-i18n="metricsHint">First chunk measures the wait for the first streamed content. Output speed is output tokens divided by total duration. Missing values appear as — and are excluded from averages.</span> </p>
+</main>
+<script type="module" src="/dashboard/app.js"></script>
+</html>

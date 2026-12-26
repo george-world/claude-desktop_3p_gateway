@@ -111,7 +111,9 @@ export async function syncDesktop(port,library,running=desktopRunning){
 }
 
 // Use the Windows file dialog in folder mode. The browser cannot provide a filesystem path.
-async function pickLibrary(current){
+async function pickLibrary(current,language){
+  const file=language==='zh-CN'?'zh-CN.json':'en.json';
+  const labels=JSON.parse(await readFile(new URL('./dashboard/locales/'+file,import.meta.url),'utf8'));
   const script=`
     $ErrorActionPreference='Stop'
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -151,8 +153,8 @@ public static class GatewayFolderPicker {
         uint options;
         dialog.GetOptions(out options);
         dialog.SetOptions(options | PickFolders | ForceFileSystem | PathMustExist | DontAddToRecent);
-        dialog.SetTitle("选择配置目录 · Claude Gateway");
-        dialog.SetOkButtonLabel("选择文件夹");
+        dialog.SetTitle(Environment.GetEnvironmentVariable("GATEWAY_PICKER_TITLE"));
+        dialog.SetOkButtonLabel(Environment.GetEnvironmentVariable("GATEWAY_PICKER_OK"));
         var iid=typeof(IShellItem).GUID;
         IShellItem folder;
         if(!String.IsNullOrEmpty(start) && SHCreateItemFromParsingName(start,IntPtr.Zero,ref iid,out folder)==0)
@@ -181,7 +183,8 @@ public static class GatewayFolderPicker {
   `;
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-STA','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-    {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||''}});
+    {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||'',
+      GATEWAY_PICKER_TITLE:labels.pickerTitle,GATEWAY_PICKER_OK:labels.pickerOk}});
   return stdout;
 }
 
@@ -191,14 +194,14 @@ export function desktopManager({
   pick=pickLibrary, running=desktopRunning
 }={}){
   let current;
-  return async (port,action='sync')=>{
+  return async (port,action='sync',language='en')=>{
     if(!managedPort(port)||(!env.LOCALAPPDATA&&!env.APPDATA))return {status:'unsupported'};
     let mode='auto';
     try{
       let profile;
       if(action==='choose'){
         let library;
-        try{library=await pick(current)}
+        try{library=await pick(current,language)}
         catch(error){return {notice:error.killed?'pickerTimeout':'pickerError'}}
         if(!library)return {notice:'cancelled'};
         profile=await inspect(library);

@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { bridge, listenOnce } from '../src/free-bridge.mjs';
+import { resolveLanguage, translate } from '../src/dashboard/i18n.js';
+
+const source=name=>readFile(new URL('../src/dashboard/'+name,import.meta.url),'utf8');
+
+test('automatic language uses Chinese for all Chinese locales and English otherwise',()=>{
+  for(const device of ['zh','zh-CN','zh-Hant-TW','zh-HK','ZH_sg']){
+    assert.equal(resolveLanguage('auto',device),'zh-CN');
+    assert.equal(resolveLanguage('en',device),'en');
+  }
+  for(const device of ['en-US','ja-JP','fr','',undefined]){
+    assert.equal(resolveLanguage(null,device),'en');
+    assert.equal(resolveLanguage('zh-CN',device),'zh-CN');
+  }
+  const messages={en:{label:'Hello {name}'},'zh-CN':{}};
+  assert.equal(translate(messages,'zh-CN','label',{name:'$&'}),'Hello $&');
+});
+
+test('both languages cover dashboard keys and preserve interpolation variables',async()=>{
+  const en=JSON.parse(await source('locales/en.json'));
+  const zh=JSON.parse(await source('locales/zh-CN.json'));
+  assert.deepEqual(Object.keys(zh).sort(),Object.keys(en).sort());
+  const variables=text=>text.match(/\{\w+\}/g)?.sort()??[];
+  for(const key of Object.keys(en)){
+    assert.ok(en[key].trim()&&zh[key].trim(),key);
+    assert.deepEqual(variables(en[key]),variables(zh[key]),key);
+  }
+  const html=await source('index.html'),js=await source('app.js');
+  for(const [,key] of html.matchAll(/data-(?:i18n|title|aria-label|placeholder)="([^"]+)"/g))
+    assert.ok(Object.hasOwn(en,key),key);
+  for(const [,key] of js.matchAll(/\bt\('([^']+)'/g))assert.ok(Object.hasOwn(en,key),key);
+  assert.doesNotMatch(js,/\p{Script=Han}/u);
+});
+
+test('dashboard serves only bundled assets and supports same-origin module imports',async t=>{
+  const server=bridge(fetch,null,{});
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  const origin='http://127.0.0.1:'+server.address().port;
+  const get=(file,headers={})=>fetch(origin+'/dashboard/'+file,{headers});
+  for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],
+      ['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){
+    const res=await get(name,{origin});
+    assert.equal(res.status,200);
+    assert.ok(res.headers.get('content-type').startsWith(type));
+    assert.equal(await res.text(),await source(name));
+  }
+  assert.equal((await get('app.js',{origin:'https://example.org'})).status,403);
+  assert.equal((await get('data',{origin})).status,403);
+  assert.equal((await get('locales/other.json')).status,404);
+  assert.equal((await get('free-bridge.mjs')).status,404);
+});

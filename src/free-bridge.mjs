@@ -17,6 +17,15 @@ export const alias = 'openrouter-free/claude-sonnet-4-5';
 const upstream = 'https://openrouter.ai/api/v1/messages';
 const label = 'OpenRouter Free (non-Claude)';
 const free = 'openrouter/free';
+// Only serve known dashboard files. Never resolve arbitrary request paths.
+const assets = new Map([
+  ['/dashboard', ['index.html','text/html']],
+  ['/dashboard/style.css', ['style.css','text/css']],
+  ['/dashboard/app.js', ['app.js','text/javascript']],
+  ['/dashboard/i18n.js', ['i18n.js','text/javascript']],
+  ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
+  ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
+]);
 function concreteModel(id) {
   return typeof id === 'string' && id.length <= 200 && !/sk-or-|^openrouter(?:-free)?\//i.test(id)
     && /^[a-z0-9][\w.-]*\/[a-z0-9][\w.+-]*(?::free)?$/i.test(id);
@@ -47,8 +56,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   let closing = false, messages = 0;
   let syncing, desktopVersion=0;
   // Use the listening port for startup and retries. Ignore client-supplied addresses.
-  function updateDesktop(action='sync'){
-    syncing=sync(server.address().port,action).then(result=>{
+  function updateDesktop(action='sync',language){
+    syncing=sync(server.address().port,action,language).then(result=>{
       if(!result.notice){
         service.desktop=result;
         // Refresh other tabs on folder changes without including the path in response headers.
@@ -116,7 +125,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (syncing) return fail(409,'Gateway busy');
           if (['sync','choose','auto'].includes(action)){
             if(!sync)return fail(400,'Sync unavailable');
-            return json(200,await updateDesktop(action));
+            return json(200,await updateDesktop(action,selection.language==='zh-CN'?'zh-CN':'en'));
           }
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
@@ -149,11 +158,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         } catch { return fail(500,'Cannot save model list'); }
         finally { writing=false; }
       }
-      if (req.headers.origin) return fail(403,'Local desktop clients only');
+      // Browser module imports carry Origin even for same-origin GETs.
+      const asset=monitor && req.method==='GET' && assets.get(path);
+      if (req.headers.origin && (!asset || req.headers.origin!=='http://'+req.headers.host))
+        return fail(403,'Local desktop clients only');
       if (path === '/dashboard/identity' && req.method === 'GET') {
         return json(200,{gateway:'claude-desktop-3p-gateway',port:req.socket.localPort});
       }
-      if (monitor && req.method === 'GET' && ['/dashboard', '/dashboard/data', '/dashboard/models', '/dashboard/price', '/dashboard/config'].includes(path)) {
+      if (asset || (monitor && req.method === 'GET' && ['/dashboard/data', '/dashboard/models', '/dashboard/price', '/dashboard/config'].includes(path))) {
         if (req.headers['sec-fetch-site'] === 'cross-site') return fail(403,'Local access only');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -199,10 +211,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
           return json(200, {...monitor.snapshot(),menu:menu(),service});
         }
-        const page = await readFile(new URL('./dashboard.html', import.meta.url));
+        const [file,type]=asset;
+        const page = await readFile(new URL('./dashboard/'+file, import.meta.url));
         res.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+          'content-type': type+'; charset=utf-8', 'cache-control': 'no-store',
+          'content-security-policy': "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         });
         return res.end(page);
       }
