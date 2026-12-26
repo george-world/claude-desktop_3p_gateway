@@ -34,8 +34,10 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #serviceNote:empty{display:none}
 #connection{border-top:1px solid #edf1f3;background:#fafcfc}
 #connection code{user-select:all;color:#006e66;font-size:14px}
-#connection .flex{gap:8px}#desktopState{max-width:440px}
-#desktopState.warn{color:#99461e}
+#connection .flex{gap:8px}#desktopState{max-width:420px;color:#006e66;font-weight:600;font-size:14px}
+#desktopState.warn{color:#99461e}#connection small{margin-top:3px}
+#connection .setup{border-left:1px solid #dce4e8;padding-left:20px}
+@media(max-width:920px){#connection .setup{border:0;padding-left:0;margin-left:0}}
 #library{padding:12px 20px;border-top:1px solid #edf1f3}
 #libraryNotice{flex:1 1 200px;color:#87421d}
 #serviceState:not(.ok){background:#edf1f3;color:#526574}
@@ -84,10 +86,13 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 </div>
 <p id="serviceNote" role="status"></p>
 <div id="connection" class="flex head">
-<div><small>Gateway Base URL · <span id="portMode"></span></small><code id="baseUrl"></code></div>
-<div><small>Claude Desktop · OpenRouter-Free</small><p role="status" id="desktopState">检查中…</p></div>
-<div class="flex right"><button id="copyUrl">复制地址</button><button id="syncDesktop" disabled>同步配置</button>
-<a href="/dashboard/config" download="OpenRouter-Free.json">下载无密钥配置 ↓</a></div>
+<div><p role="status" id="desktopState">正在检查 Claude Desktop 的网关地址…</p>
+<small id="desktopHint"></small></div>
+<button id="syncDesktop" hidden disabled>更新网关地址</button>
+<div class="flex right"><div><small>网关地址<span id="portMode"></span></small><code id="baseUrl"></code></div>
+<button id="copyUrl">复制地址</button></div>
+<div class="setup"><a href="/dashboard/config" download="OpenRouter-Free.json">下载配置模板 ↓</a>
+<small>仅首次设置需要，不含 API Key</small></div>
 </div>
 <div id="library" class="flex" hidden>
 <strong>配置目录</strong><span id="libraryMode" class="badge running"></span>
@@ -369,21 +374,27 @@ $('copyUrl').onclick=async()=>{
  setTimeout(()=>$('copyUrl').textContent='复制地址',1600);
 };
 function showDesktop(info){
+ $('connection').hidden=false;
  const state=info.desktop;
- $('portMode').textContent=!info.defaultPort?'旧版端口':Number(location.port)===info.defaultPort?'默认端口 '+info.defaultPort:'备用端口 · 默认 '+info.defaultPort;
+ $('portMode').textContent=info.defaultPort&&Number(location.port)!==info.defaultPort?'（备用端口）':'';
+ // 地址一致只说明本地配置匹配，不能据此判断上游连接或密钥是否有效。
  const messages={
-  matched:'已匹配当前地址',updated:'端口已同步，可以打开 Claude Desktop',
-  pending:'仍为端口 '+state?.port+'。请先退出 Claude，再点「同步配置」。同步前请勿发送请求。',
-  changed:'同步期间配置或进程发生变化，请检查后重试。',
-  ready:'配置端口为 '+state?.port+'。请退出 Claude 后点「同步配置」。',
-  ambiguous:'发现多个可用目录，已暂停同步。请手动选择 configLibrary。',
-  inactive:'当前未应用此配置，请在 Claude 中确认所选配置。',
-  missing:state?.mode==='custom'?'指定目录或配置已失效，请重新选择或恢复自动探测。':'未找到配置。可手动选择目录，或下载首次设置模板。',
-  manual:'无法安全同步，请在 Claude 中仅修改 Gateway Base URL。',
-  unsupported:'请在 Claude 中手动核对 Gateway Base URL。'
+  matched:['Claude Desktop 的网关地址正确','无需更改设置。'],
+  updated:['已更新 Claude Desktop 的网关地址','现在可以打开 Claude Desktop 了。'],
+  pending:['Claude Desktop 还在用旧地址','请先从系统托盘退出 Claude，再点「更新网关地址」。'],
+  ready:['Claude Desktop 的网关地址需要更新','请先退出 Claude，再点「更新网关地址」。'],
+  changed:['地址未更新','请确认 Claude 已完全退出，再试一次。'],
+  ambiguous:['找到了多份配置','请点下方「选择目录」，选中正在使用的 configLibrary 文件夹。'],
+  inactive:['Claude Desktop 未使用 OpenRouter-Free','请在 Claude Desktop 中切换到 OpenRouter-Free。'],
+  missing:state?.mode==='custom'?['找不到指定的配置','请重新选择目录，或恢复自动探测。']:['未找到 OpenRouter-Free 配置','首次使用请下载配置模板。已有配置请点下方「选择目录」。'],
+  manual:['无法自动更新地址','请复制网关地址，粘贴到 Claude Desktop 的 Gateway Base URL。'],
+  unsupported:['请手动核对网关地址','请检查 Claude Desktop 中的 Gateway Base URL。']
  };
- $('desktopState').textContent=info.defaultPort?messages[state?.status]||'正在检查…':'请先停止旧网关，再双击新版启动器。';
+ const [title,hint]=info.defaultPort?messages[state?.status]||['正在检查网关地址…','']:['网关需要升级','请先停止旧网关，再双击新版启动器。'];
+ $('desktopState').textContent=title;
+ $('desktopHint').textContent=hint;
  $('desktopState').classList.toggle('warn',!['matched','updated'].includes(state?.status));
+ $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
  $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
  $('library').hidden=!state?.mode;
  $('libraryMode').textContent=state?.mode==='custom'?'手动指定':'自动探测';
@@ -391,7 +402,7 @@ function showDesktop(info){
  $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
 }
 async function desktopAction(action){
- if(action==='sync'&&!confirm('请先完全退出 Claude Desktop。仅同步当前 OpenRouter-Free 的本地端口，保留 API Key 和其他设置。'))return;
+ if(action==='sync'&&!confirm('请先完全退出 Claude Desktop。将 OpenRouter-Free 的网关地址更新为 '+location.origin+'？API Key 和其他设置会保留。'))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm('清除已保存的目录偏好并恢复自动探测？本次不会修改 Claude 配置。'))return;
  const note=$('libraryNotice');
  note.textContent=action==='choose'?'请在 Windows 窗口选择包含 _meta.json 的 configLibrary 文件夹。':'';
@@ -488,6 +499,7 @@ async function refresh(){
   const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
   const label=stopped?'已停止':restarting?'正在重启':'连接中断';
   serviceState(label);
+  $('connection').hidden=true;
   $('live').textContent=label;
   $('serviceNote').textContent=restarting?'正在等待新进程启动…':
    (stopped?'网关已停止。':'暂时无法连接网关。')+'如需启动，请双击 Start-Claude-Gateway(OpenRouter-Free).cmd。本页会自动重连。';

@@ -39,15 +39,15 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 
 1. Select **选择目录…**. In the Windows folder picker, choose the folder containing `_meta.json` and the profile JSON files. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
 2. Check for **手动指定**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
-3. Choosing a folder only validates it. To apply the port, quit Claude and select **同步配置**, or start the gateway again with Claude closed.
+3. Choosing a folder only validates it. To apply the port, quit Claude and select **更新网关地址**, or start the gateway again with Claude closed.
 4. If the folder moves, select it again. **恢复自动探测** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
 
 ### Sync the Claude Desktop address
 
 1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **停止网关** in the old dashboard and double-click the updated launcher.
-2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If Claude is still running, quit it and select **同步配置** to retry. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
-3. Check **网关进程** before reopening Claude. **已匹配当前地址** or **端口已同步** means the saved address matches. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
-4. For unsupported layouts or an inactive profile, use **复制地址** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **下载无密钥配置** for a new profile only. The download uses the actual listening port and contains no personal settings.
+2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If the address needs updating, quit Claude and select **更新网关地址**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
+3. Check **网关进程** before reopening Claude. **Claude Desktop 的网关地址正确** or **已更新 Claude Desktop 的网关地址** means the saved address matches. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
+4. For unsupported layouts or an inactive profile, use **复制地址** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **下载配置模板** for a new profile only. The download uses the actual listening port and contains no personal settings.
 
 ### Manage models and prices
 

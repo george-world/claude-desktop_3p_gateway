@@ -13,7 +13,7 @@ Keep API keys outside the project. Prompts, file contents and tool results may r
 
 Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** profile. If it finds several matches or you use a custom location, use **配置目录 → 选择目录…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
 
-Quit Claude Desktop before starting the gateway or select **同步配置** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
+Quit Claude Desktop before starting the gateway or select **更新网关地址** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
 
 ## Models and monitoring
 
