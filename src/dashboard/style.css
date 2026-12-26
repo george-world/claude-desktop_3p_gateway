@@ -92,7 +92,6 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 }
 #language:hover,#language:focus-visible{color:#fff}
 #language:focus{outline:none;box-shadow:none}
-#language:focus-visible{text-decoration:underline;text-underline-offset:3px}
 #language option{background:#122735;color:#fff}
 td.empty{text-align:center}
 @media(max-width:560px){
