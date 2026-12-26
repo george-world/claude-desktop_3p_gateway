@@ -91,7 +91,8 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
  font-size:13px;font-weight:400;padding:6px 2px;field-sizing:content;max-width:130px;
 }
 #language:hover,#language:focus-visible{color:#fff}
-#language:focus-visible{outline:1px solid #8caab9;outline-offset:2px}
+#language:focus{outline:none;box-shadow:none}
+#language:focus-visible{text-decoration:underline;text-underline-offset:3px}
 #language option{background:#122735;color:#fff}
 td.empty{text-align:center}
 @media(max-width:560px){
