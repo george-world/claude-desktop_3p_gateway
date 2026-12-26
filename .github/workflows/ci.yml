@@ -28,6 +28,7 @@ jobs:
           package-manager-cache: false
       # Install from the lockfile without lifecycle scripts. Tests use a mock upstream.
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      # The package command runs the source tests before writing the ZIP.
       - run: npm run package
       # Run the extracted tests to catch missing files in the distribution.
       - name: Test the extracted distribution

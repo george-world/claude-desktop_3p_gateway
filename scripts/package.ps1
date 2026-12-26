@@ -23,13 +23,18 @@ $zipPath = Join-Path $dist 'OpenRouter-Bridge.zip'
 $temp = Join-Path $dist ([IO.Path]::GetRandomFileName())
 $zip = [IO.Compression.ZipFile]::Open($temp, 'Create')
 try {
-  foreach ($name in $files) {
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $root $name), $name)
+  try {
+    foreach ($name in $files) {
+      [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $root $name), $name)
+    }
+  } finally {
+    # Finish the central directory and release the Windows file handle before moving.
+    $zip.Dispose()
   }
+  # Keep the last working build available if any source file was missing.
+  [IO.File]::Move($temp, $zipPath, $true)
 } finally {
-  # Close the stream to finalize the ZIP central directory before moving the file.
-  $zip.Dispose()
+  # File.Delete also succeeds when the move already consumed the staging file.
+  [IO.File]::Delete($temp)
 }
-# Replace the archive only after every entry was written successfully.
-[IO.File]::Move($temp, $zipPath, $true)
 Write-Output $zipPath
