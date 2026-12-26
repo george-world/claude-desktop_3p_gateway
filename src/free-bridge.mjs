@@ -101,10 +101,12 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
           res.setHeader('Connection','close');
-          json(202,{action});
+          // 浏览器预连接或未发完的 HTTP 头会阻塞 close 回调。先发完确认，再清理连接。
+          res.once('close', () => server.closeAllConnections());
           server.close(() => {
             if (action === 'restart') server.emit('restart');
           });
+          json(202,{action});
           return;
         }
         const id = selection?.model;

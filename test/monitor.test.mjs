@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createMonitor } from '../src/monitor.mjs';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
+import { connect } from 'node:net';
 import { alias, bridge, listenOnce, loadPicker } from '../src/free-bridge.mjs';
 
 async function folder(t) {
@@ -44,6 +45,11 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   await (await request).text();
   let restarted=false;
   server.once('restart',()=>{restarted=true});
+  // 浏览器可能预建 TCP 连接，尚未发送 HTTP 头。不能让它拖住停止或重启。
+  const idle=connect(server.address().port,'127.0.0.1');
+  t.after(()=>idle.destroy());
+  await once(idle,'connect');
+  idle.write('GET /dashboard HTTP/1.1\r\n');
   const closed=once(server,'close');
   let result;
   for(let i=0;i<100;i++){
@@ -53,7 +59,11 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   }
   assert.equal(result.status,202);
   assert.deepEqual(await result.json(),{action});
+  let timedOut=false;
+  const deadline=setTimeout(()=>{timedOut=true;idle.destroy()},2000);
   await closed;
+  clearTimeout(deadline);
+  assert.equal(timedOut,false,'gateway waited for the client to disconnect');
   assert.equal(server.listening,false);
   assert.equal(restarted,action==='restart');
 });
