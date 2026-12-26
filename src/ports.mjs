@@ -1,0 +1,59 @@
+import { once } from 'node:events';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+
+export const defaultPort = 38681;
+export const lastPort = 38780;
+export const legacyPort = 6868;
+export const managedPort = port => Number.isInteger(port) && port >= defaultPort && port <= lastPort;
+
+// 只读本机标识，不带凭据、不跟随重定向。旧版本仅在升级时检查。
+async function existing(port) {
+  try {
+    const legacy = port === legacyPort;
+    const response = await fetch('http://127.0.0.1:'+port+(legacy?'/v1/models':'/dashboard/identity'), {
+      redirect:'error', signal:AbortSignal.timeout(600)
+    });
+    if (!response.ok) { await response.body?.cancel(); return false; }
+    const info = await response.json();
+    return legacy ? info.data?.[0]?.id === 'openrouter-free/claude-sonnet-4-5'
+      && info.data[0].display_name === 'OpenRouter Free (non-Claude)'
+      : info.gateway === 'claude-desktop-3p-gateway' && info.port === port;
+  } catch { return false; }
+}
+
+export async function listenOnce(server,port=defaultPort) {
+  try {
+    server.listen({host:'127.0.0.1',port,exclusive:true});
+    await once(server,'listening');
+    return true;
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    if (await existing(port)) return false;
+    throw Object.assign(Error('Port '+port+' is busy'),{code:'EADDRINUSE'});
+  }
+}
+
+// 所有启动器按相同顺序直接绑定。已占用时识别同时启动的另一实例。
+export async function startGateway(server,file,ports=Array.from({length:lastPort-defaultPort+1},(_,i)=>defaultPort+i),checkLegacy=true) {
+  let saved;
+  try { saved=JSON.parse(await readFile(file,'utf8'))?.port; }
+  catch (error) { if(error.code!=='ENOENT' && !(error instanceof SyntaxError))throw error; }
+  if(!ports.includes(saved) && checkLegacy && await existing(legacyPort))return {started:false,port:legacyPort};
+  for(const port of new Set(ports.includes(saved)?[saved,...ports]:ports)){
+    let started;
+    try { started=await listenOnce(server,port); }
+    catch(error){
+      if(['EADDRINUSE','EACCES'].includes(error.code))continue;
+      throw error;
+    }
+    if(started && saved!==port){
+      const temp=file+'.'+process.pid+'.tmp';
+      try {
+        await writeFile(temp,JSON.stringify({port})+'\n',{flag:'wx'});
+        await rename(temp,file);
+      } catch(error){server.close();throw error}
+    }
+    return {started,port};
+  }
+  throw Error('No available gateway port in '+ports[0]+'–'+ports.at(-1));
+}

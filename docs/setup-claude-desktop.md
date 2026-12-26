@@ -4,11 +4,11 @@
 
 Complete setup once. If you already use an older gateway, start with the port change below. Otherwise, skip to [first-time setup](#first-time-setup).
 
-## Move an existing configuration to port 6868
+## Move an existing configuration to the current port
 
-1. Start the new gateway. Check that the [local catalog] lists `OpenRouter Free (non-Claude)` and the launcher reports no port conflict.
+1. Stop the old gateway before upgrading. Start the new gateway and use the address shown in **网关进程**. Links here assume port 38681. On another port, use that port for both the dashboard and the local catalog.
 2. Open **Gateway → Setup** in the lower left of Claude Desktop. Select **OpenRouter-Free** in the upper right and open **Connection**.
-3. Change **Gateway base URL** to `http://127.0.0.1:6868`. Keep your saved key. If you have a fixed model list, enable discovery as described [below](#switch-models-in-a-chat).
+3. Change **Gateway base URL** to the displayed address (default `http://127.0.0.1:38681`). Keep your saved key. If you have a fixed model list, enable discovery as described [below](#switch-models-in-a-chat).
 4. Select **Test connection**. A green **Inference** result means a real inference request completed. If the credentials have expired, reenter your OpenRouter key locally.
 5. Wait for active tasks to finish. Select **Apply Changes → Save & Restart**. [Verify the setup](#verify-the-setup) before stopping the old instance.
 
@@ -28,7 +28,7 @@ Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the p
 | --- | --- |
 | Inference provider | Gateway |
 | Credential kind | Static API key |
-| Gateway base URL | `http://127.0.0.1:6868` without a trailing `/v1` |
+| Gateway base URL | Address in **网关进程** (default `http://127.0.0.1:38681`) without a trailing `/v1` |
 | Gateway auth scheme | bearer |
 | Model discovery | On |
 | Model list | Leave empty |
@@ -52,10 +52,10 @@ The gateway lists the free route first. The template omits `inferenceModels` and
 3. Match the time in the [OpenRouter logs] and check **Model** and **Cost**. The local catalog confirms only that the gateway is running. Connection tests and chats can both consume quota.
 4. To restore a working configuration, select it in the **Setup** dropdown and apply it. Keep older configurations for recovery. To change sign-in modes, see [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md).
 
-[local catalog]: http://127.0.0.1:6868/v1/models "Local model catalog"
+[local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter API Keys]: https://openrouter.ai/settings/keys "OpenRouter API Keys"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
-[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [S1]: https://claude.com/docs/third-party/claude-desktop/in-app-configuration "Claude Desktop In-app configuration"
 [S2]: https://claude.com/docs/third-party/claude-desktop/gateway "Claude Desktop gateway setup"
 [S3]: https://openrouter.ai/docs/cookbook/get-started/free-models-router-playground "OpenRouter Free Models Router"

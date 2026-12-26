@@ -1,7 +1,7 @@
 {
   "inferenceProvider": "gateway",
   "inferenceCredentialKind": "static",
-  "inferenceGatewayBaseUrl": "http://127.0.0.1:6868",
+  "inferenceGatewayBaseUrl": "http://127.0.0.1:38681",
   "inferenceGatewayAuthScheme": "bearer",
   "alwaysStartWithDefaultModel": true
 }

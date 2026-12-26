@@ -4,13 +4,14 @@
 
 ## Check the local gateway first
 
-Run these read-only checks in PowerShell. Keep API keys out of the command line.
+Run these read-only checks in PowerShell from the project root after the first successful launch. The dashboard link assumes the default port. Use the saved port if it differs. Keep API keys out of the command line.
 
 ```powershell
 node --version
-Get-NetTCPConnection -State Listen -LocalPort 6868 |
+$port = (Get-Content -Raw ./config/port.local.json | ConvertFrom-Json).port
+Get-NetTCPConnection -State Listen -LocalPort $port |
   Select-Object LocalAddress, OwningProcess
-(Invoke-RestMethod 'http://127.0.0.1:6868/v1/models').data.display_name
+(Invoke-RestMethod "http://127.0.0.1:$port/v1/models").data.display_name
 ```
 
 Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRouter Free (non-Claude)`. Then test the upstream connection in Claude Desktop under **Gateway → Setup → Connection → Test connection**.
@@ -19,6 +20,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If Windows Script Host or VBScript is unavailable, run `npm start` in the project root and keep that terminal open. |
+| All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
 | EADDRINUSE | Check the PID and command line in Task Manager. Verify whether the listener is this project's `src/free-bridge.mjs`. |
 | Connection refused | Start the gateway. Check the address in Claude Desktop and remove any trailing `/v1`. |
 | expected a gateway model route referencing an Anthropic model | Enable **Model discovery** and clear **Model list** so Claude Desktop reads compatible aliases from the gateway. |
@@ -33,4 +35,4 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
-[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"

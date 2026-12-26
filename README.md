@@ -1,12 +1,12 @@
 # Claude Desktop OpenRouter Gateway
 
-Run a local gateway for Claude Desktop at `127.0.0.1:6868`. New chats start on `openrouter/free`. If a free request fails, the gateway never retries it on a paid model. You can add other models to the [dashboard] and select them in individual chats.
+Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). New chats start on `openrouter/free`. If a free request fails, the gateway never retries it on a paid model. You can add other models to the [dashboard] and select them in individual chats.
 
 ## Quick start
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
 2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The gateway runs in the background and opens the [dashboard] in your default browser. A second launch reopens the dashboard for the existing process. For a [shortcut without a console flash](docs/daily-use-and-upgrades.md#start-the-gateway), use the included Windows script.
-3. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
+3. Check the actual address in **网关进程**. If port 38681 is busy, the gateway tries 38682–38780 and remembers the working port. Dashboard and catalog links in this guide assume the default port. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
 4. Open a new chat and check the selected model. Use **网关进程** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
@@ -49,5 +49,5 @@ The gateway supports basic messages and a subset of client tools. Full MCP suppo
 
 The project has no open-source license. Confirm permission before redistributing it.
 
-[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"

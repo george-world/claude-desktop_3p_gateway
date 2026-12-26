@@ -15,6 +15,6 @@ If Err.Number <> 0 Then
 End If
 On Error GoTo 0
 If result <> 0 Then
-  MsgBox "Gateway exited with an error. Check port 6868 and run npm start in " & root & " for details.", vbCritical, "Claude Gateway"
+  MsgBox "Gateway exited with an error. Check ports 38681-38780 and run npm start in " & root & " for details.", vbCritical, "Claude Gateway"
 End If
 WScript.Quit result

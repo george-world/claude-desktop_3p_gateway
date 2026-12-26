@@ -43,7 +43,7 @@ test('Desktop template matches the local gateway and contains no credentials', a
   const raw = await readFile(new URL('../config/OpenRouter-Free.json', import.meta.url), 'utf8');
   const config = JSON.parse(raw);
   // 同时约束连接地址、自动发现与认证方式，防止模板和本地服务配置脱节。
-  assert.equal(config.inferenceGatewayBaseUrl, 'http://127.0.0.1:6868');
+  assert.equal(config.inferenceGatewayBaseUrl, 'http://127.0.0.1:38681');
   assert.ok(!Object.hasOwn(config,'inferenceModels'));
   assert.equal(config.alwaysStartWithDefaultModel,true);
   assert.equal(config.inferenceGatewayAuthScheme, 'bearer');

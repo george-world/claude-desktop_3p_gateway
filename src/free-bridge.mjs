@@ -2,9 +2,10 @@ import { createServer } from 'node:http';
 import { exec, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { defaultPort, startGateway } from './ports.mjs';
+export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
 import { createMonitor } from './monitor.mjs';
 import { readFile, writeFile, rename } from 'node:fs/promises';
@@ -41,7 +42,7 @@ export async function loadPicker(file) {
 // 将监听操作留给调用方，允许测试使用临时端口并与桌面网关同时运行。
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}) {
   let revision = randomUUID(), writing = false;
-  const service = { instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
+  const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   let closing = false, messages = 0;
   const models = () => [model,...picker.ids.map(entry)];
   const menu = () => ({ revision, ids:picker.ids });
@@ -130,6 +131,9 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         finally { writing=false; }
       }
       if (req.headers.origin) return fail(403,'Local desktop clients only');
+      if (path === '/dashboard/identity' && req.method === 'GET') {
+        return json(200,{gateway:'claude-desktop-3p-gateway',port:req.socket.localPort});
+      }
       if (monitor && req.method === 'GET' && ['/dashboard', '/dashboard/data', '/dashboard/models', '/dashboard/price', '/dashboard/config'].includes(path)) {
         if (req.headers['sec-fetch-site'] === 'cross-site') return fail(403,'Local access only');
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -269,52 +273,34 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   return server;
 }
 
-// 用操作系统的独占端口绑定处理同时启动，避免先检查后启动的竞态。
-// 冲突时只读取本机模型目录，不向未知服务发送凭据。
-export async function listenOnce(server, port = 6868) {
-  try {
-    server.listen({ host: '127.0.0.1', port, exclusive: true });
-    await once(server, 'listening');
-    return true;
-  } catch (error) {
-    if (error.code !== 'EADDRINUSE') throw error;
-    try {
-      const response = await fetch('http://127.0.0.1:' + port + '/v1/models', {
-        redirect: 'error', signal: AbortSignal.timeout(2000)
-      });
-      const first = (await response.json()).data?.[0];
-      if (response.ok && first?.id === alias && first.display_name === label) return false;
-    } catch { /* 保留其他进程，提示用户检查端口。 */ }
-    throw new Error('Port ' + port + ' is busy. Check the listening process before using Claude.');
-  }
-}
-
-// 仅直接执行入口文件时监听 6868。导入模块运行测试时不会抢占正在使用的端口。
+// 仅直接执行入口文件时选择端口。导入模块运行测试时不会抢占正在使用的端口。
 // 仅绑定 IPv4 回环地址，Claude 的 Gateway base URL 也需使用 127.0.0.1。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
+    const previous=Number(process.argv.find(arg=>arg.startsWith('--restart-from='))?.split('=')[1]);
     const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
     const server = bridge(fetch, null, await createMonitor(), picker);
     // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
     server.once('restart', () => {
-      const child = spawn(process.execPath, ['--use-system-ca', process.argv[1]], {
+      const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {
         // 新进程必须独立于即将退出的父进程，同时隐藏窗口并断开标准流。
         detached:true, windowsHide:true, stdio:'ignore'
       });
       child.once('error', error => console.error('Gateway restart failed:',error.message));
       child.unref();
     });
-    const started = await listenOnce(server);
-    const dashboard = 'http://127.0.0.1:6868/dashboard';
+    const state=fileURLToPath(new URL('../config/port.local.json',import.meta.url));
+    const {started,port}=await startGateway(server,state);
+    const dashboard = 'http://127.0.0.1:'+port+'/dashboard';
     // 隐藏启动时由 Dashboard 管理进程，npm start 保留前台诊断输出。
-    if (process.platform === 'win32' && process.argv.includes('--open-dashboard')) {
+    if (process.platform === 'win32' && (process.argv.includes('--open-dashboard') || (previous && previous!==port))) {
       exec(`start "" "${dashboard}"`, { windowsHide: true }, error => {
         if (error) console.warn(`Could not open the browser. Open ${dashboard} manually.`);
       });
     } else {
       console.log(started
         ? `${dashboard}  |  Default: openrouter/free  |  Ctrl+C to stop`
-        : 'Claude Gateway is already running on 6868. No new instance started.');
+        : 'Claude Gateway is already running at '+dashboard);
     }
   } catch (error) {
     console.error(error.message);

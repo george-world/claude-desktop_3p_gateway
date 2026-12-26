@@ -1,7 +1,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startGateway } from '../src/ports.mjs';
 import { alias, bridge, listenOnce } from '../src/free-bridge.mjs';
+
+test('busy ports fall back, remember the new listener and reuse it on concurrent launches',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'gateway-ports-'));
+  const state=join(dir,'port.local.json');
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const busy=createServer((req,res)=>{
+    assert.equal(req.headers.authorization,undefined);
+    res.end('{}');
+  });
+  const spare=bridge();
+  await listenOnce(busy,0);
+  await listenOnce(spare,0);
+  const ports=[busy.address().port,spare.address().port];
+  const servers=[bridge(),bridge(),bridge()];
+  t.after(()=>[busy,...servers].forEach(s=>s.close()));
+  await new Promise(resolve=>spare.close(resolve));
+  await writeFile(state,'{"port":1}');
+  await assert.rejects(startGateway(bridge(),state,[ports[0]],false),/No available/);
+  const launches=await Promise.all(servers.slice(0,2).map(s=>startGateway(s,state,ports,false)));
+  assert.equal(launches.filter(l=>l.started).length,1);
+  assert.ok(launches.every(l=>l.port===ports[1]));
+  assert.deepEqual(JSON.parse(await readFile(state,'utf8')),{port:ports[1]});
+  assert.ok(busy.listening);
+  await new Promise(resolve=>busy.close(resolve));
+  await new Promise(resolve=>servers.find(s=>s.listening).close(resolve));
+  assert.deepEqual(await startGateway(servers[2],state,ports,false),{port:ports[1],started:true});
+});
 
 test('simultaneous launches leave one server, unrelated listeners are not replaced', async t => {
   const first = bridge();

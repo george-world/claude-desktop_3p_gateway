@@ -4,14 +4,14 @@
 
 ## Start the gateway
 
-1. Check the [local catalog]. If your gateway is already running, open Claude Desktop.
+1. If the dashboard is open, check the listening address. Links in this guide assume port 38681. Use the displayed port for the [local catalog] and dashboard.
 2. Otherwise, double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd) in the project root.
 3. Wait for the dashboard to open in your default browser. Check **网关进程 → 运行中**. Open Claude Desktop separately.
 4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
 
 The launcher runs Node.js in the background through Windows Script Host. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
 
-Launching again opens the dashboard if the existing service returns this project's model catalog. If another service occupies the port, the launcher reports an error and leaves that process running. This check detects duplicate starts but cannot prove the listener's identity.
+The launcher tries the last port in `config/port.local.json`, then 38681 through 38780. It binds directly and skips occupied or reserved ports. Launching again reopens the detected gateway. During an upgrade, an existing gateway on 6868 is reused until stopped. A restart keeps the current port if possible and opens a new dashboard if the port changes. If the range is exhausted, check the listeners before retrying.
 
 For foreground diagnostics, run `npm start` from the project root. It leaves the browser alone. Ctrl+C stops the foreground instance. Restarting from the dashboard moves the new instance into the background.
 
@@ -82,7 +82,7 @@ The free alias always routes to `openrouter/free`. Only manually added aliases c
 
 Full MCP workflows, server-side tools, automatic review and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
 
-[local catalog]: http://127.0.0.1:6868/v1/models "Local model catalog"
+[local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
-[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [S1]: https://openrouter.ai/docs/api_reference/limits "OpenRouter free request limits and usage"

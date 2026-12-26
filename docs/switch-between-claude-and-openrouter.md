@@ -21,7 +21,7 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 
 1. Double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd). When the dashboard opens, check that the [local catalog] includes `OpenRouter Free (non-Claude)`.
 2. Open **☰ → Developer → Configure Third-Party Inference…**. If the menu is unavailable, choose **Log out** in the account menu and stay on the sign-in screen. If **Developer** is missing, choose **☰ → Help → Troubleshooting → Enable Developer Mode** and restart when prompted. [[S2]]
-3. Select **OpenRouter-Free** in the upper-right dropdown. In **Connection**, confirm **Gateway** and `http://127.0.0.1:6868` without a trailing `/v1`. Keep the saved key. Only [import the template](setup-claude-desktop.md#first-time-setup) if the configuration is missing.
+3. Select **OpenRouter-Free** in the upper-right dropdown. In **Connection**, confirm **Gateway** and the address shown on the dashboard (default `http://127.0.0.1:38681`) without a trailing `/v1`. Keep the saved key. Only [import the template](setup-claude-desktop.md#first-time-setup) if the configuration is missing.
 4. Select **Apply Changes**, then **Save & Restart** or **Relaunch now**, depending on your version. For diagnostics, **Test connection** sends a real request that may use free quota. [[S2]]
 5. After restarting, verify **Gateway** and **OpenRouter Free (non-Claude)**. In a blank chat, send “Reply only with the number 85. Use no tools.” Match the time on the [dashboard] and check status, actual model and tokens. Connection tests and chat requests appear separately.
 
@@ -32,8 +32,8 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 - **Connection failure or missing key** — Check the dashboard and port, then review **Gateway → Setup**. Enter keys only in a trusted configuration window. Avoid exporting or committing configurations containing keys. [[S2]]
 - **Unclear quota usage** — The dashboard covers only requests through this gateway. Compare timestamps, models and costs in the [OpenRouter logs]. Check subscription usage in your Claude account.
 
-[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
-[local catalog]: http://127.0.0.1:6868/v1/models "Local model catalog"
+[dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
+[local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
 [S1]: https://claude.com/docs/third-party/claude-desktop/overview "Claude Desktop on 3P overview"
 [S2]: https://claude.com/docs/third-party/claude-desktop/in-app-configuration "Claude Desktop in-app configuration"
