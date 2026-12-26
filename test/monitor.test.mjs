@@ -45,7 +45,7 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   await (await request).text();
   let restarted=false;
   server.once('restart',()=>{restarted=true});
-  // 浏览器可能预建 TCP 连接，尚未发送 HTTP 头。不能让它拖住停止或重启。
+  // An idle browser preconnection must not block stop or restart.
   const idle=connect(server.address().port,'127.0.0.1');
   t.after(()=>idle.destroy());
   await once(idle,'connect');

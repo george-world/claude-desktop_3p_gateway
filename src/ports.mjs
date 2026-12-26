@@ -6,7 +6,7 @@ export const lastPort = 38780;
 export const legacyPort = 6868;
 export const managedPort = port => Number.isInteger(port) && port >= defaultPort && port <= lastPort;
 
-// 只读本机标识，不带凭据、不跟随重定向。旧版本仅在升级时检查。
+// Probe local listeners without credentials or redirects. Check the legacy port only on upgrade.
 async function existing(port) {
   try {
     const legacy = port === legacyPort;
@@ -33,7 +33,7 @@ export async function listenOnce(server,port=defaultPort) {
   }
 }
 
-// 所有启动器按相同顺序直接绑定。已占用时识别同时启动的另一实例。
+// Try ports in the same order and recognize concurrent launches on conflicts.
 export async function startGateway(server,file,ports=Array.from({length:lastPort-defaultPort+1},(_,i)=>defaultPort+i),checkLegacy=true) {
   let saved;
   try { saved=JSON.parse(await readFile(file,'utf8'))?.port; }

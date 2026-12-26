@@ -1,9 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Transform } from 'node:stream';
 
-// message_delta 的输出量是累计值，不能逐帧相加。输入包含缓存读取和写入。
+// Output counts in message_delta are cumulative. Include cache reads and writes in the input count.
 function usage(row, data) {
-  // 请求费用只取上游报告值，不能用 Dashboard 的当前参考价推算历史账单。
+  // Use reported costs only. Current prices cannot reconstruct historical charges.
   if (Number.isFinite(data?.cost) && data.cost >= 0) row.cost = data.cost;
   const valid = n => Number.isSafeInteger(n) && n >= 0;
   if (valid(data?.input_tokens)) {
@@ -14,7 +14,7 @@ function usage(row, data) {
   if (valid(data?.output_tokens)) row.output = data.output_tokens;
 }
 
-// 路由名不代表实际模型。只接受形如供应商/模型的标识，忽略任意文本。
+// Accept only provider/model IDs as resolved models and ignore arbitrary text.
 function modelName(value) {
   if (typeof value !== 'string' || value.length > 200 || /sk-or-/i.test(value)) return;
   if (/^(openrouter|openrouter-free)\//i.test(value)) return;
@@ -25,8 +25,8 @@ export function generationId(value) {
   return typeof value === 'string' && /^gen-[\w-]{1,150}$/.test(value) ? value : undefined;
 }
 
-// 在成功响应缺少实际模型或指定模型费用时查元数据。刚结束的请求可能尚未入库。
-// 此 GET 不会重新生成对话，也不应阻塞给 Claude 的回复。
+// Look up missing model or cost metadata after success. Recent requests may not be indexed yet.
+// This GET does not generate another completion or block the response to Claude.
 export async function lookupGeneration(row, auth, send) {
   const id = row.generationId;
   for (const wait of [0, 1500, 3500]) {
@@ -46,8 +46,8 @@ export async function lookupGeneration(row, auth, send) {
   }
 }
 
-// 同步旁读响应，原始字节不改写。普通 JSON 只缓存有限长度，流式响应逐事件解析。
-// 每次调用独立保存分块状态，避免并发请求之间串用模型和生成 ID。
+// Observe bytes without rewriting them. Bound JSON storage and parse SSE event by event.
+// Isolate partial frames and identifiers across concurrent requests.
 export function observeResponse(row, streaming, start = performance.now()) {
   let pending = '';
   const decoder = new TextDecoder();
@@ -68,7 +68,7 @@ export function observeResponse(row, streaming, start = performance.now()) {
       row.generationId ??= generationId(message?.id);
       row.model ??= modelName(message?.model);
     } catch {
-      // 心跳、结束标记及非标准响应不应影响原始转发。
+      // Ignore heartbeat, end markers and nonstandard frames without disrupting forwarding.
     }
   }
 
@@ -84,7 +84,7 @@ export function observeResponse(row, streaming, start = performance.now()) {
       if (end) inspect(pending);
       return;
     }
-    // 一个事件可能跨多个网络块，一个块也可能包含多个事件。
+    // A chunk can contain multiple events or only part of one event.
     const events = (pending + text).split(/\r?\n\r?\n/);
     pending = end ? '' : events.pop();
     for (const block of events) {

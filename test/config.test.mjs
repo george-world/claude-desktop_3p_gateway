@@ -116,7 +116,7 @@ test('sync refuses ambiguous, inactive, malformed, nonlocal and concurrently edi
   assert.equal(await readFile(file,'utf8'),raw+' ');
 });
 
-// 用临时入口验证真实的 CMD → WScript → Node 链路，不占用用户端口或打开浏览器。
+// Test the real CMD to WScript to Node launch path without opening a browser or using the live port.
 test('Windows launcher passes the dashboard flag and system CA option from a spaced path',
   {skip:process.platform!=='win32'}, async t => {
     const dir=await mkdtemp(join(tmpdir(),'Gateway (test) '));
@@ -146,32 +146,32 @@ test('Windows launcher passes the dashboard flag and system CA option from a spa
     assert.fail('Windows launcher did not start Node.js');
   });
 
-// 以测试模块的位置为基准读取发行模板，确保解压后仍能按相对路径找到它。
+// Resolve the template relative to this module to test extracted distributions.
 test('Desktop template matches the local gateway and contains no credentials', async () => {
   const raw = await readFile(new URL('../config/OpenRouter-Free.json', import.meta.url), 'utf8');
   const config = JSON.parse(raw);
-  // 同时约束连接地址、自动发现与认证方式，防止模板和本地服务配置脱节。
+  // Check the gateway address, discovery and authentication against the release template.
   assert.equal(config.inferenceGatewayBaseUrl, 'http://127.0.0.1:38681');
   assert.ok(!Object.hasOwn(config,'inferenceModels'));
   assert.equal(config.alwaysStartWithDefaultModel,true);
   assert.equal(config.inferenceGatewayAuthScheme, 'bearer');
-  // 既检查已知密钥字段，也检查模板中其他位置可能误粘贴的凭据前缀。
+  // Check for known key fields and misplaced credential prefixes.
   assert.equal(config.inferenceGatewayApiKey, undefined);
   assert.doesNotMatch(raw, /sk-or-/i);
 });
 
-// 用调用计数验证错误请求未触达上游，仅验证 HTTP 状态码无法证明这一点。
+// Count upstream calls because an HTTP status alone cannot prove a request stayed local.
 test('browser and invalid requests never reach the upstream', async t => {
   let requests = 0;
   const server = bridge(() => { requests++; }).listen(0, '127.0.0.1');
-  // 测试结束自动释放临时端口，包括断言抛错的情况。
+  // Release the temporary port on failure as well as success.
   t.after(() => server.close());
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port;
-  // 浏览器来源检查同样适用于无需密钥的模型目录。
+  // Apply origin checks to unauthenticated model discovery too.
   const crossOrigin = await fetch(url + '/v1/models', { headers: { origin: 'https://example.org' } });
   assert.equal(crossOrigin.status, 403);
-  // 提供格式正确的模拟凭据，让请求进入 JSON 解析分支。
+  // Use a syntactically valid dummy credential to reach JSON parsing.
   const invalid = await fetch(url + '/v1/messages', {
     method: 'POST', headers: { authorization: 'Bearer sk-or-mock' }, body: '{'
   });

@@ -11,9 +11,9 @@ import { generationId, lookupGeneration, observeResponse } from './request-log.m
 import { createMonitor } from './monitor.mjs';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 
-// 保留旧配置与历史会话使用的免费别名，始终指向 openrouter/free。
+// Keep the original free alias for existing configurations and conversations.
 export const alias = 'openrouter-free/claude-sonnet-4-5';
-// 上游地址固定在服务端，客户端无法通过请求字段指定密钥的接收地址。
+// The client cannot redirect credentials to a different upstream.
 const upstream = 'https://openrouter.ai/api/v1/messages';
 const label = 'OpenRouter Free (non-Claude)';
 const free = 'openrouter/free';
@@ -21,16 +21,16 @@ function concreteModel(id) {
   return typeof id === 'string' && id.length <= 200 && !/sk-or-|^openrouter(?:-free)?\//i.test(id)
     && /^[a-z0-9][\w.-]*\/[a-z0-9][\w.+-]*(?::free)?$/i.test(id);
 }
-// 模型目录是本机生成的兼容数据，创建时间是固定值，查询目录不会消耗推理额度。
+// Discovery uses local compatibility records with a fixed creation date and consumes no inference quota.
 const model = { id: alias, display_name: label, type: 'model', created_at: '2026-01-01T00:00:00Z' };
 
-// Claude Desktop 通过兼容后缀识别模型。别名绑定具体 ID，避免列表变动后旧会话误用其他模型。
+// Claude Desktop recognizes compatible suffixes. Each alias remains bound to a specific model ID.
 function entry(id) {
   return { id: 'openrouter-' + id + '/claude-sonnet-4-5', display_name: 'OpenRouter · ' + id,
     type:'model', created_at:model.created_at };
 }
 
-// 本地文件只保存手动添加的 ID。缺少文件时仅提供免费项，格式错误时拒绝启动。
+// Persist only explicitly added IDs. Missing files default to free only. Reject malformed files.
 export async function loadPicker(file) {
   let ids = [];
   try { ids = JSON.parse(await readFile(file,'utf8')); }
@@ -39,19 +39,19 @@ export async function loadPicker(file) {
   return { file, ids };
 }
 
-// 创建未监听端口的 HTTP 服务器。生产环境默认用 fetch，测试可注入模拟上游。
-// 将监听操作留给调用方，允许测试使用临时端口并与桌面网关同时运行。
+// Create an unbound HTTP server with an injectable upstream for tests.
+// The caller chooses the port so tests can run alongside the desktop gateway.
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   let closing = false, messages = 0;
   let syncing, desktopVersion=0;
-  // 启动和手动重试共用同一任务。端口始终来自本实例，不接受浏览器指定的地址。
+  // Use the listening port for startup and retries. Ignore client-supplied addresses.
   function updateDesktop(action='sync'){
     syncing=sync(server.address().port,action).then(result=>{
       if(!result.notice){
         service.desktop=result;
-        // 同端口、同状态也可能切换了目录。用版本号刷新其他标签页，不在响应头携带路径。
+        // Refresh other tabs on folder changes without including the path in response headers.
         desktopVersion++;
       }
       return result;
@@ -60,7 +60,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   }
   const models = () => [model,...picker.ids.map(entry)];
   const menu = () => ({ revision, ids:picker.ids });
-  // 仅添加模型时读取公开目录，多个页面共享五分钟缓存。Claude 自动发现只读本机列表。
+  // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
   let catalog, pendingCatalog;
   async function loadCatalog() {
     const response = await send('https://openrouter.ai/api/v1/models', {
@@ -78,20 +78,20 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   }
   const server = createServer(async (req, res) => {
     const start = performance.now();
-    // 本地响应统一禁用缓存。错误结构与 Messages 接口保持一致，方便客户端显示原因。
+    // Disable caching and use the Messages error format for local responses.
     const json = (status, value) => res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(value));
     const fail = (status, message) => json(status, {type:'error', error:{type:status===401?'authentication_error':'invalid_request_error',message}});
-    // 每个请求独享取消信号。客户端断开时及时释放对应的上游连接。
+    // Cancel the upstream request when its downstream client disconnects.
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     let row;
     let auth;
     let sent = false;
     try {
-      // 只有 Dashboard 的同源管理请求允许携带 Origin。
-      // 本机程序仍可自行构造请求，不能把这项检查当作用户身份验证。
+      // Only same-origin dashboard actions may carry an Origin header.
+      // Local clients can forge these headers. They do not authenticate users.
       if (req.headers.host !== '127.0.0.1:' + req.socket.localPort) return fail(403,'Local desktop clients only');
-      // 路径匹配忽略查询串。单项报价另行校验模型 ID，不透传客户端查询串。
+      // Match paths independently of queries. Validate price IDs separately and never forward raw queries.
       const path = req.url.split('?')[0];
       if (closing) return fail(503,'Gateway shutting down');
       if (monitor && ['/dashboard/model','/dashboard/service'].includes(path) && req.method === 'POST') {
@@ -121,7 +121,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
           res.setHeader('Connection','close');
-          // 浏览器预连接或未发完的 HTTP 头会阻塞 close 回调。先发完确认，再清理连接。
+          // Incomplete HTTP headers can delay shutdown. Flush the acknowledgement before closing sockets.
           res.once('close', () => server.closeAllConnections());
           server.close(() => {
             if (action === 'restart') server.emit('restart');
@@ -133,7 +133,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (!concreteModel(id) || !['add','remove'].includes(selection.action)) return fail(400,'Invalid model');
         const add = selection.action === 'add';
         if (add && selection.confirmed !== true) return fail(400,'Confirmation required');
-        // 旧标签页或并发提交不能覆盖已更新的列表。文件替换成功后才发布新版本。
+        // Reject stale edits and publish a revision only after the file replacement succeeds.
         if (writing || selection.revision !== revision || picker.ids.includes(id) === add) return fail(409,'Menu changed');
         const next = add ? [...picker.ids,id] : picker.ids.filter(item=>item!==id);
         writing = true;
@@ -158,7 +158,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         if (path === '/dashboard/config') {
-          // 固定 inferenceModels 会覆盖自动发现。新会话使用本机目录的第一项。
+          // A fixed inferenceModels list overrides discovery. New chats start with the first local model.
           res.setHeader('Content-Disposition','attachment; filename="OpenRouter-Free.json"');
           return json(200,{
             inferenceProvider:'gateway', inferenceCredentialKind:'static',
@@ -169,7 +169,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (path === '/dashboard/price') {
           const id = new URL(req.url,'http://127.0.0.1').searchParams.get('model');
           if (!concreteModel(id) || !picker.ids.includes(id)) return fail(400,'Model not in menu');
-          // 单模型报价不带密钥，不依赖目录缓存，失败时也不读取全量目录。
+          // Fetch one public price without credentials or a full catalog fallback.
           try {
             const response = await send('https://openrouter.ai/api/v1/model/'+id, {
               redirect:'error', cache:'no-store', signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])
@@ -183,7 +183,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           } catch { return fail(502,'Model price unavailable'); }
         }
         if (path === '/dashboard/models') {
-          // 旧版页面的刷新按钮不能再触发全量查询。
+          // Prevent old dashboards from forcing full catalog refreshes.
           if (req.url.includes('?')) return fail(400,'Reload dashboard');
           if (!catalog || Date.now()-catalog.updatedAt >= 300000) {
             pendingCatalog ??= loadCatalog().finally(()=>{ pendingCatalog = null; });
@@ -206,21 +206,21 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         });
         return res.end(page);
       }
-      // 免费模型始终排在第一位。
+      // Keep the free route first.
       if (req.method === 'GET' && path === '/v1/models') {
         const data = models();
         return json(200,{data,has_more:false,first_id:alias,last_id:data.at(-1).id});
       }
-      // 其余路径默认拒绝，避免把网关变成通用 HTTP 转发器。
+      // Reject other endpoints so the gateway cannot serve as a general HTTP proxy.
       if (req.method !== 'POST' || path !== '/v1/messages') return fail(404,'Unsupported endpoint');
-      // 模型发现不产生推理，只有消息请求需要记录。
+      // Only message requests belong in the inference log.
       messages++;
       row = { time: new Date().toISOString(), requestId: randomUUID(), outcome: 'rejected' };
-      // 这里只识别凭据的基本格式，实际有效性由 OpenRouter 判断。
-      // 密钥仅用于当前请求，切勿在调试日志中输出请求头。
+      // Check the credential format locally. OpenRouter verifies the key.
+      // Use credentials for this request only. Never log request headers.
       auth = req.headers.authorization || '';
       if (!/^Bearer sk-or-[a-zA-Z0-9_-]+$/.test(auth)) return fail(401,'OpenRouter bearer key required');
-      // 按实际收到的字节数限制单次请求，即使没有 Content-Length 也执行上限检查。
+      // Enforce the byte limit even without Content-Length.
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
@@ -228,49 +228,49 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (size > 16*1024*1024) return fail(413,'Request exceeds 16 MiB');
         chunks.push(chunk);
       }
-      // 先拼接原始字节再解码，避免中文等多字节字符在分块边界被截断。
+      // Decode after concatenating chunks to preserve split UTF-8 characters.
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString()); }
       catch { return fail(400,'Invalid JSON'); }
-      // 先确认请求使用约定别名，并具备消息数组，再构造上游请求。
+      // Validate the selected alias and messages array before calling the upstream.
       const selected = input?.model === alias ? free : picker.ids.find(id=>entry(id).id===input?.model);
       if (!selected || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
-      // 仅转发带输入模式的客户端工具声明。遇到不支持的服务端工具时明确报错。
+      // Forward only client-defined tools with input schemas. Reject unsupported server tools.
       if (input.tools && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
         return fail(400,'Only client-defined tools are supported');
       }
-      // 按本次会话请求中的别名路由。免费别名永远不指向付费模型。
+      // Route by the current conversation alias. Never send the free alias to a paid model.
       row.route = selected;
       const body = {model:row.route};
-      // 仅复制显式提供的自有字段，保留 temperature 为 0、stream 为 false 等有效值。
+      // Copy only allowed own properties, including explicit zero and false values.
       for (const key of ['messages','system','max_tokens','stream','temperature','top_p','stop_sequences','tools','tool_choice']) {
         if (Object.hasOwn(input,key)) body[key] = input[key];
       }
-      // 禁止自动跟随重定向。客户端断开或达到五分钟总时限，任一条件都会取消请求。
+      // Reject redirects and cancel on disconnect or after five minutes.
       sent = true;
       monitor?.start(row);
       const response = await send(upstream, {
         method:'POST', redirect:'error', signal: AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),
-        // 重新构造最小请求头，不转发客户端 Cookie、本机 Host 或自行指定的附加标头。
+        // Rebuild minimal headers to exclude cookies, local hosts and arbitrary client headers.
         headers:{authorization:auth,'content-type':'application/json','anthropic-version':'2023-06-01'},
         body: JSON.stringify(body)
       });
-      // 保留上游媒体类型以区分 JSON 与 SSE。响应体可能已解压，不能沿用原始长度。
+      // Keep the JSON or SSE media type. Decompression may invalidate the original length.
       row.outcome = response.ok ? 'ok' : 'error';
       row.generationId = generationId(response.headers.get('x-generation-id'));
       const headers = {'content-type':response.headers.get('content-type') || 'application/json','cache-control':'no-store'};
-      // 保留上游重试建议，由客户端决定何时重试，避免代理反复消耗请求额度。
+      // Let the client decide when to retry to avoid spending extra quota.
       if (response.headers.has('retry-after')) headers['retry-after']=response.headers.get('retry-after');
       res.writeHead(response.status,headers);
       if (!response.body) return res.end();
-      // 将 Web Stream 转为 Node 流，按下游读取速度转发，避免等完整回答生成后再显示。
+      // Respect downstream backpressure while forwarding response chunks as they arrive.
       const streaming = /^text\/event-stream/i.test(headers['content-type']);
       row.stream = streaming;
       await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start), res);
     } catch {
       if (row) row.outcome = res.destroyed ? 'interrupted' : 'error';
-      // 流式响应开始后不能再改状态码或拼入 JSON 错误，只能中断连接。
-      // 尚未发送响应头时返回通用错误，不把上游异常细节泄露给客户端。
+      // Once streaming starts, terminate failed responses without appending an error object.
+      // Hide upstream error details when headers have not been sent.
       if (res.headersSent) res.destroy();
       else if (!res.destroyed) fail(502,'OpenRouter connection failed or timed out');
     } finally {
@@ -280,7 +280,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (sent && monitor) void monitor.refresh(auth, send);
         if (sent && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
           try { await lookupGeneration(row, auth, send); }
-          catch { /* 元数据暂时不可用时，保留生成 ID 以便手动核对。 */ }
+          catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
         }
         row.model ??= sent ? 'unknown' : 'not-sent';
         try { await (monitor ? monitor.finish(row) : log(row)); }
@@ -294,17 +294,17 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   return server;
 }
 
-// 仅直接执行入口文件时选择端口。导入模块运行测试时不会抢占正在使用的端口。
-// 仅绑定 IPv4 回环地址，Claude 的 Gateway base URL 也需使用 127.0.0.1。
+// Bind only when executed directly so imports never claim the active port.
+// Listen on IPv4 loopback only. Use 127.0.0.1 in Claude Desktop.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const previous=Number(process.argv.find(arg=>arg.startsWith('--restart-from='))?.split('=')[1]);
     const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
     const server = bridge(fetch, null, await createMonitor(), picker, process.platform==='win32'?desktopManager():null);
-    // 释放端口后只启动固定入口，避免重复打开浏览器或依赖原终端。
+    // Start the fixed entry point after releasing the port and avoid duplicate browser tabs.
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {
-        // 新进程必须独立于即将退出的父进程，同时隐藏窗口并断开标准流。
+        // Detach from the exiting parent without creating a visible console.
         detached:true, windowsHide:true, stdio:'ignore'
       });
       child.once('error', error => console.error('Gateway restart failed:',error.message));
@@ -314,7 +314,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const {started,port}=await startGateway(server,state);
     if(started)server.emit('gatewayReady');
     const dashboard = 'http://127.0.0.1:'+port+'/dashboard';
-    // 隐藏启动时由 Dashboard 管理进程，npm start 保留前台诊断输出。
+    // Background launches use the dashboard. npm start keeps foreground diagnostics.
     if (process.platform === 'win32' && (process.argv.includes('--open-dashboard') || (previous && previous!==port))) {
       exec(`start "" "${dashboard}"`, { windowsHide: true }, error => {
         if (error) console.warn(`Could not open the browser. Open ${dashboard} manually.`);

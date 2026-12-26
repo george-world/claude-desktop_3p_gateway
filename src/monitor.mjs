@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
-// 单写入队列保证并发完成时也不会同时轮转。两份文件合计最多 512 KiB。
+// Serialize writes and rotation across both log files, bounded to 512 KiB in total.
 export async function createMonitor(dir = fileURLToPath(new URL('../logs/', import.meta.url)), limit = 256 * 1024) {
   const file = join(dir, 'requests.jsonl');
   const previous = join(dir, 'previous.jsonl');
@@ -18,7 +18,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
       try {
         const row = JSON.parse(line);
         if (row?.requestId && Number.isFinite(Date.parse(row.time))) rows.push(row);
-      } catch { /* 断电留下的残行不影响其他历史记录。 */ }
+      } catch { /* Skip truncated records left by interrupted writes. */ }
     }
     return { rows, size: Buffer.byteLength(raw) };
   }
@@ -30,11 +30,11 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   let quotaError = false;
   let sequence = 0;
   const active = new Map();
-  // 空闲轮询仅比较版本，避免每两秒重新传输整份历史。
+  // Use versions to avoid retransmitting unchanged history on every poll.
   const epoch = randomUUID();
   let version = 0;
 
-  // 仅在客户端发起请求后短暂使用其凭据。Dashboard 的统计轮询只读取本地快照。
+  // Use credentials briefly after a client request. Dashboard polling reads only local snapshots.
   async function refresh(auth, send) {
     const ticket = ++sequence;
     try {
@@ -73,7 +73,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     return pending;
   }
 
-  // 浏览器仅获得展示所需的字段，不返回请求头、生成 ID 或模型回复。
+  // Return display fields only. Exclude headers, generation IDs and model responses.
   function snapshot() {
     const rows = [...active.values(), ...current.rows, ...older.rows].map(row => ({
       time: row.time, model: row.model, status: row.status, input: row.input, output: row.output,
@@ -82,7 +82,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     })).sort((a,b) => b.time.localeCompare(a.time));
     return { rows, quota, quotaError, warning, bytes: current.size + older.size, cap: limit * 2 };
   }
-  // 模型增删不写推理历史，仍需让其他标签页的旧快照失效。
+  // Model changes must invalidate snapshots even when they do not generate log entries.
   const etag = (revision = '') => active.size ? null : '"' + epoch + '-' + version + '-' + revision + '"';
   return { start: row => active.set(row.requestId, row), finish, refresh, snapshot, etag };
 }

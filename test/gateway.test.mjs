@@ -48,7 +48,7 @@ test('simultaneous launches leave one server, unrelated listeners are not replac
   assert.ok(other.listening);
 });
 
-// 模拟上游响应。单独等待日志写入，因为元数据查询可能晚于客户端收到最后一个字节。
+// Wait for the log separately because metadata can arrive after the response ends.
 async function request(t, send, model = alias) {
   const { promise, resolve } = Promise.withResolvers();
   const server = bridge(send, resolve);

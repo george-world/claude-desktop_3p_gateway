@@ -8,7 +8,7 @@ import { legacyPort, managedPort } from './ports.mjs';
 
 const run = promisify(execFile);
 async function desktopRunning(){
-  // 进程检查失败时禁止写入。独立的同名 CLI 也会保守地阻止同步。
+  // Fail closed if process detection fails. A CLI with the same executable name also blocks updates.
   const {stdout}=await run(join(process.env.SystemRoot,'System32','tasklist.exe'),
     ['/FO','CSV','/NH'],{windowsHide:true,timeout:5000});
   if(!/^"[^"]+","\d+"/m.test(stdout))throw Error();
@@ -21,7 +21,7 @@ async function regularFile(path){
   return readFile(path);
 }
 
-// 只读指定目录，不递归搜索用户文件。拒绝软链接、目录联接和非本地路径。
+// Inspect only the specified directory. Reject links, junctions and UNC paths.
 async function inspect(library){
   try{
     if(typeof library!=='string'||!isAbsolute(library)||/^[\\/]{2}/.test(library)||
@@ -45,7 +45,7 @@ async function inspect(library){
     if(profile.inferenceProvider!=='gateway'||profile.inferenceCredentialKind!=='static'||
        (!managedPort(old)&&old!==legacyPort))return {status:'manual'};
 
-    // 限定唯一的原始 URL 字段，避免序列化改写大整数、转义、密钥或其他设置。
+    // Replace only the unique port substring to preserve large numbers, escapes, credentials and formatting.
     const fields=[...text.matchAll(/"inferenceGatewayBaseUrl"\s*:\s*"http:\/\/127\.0\.0\.1:(\d+)"/g)];
     if(fields.length!==1 || Number(fields[0][1])!==old)return {status:'manual'};
     const pos=fields[0].index+fields[0][0].length-1-fields[0][1].length;
@@ -73,7 +73,7 @@ async function applyPort(port,profile,running){
   }catch(error){return {status:error.code==='ENOENT'?'missing':'manual'};}
 }
 
-// 仅枚举 Claude 应用包名和固定候选路径，保留 Windows 本地与漫游数据布局。
+// Check fixed local, roaming and package locations without scanning user files recursively.
 async function candidates({LOCALAPPDATA:local,APPDATA:roaming}){
   const roots=[local,roaming].filter(Boolean);
   if(local){
@@ -104,13 +104,13 @@ async function detect(env){
     results.find(item=>item.status==='inactive')??{status:'missing'};
 }
 
-// 只返回有限状态和端口。配置、路径、解析异常和密钥均不得进入日志或响应。
+// Return only status and port. Never expose profile contents, parser errors or credentials.
 export async function syncDesktop(port,library,running=desktopRunning){
   if(!managedPort(port))return {status:'unsupported'};
   return applyPort(port,await inspect(library),running);
 }
 
-// 调用 Windows 通用打开对话框的文件夹模式。路径只通过环境变量传入，浏览器不能指定写入位置。
+// Use the Windows file dialog in folder mode. The browser cannot provide a filesystem path.
 async function pickLibrary(current){
   const script=`
     $ErrorActionPreference='Stop'
@@ -121,7 +121,7 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class GatewayFolderPicker {
-    // IFileDialog 的 COM 方法必须按系统接口顺序声明，保留未用的方法槽。
+    // Keep these COM slots in IFileDialog order, including all unused methods.
     [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IFileDialog {
         [PreserveSig] int Show(IntPtr owner);
@@ -167,7 +167,7 @@ public static class GatewayFolderPicker {
     }
 }
 '@
-    # 后台进程没有前台窗口，使用透明的置顶宿主。
+    # Use a transparent topmost owner because the background process has no foreground window.
     $owner=New-Object System.Windows.Forms.Form
     $owner.StartPosition='CenterScreen'
     $owner.Opacity=0
@@ -185,7 +185,7 @@ public static class GatewayFolderPicker {
   return stdout;
 }
 
-// 目录选择与端口写入分开。手动目录失效时不自动切换到另一份配置。
+// Selecting a folder does not update the port. Never fall back if the saved folder becomes invalid.
 export function desktopManager({
   env=process.env, preference=fileURLToPath(new URL('../config/desktop.local.json',import.meta.url)),
   pick=pickLibrary, running=desktopRunning
@@ -219,7 +219,7 @@ export function desktopManager({
           profile=await inspect(JSON.parse(saved).library);
         }else profile=await detect(env);
       }
-      // 不返回配置内容或候选目录列表。仅展示通过配置校验的唯一目录。
+      // Expose only the verified directory, never candidate lists or profile contents.
       current=profile.library;
       if(profile.status)return {mode,status:profile.status};
       const result=action==='sync'?await applyPort(port,profile,running):
