@@ -1,0 +1,15 @@
+{
+  "name": "claude-desktop-3p-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local OpenRouter gateway for Claude Desktop with model discovery and a free default route",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --use-system-ca src/free-bridge.mjs",
+    "test": "node --test",
+    "package": "npm test && pwsh -NoProfile -File scripts/package.ps1"
+  }
+}

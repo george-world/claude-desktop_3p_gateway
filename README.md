@@ -1,0 +1,53 @@
+# Claude Desktop OpenRouter Gateway
+
+Run a local gateway for Claude Desktop at `127.0.0.1:6868`. New chats start on `openrouter/free`. If a free request fails, the gateway never retries it on a paid model. You can add other models to the [dashboard] and select them in individual chats.
+
+## Quick start
+
+1. Install Node.js 24. The gateway has no third-party runtime dependencies.
+2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd` or run `npm start` from the project root. Leave the window open. Starting the gateway again leaves the existing instance running.
+3. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
+4. Open a new chat and check the selected model. When you finish, press Ctrl+C in the gateway window to stop it.
+
+Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
+
+## Models and monitoring
+
+Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Refreshing prices queries only the models you added. Each row has its own timestamp. Price changes require no restart.
+
+The dashboard checks for changes every two seconds. Filter requests by model, status or time. The gateway retains up to 512 KiB across two log files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
+
+```powershell
+Get-Content .\logs\requests.jsonl -Tail 10 -Wait
+```
+
+[Switch between a Claude subscription and OpenRouter](docs/switch-between-claude-and-openrouter.md) · [Daily use and upgrades](docs/daily-use-and-upgrades.md) · [Troubleshooting](docs/troubleshooting.md)
+
+## Development and verification
+
+| Path | Purpose |
+| --- | --- |
+| [src/free-bridge.mjs](src/free-bridge.mjs) | Starts the gateway and forwards requests |
+| [config/OpenRouter-Free.json](config/OpenRouter-Free.json) | Keyless template with model discovery and a free default route |
+| [test/bridge.test.mjs](test/bridge.test.mjs) | Local tests with a mock upstream |
+| [scripts/package.ps1](scripts/package.ps1) | Builds the distribution from an explicit file list |
+| `dist/` | Generated archives, ignored by Git |
+
+- Run `npm test` to check discovery, authentication, model changes, routing restrictions, per-model pricing, JSON and streaming on temporary ports. No API key is required.
+- Run `npm run package` with PowerShell 7 to test and build `dist/OpenRouter-Bridge.zip`. Preserve the directory structure when extracting it.
+- Use `GET /v1/models` to check the local service. To verify upstream availability and cost, send a harmless test message and check the [OpenRouter logs].
+
+GitHub Actions installs, tests, packages and checks the extracted archive on Windows and Linux without repository secrets. Keep real keys, personal configurations and generated ZIP files out of Git.
+
+## Limitations
+
+The gateway supports basic messages and a subset of client tools. Full MCP support, file workflows and automatic mode remain unverified. The gateway does not start automatically.
+
+[Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md#private-reports) · [Changelog](CHANGELOG.md)
+
+## License
+
+The project has no open-source license. Confirm permission before redistributing it.
+
+[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"

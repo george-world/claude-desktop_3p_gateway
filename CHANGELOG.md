@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Added model discovery for Claude Desktop. New chats default to the free route. Users can switch to manually added models beside the message box. Failed free requests never fall back to paid models.
+- Added dashboard controls for managing models and a reminder to restart the client. The full catalog loads on demand when adding models. Price refreshes query each added model separately and show its last update time.
+- Added the upstream route and reported cost to request history. A dash indicates missing cost data.
+- Documented how to switch between a Claude subscription and OpenRouter and verify where requests went.
+- Restored standard GitHub filenames and translated the guides, changelog and issue templates into English.
+- Added local monitoring, free quota snapshots, token counts and timing. Request history rotates between two 256 KiB files.
+- Added duplicate instance detection and explicit port conflict errors.
+- Logged models and request outcomes to the console and local JSONL files for regular and streaming responses, with generation metadata lookups.
+- Added a local model catalog, a message proxy and streaming support with OpenRouter's free route as the default.
+- Included a keyless Claude Desktop configuration template and a Windows launcher.
+- Added offline tests, release packaging and cross-platform CI.
+- Changed the default port to 6868, renamed the launcher and added setup, operations and troubleshooting guides.

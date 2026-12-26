@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Verification needs only read access.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      # Collect results from both platforms even if one fails.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # Install from the lockfile without lifecycle scripts. Tests use a mock upstream.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run package
+      # Run the extracted tests to catch missing files in the distribution.
+      - name: Test the extracted distribution
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath dist/OpenRouter-Bridge.zip -DestinationPath dist/smoke
+          Set-Location dist/smoke
+          npm test

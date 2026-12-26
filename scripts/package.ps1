@@ -1,0 +1,32 @@
+# Stop on error to avoid publishing an incomplete archive.
+$ErrorActionPreference = 'Stop'
+# Resolve the root independently of the working directory.
+$root = Split-Path -Parent $PSScriptRoot
+# Include only the listed files to exclude personal settings, logs and old archives.
+# Keep relative paths intact for the launcher, tests and documentation links.
+$files = @(
+  'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'Start-Claude-Gateway(OpenRouter-Free).cmd', 'package.json', 'package-lock.json',
+  'src/free-bridge.mjs', 'src/request-log.mjs', 'test/bridge.test.mjs', 'test/config.test.mjs',
+  'test/gateway.test.mjs', 'test/monitor.test.mjs', 'src/monitor.mjs', 'src/dashboard.html', 'config/OpenRouter-Free.json',
+  'docs/setup-claude-desktop.md', 'docs/daily-use-and-upgrades.md', 'docs/troubleshooting.md', 'docs/switch-between-claude-and-openrouter.md', 'scripts/package.ps1'
+)
+# Check the template for a key even when packaging outside the test suite.
+$config = Get-Content -LiteralPath (Join-Path $root 'config/OpenRouter-Free.json') -Raw | ConvertFrom-Json
+if ($config.inferenceGatewayApiKey) { throw 'Remove the gateway key before packaging.' }
+$dist = Join-Path $root 'dist'
+[void][IO.Directory]::CreateDirectory($dist)
+$zipPath = Join-Path $dist 'OpenRouter-Bridge.zip'
+# Stage the archive in the destination directory before replacing the previous build.
+$temp = Join-Path $dist ([IO.Path]::GetRandomFileName())
+$zip = [IO.Compression.ZipFile]::Open($temp, 'Create')
+try {
+  foreach ($name in $files) {
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $root $name), $name)
+  }
+} finally {
+  # Close the stream to finalize the ZIP central directory before moving the file.
+  $zip.Dispose()
+}
+# Replace the archive only after every entry was written successfully.
+[IO.File]::Move($temp, $zipPath, $true)
+Write-Output $zipPath

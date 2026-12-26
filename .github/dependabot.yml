@@ -1,0 +1,7 @@
+version: 2
+# Review monthly GitHub Actions updates through pull requests.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

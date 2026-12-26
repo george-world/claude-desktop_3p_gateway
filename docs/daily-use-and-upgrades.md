@@ -1,0 +1,75 @@
+# Daily use and upgrades
+
+[Set up Claude Desktop](setup-claude-desktop.md) · [Troubleshooting](troubleshooting.md) · [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md)
+
+## Start the gateway
+
+1. Check the [local catalog]. If your gateway is already running, open Claude Desktop.
+2. Otherwise, double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd) in the project root.
+3. Wait for `http://127.0.0.1:6868` to appear. Leave the window open or minimize it. Open Claude Desktop separately.
+4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
+
+Starting the launcher or running `npm start` again exits cleanly if the existing service returns this project's model catalog. If another service occupies the port, the launcher reports an error and leaves that process running. This check detects duplicate starts but cannot prove the listener's identity.
+
+## Use the dashboard
+
+Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
+
+### Manage models and prices
+
+- **Add a model.** Opening the picker or retrying loads the public OpenRouter catalog on demand. The gateway caches it for five minutes. The list shows input and output prices per million tokens. Added models inherit the catalog timestamp. If the catalog is unavailable, enter a full model ID manually.
+- **Refresh prices.** The gateway bypasses the catalog cache and looks up each added model, up to four at a time. It skips the free default and disables refresh when that is the only entry. Catalog and price requests use no API key and trigger no inference.
+- **Check timestamps.** Each row shows the local time of the last successful quote. The browser stores prices and timestamps. A failed lookup leaves the previous values intact and other rows can still update. Refresh after changing browsers or clearing site data. Price changes require no restart.
+- **Update the model picker.** After adding or removing models, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
+
+### Read request statistics
+
+- **Free requests today** shows the most recent OpenRouter account snapshot fetched after inference, by UTC date. The gateway retains no key. After a restart or a new UTC day, wait for the next request. Missing limits remain blank and failed lookups may leave a stale snapshot. [[S1]]
+- **Local totals** include only retained requests, grouped by start date in UTC. Input tokens include separately reported cache reads and writes. Streaming output uses cumulative counts. Missing historical metrics appear as a dash.
+- **Duration** runs from request arrival through response forwarding. It excludes later model and quota lookups. Time to first chunk measures the wait for the first streaming content delta. Output speed divides output tokens by total seconds, including wait time.
+- **History** shows local time and up to 12 requests per page. One chat can trigger multiple requests. The oldest records disappear as logs rotate.
+
+## Identify the actual model
+
+The [model picker](setup-claude-desktop.md#switch-models-in-a-chat) displays gateway labels. After inference, check the launcher window or `logs/requests.jsonl`. Each line represents one request. Connection tests also generate records. Catalog lookups are excluded.
+
+Run this command from the project root in PowerShell. Ctrl+C stops only the log viewer.
+
+```powershell
+Get-Content .\logs\requests.jsonl -Tail 10 -Wait |
+  ForEach-Object {
+    $r = $_ | ConvertFrom-Json
+    '{0:yyyy-MM-dd HH:mm:ss}  {1}  {2}  {3}' -f ([datetime]$r.time).ToLocalTime(), $r.status, $r.outcome, $r.model
+  }
+```
+
+| Field | Interpretation |
+| --- | --- |
+| `time` | UTC request start time, converted to local time above. Concurrent requests may finish out of order. |
+| `route` | Model ID sent upstream. Cost comes from the upstream `cost` field or generation metadata. A dash means the cost is unknown. |
+| `model` | Actual model reported in the response. If only a route is returned, the gateway tries a generation ID lookup. This may delay logging without resending the conversation. |
+| `unknown` / `not-sent` | The actual model could not be verified, or the gateway rejected the request locally, respectively. |
+| `generationId` / `requestId` | Match the generation ID and timestamp against the [OpenRouter logs]. The request ID identifies a local record only. |
+| `status` / `outcome` | Check both HTTP status and processing result. Streaming can fail after the response starts. |
+
+Logs exclude keys, prompts and replies. Before a write would exceed 256 KiB, the gateway rotates the current file to `previous.jsonl`, keeping just one previous copy. Restart the viewer after rotation. Stop the gateway before archiving or deleting logs.
+
+## Stop, upgrade or roll back
+
+- Wait for chats to finish and press Ctrl+C in the launcher. For a background instance, verify its path and PID in Task Manager and end only that process.
+- Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
+- To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
+- The gateway does not start at boot. Restart it after code changes. Apply Claude configuration changes inside Claude Desktop.
+
+## Data flow and charges
+
+Claude Desktop sends requests to the local HTTP loopback port. The gateway forwards messages over HTTPS to OpenRouter for the selected model. It serves `GET /v1/models` and `POST /v1/messages`. Claude Desktop manages credentials. The gateway keeps keys out of source files and omits request bodies from logs.
+
+The free alias always routes to `openrouter/free`. Only manually added aliases can select other models. The gateway omits fallback lists. When upgrading to a new directory, transfer your private `config/models.local.json` or add the models again. Free quotas and availability can change. Check the [OpenRouter logs] for charges. Other applications using the same key operate independently.
+
+Full MCP workflows, server-side tools, automatic review and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
+
+[local catalog]: http://127.0.0.1:6868/v1/models "Local model catalog"
+[OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
+[dashboard]: http://127.0.0.1:6868/dashboard "Local request dashboard"
+[S1]: https://openrouter.ai/docs/api_reference/limits "OpenRouter free request limits and usage"

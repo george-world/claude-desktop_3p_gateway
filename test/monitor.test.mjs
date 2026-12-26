@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createMonitor } from '../src/monitor.mjs';
+import { pathToFileURL } from 'node:url';
+import { alias, bridge, listenOnce, loadPicker } from '../src/free-bridge.mjs';
+
+async function folder(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'gateway-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('serial rotation bounds history and restores the newest requests', async t => {
+  const dir = await folder(t);
+  const monitor = await createMonitor(dir, 220);
+  await Promise.all(Array.from({length: 6}, (_, i) => monitor.finish({
+    time: new Date(i * 1000).toISOString(), requestId: String(i), model: 'vendor/model', outcome: 'ok'
+  })));
+  const files = await readdir(dir);
+  assert.equal(files.length, 2);
+  for (const file of files) assert.ok((await stat(join(dir,file))).size <= 220);
+  const restored = (await createMonitor(dir, 220)).snapshot();
+  assert.deepEqual(restored, monitor.snapshot());
+  assert.equal(restored.rows[0].time, new Date(5000).toISOString());
+  assert.ok(restored.rows.length < 6);
+});
+
+test('dashboard handles delayed quota and never returns other key fields', async t => {
+  const monitor = await createMonitor(await folder(t));
+  const send = async () => Response.json({data: {label:'never-display',free_model_daily_requests:{used:3,limit:50}}});
+  await monitor.refresh('mock', send);
+  assert.equal(monitor.snapshot().quota.remaining, 47);
+  assert.ok(!JSON.stringify(monitor.snapshot()).includes('never-display'));
+  await monitor.refresh('mock', async () => Response.json({data:{}}));
+  assert.ok(monitor.snapshot().quotaError);
+  assert.equal(monitor.snapshot().quota.remaining, 47);
+});
+
+test('manual prices fetch only a saved model without credentials, cache or catalog fallback', async t => {
+  const calls=[];
+  const picker={ids:[]};
+  const server=bridge(async (url,options)=>{
+    calls.push({url,options});
+    if(url.endsWith('/offline'))return new Response(null,{status:503});
+    if(url.endsWith('/invalid'))return Response.json({data:{id:'vendor/invalid',pricing:{prompt:null}}});
+    if(url.endsWith('/wrong'))return Response.json({data:{id:'vendor/other',pricing:{prompt:1,completion:1}}});
+    return Response.json({data:{id:'vendor/model:free',pricing:{prompt:'0',completion:'0'},extra:'private'}});
+  },null,await createMonitor(await folder(t)),picker);
+  t.after(()=>server.close());
+  await listenOnce(server,0);
+  const base='http://127.0.0.1:'+server.address().port+'/dashboard/';
+  const price=id=>fetch(base+'price?model='+encodeURIComponent(id));
+  for(const id of ['openrouter/free','vendor/other','vendor/model:free',''])assert.equal((await price(id)).status,400);
+  assert.equal((await fetch(base+'models?refresh=1')).status,400);
+  assert.equal(calls.length,0);
+  picker.ids=['vendor/model:free','vendor/offline','vendor/invalid','vendor/wrong'];
+  for(const id of picker.ids.slice(1))assert.equal((await price(id)).status,502);
+  for(let n=0;n<2;n++){
+    const res=await price(picker.ids[0]);
+    assert.equal(res.status,200);
+    const {at,...quote}=await res.json();
+    assert.ok(at>0);
+    assert.deepEqual(quote,{id:picker.ids[0],input:'0',output:'0'});
+  }
+  assert.deepEqual(calls.map(c=>c.url),[...picker.ids.slice(1),picker.ids[0],picker.ids[0]].map(id=>'https://openrouter.ai/api/v1/model/'+id));
+  for(const {options} of calls){
+    assert.equal(options.cache,'no-store');
+    assert.equal(options.headers,undefined);
+    assert.equal(options.redirect,'error');
+  }
+});
+
+test('Desktop menu starts free and routes only explicitly added aliases per request', async t => {
+  const dir = await folder(t);
+  const file = pathToFileURL(join(dir,'models.local.json'));
+  const calls = [];
+  let reads = 0;
+  const send = async (url, options) => {
+    if (url.endsWith('/models')) {
+      reads++;
+      assert.equal(options.headers,undefined);
+      return Response.json({data:[{id:'vendor/test',pricing:{prompt:'0.000001',completion:'0.000002'}},
+        {id:'openrouter/auto'},{id:'image/only',architecture:{output_modalities:['image']}}]});
+    }
+    if (url.endsWith('/key')) return Response.json({});
+    if (url.includes('/generation?')) return Response.json({data:{total_cost:0.002}});
+    calls.push(JSON.parse(options.body));
+    if (calls.length === 1) return new Response('',{status:429});
+    return Response.json({id:'gen-123',model:'vendor/actual'});
+  };
+  const monitor = await createMonitor(dir);
+  const server = bridge(send, null, monitor, await loadPicker(file));
+  await listenOnce(server,0);
+  t.after(()=>server.close());
+  const base = 'http://127.0.0.1:'+server.address().port;
+  const get = async path => (await fetch(base+path)).json();
+  const initial = (await get('/dashboard/data')).menu;
+  assert.deepEqual(initial.ids,[]);
+  await (await fetch(base+'/dashboard')).text();
+  await get('/v1/models');
+  assert.equal(reads,0);
+  assert.deepEqual(await get('/dashboard/models'),[
+    {id:'vendor/test',name:'vendor/test',input:'0.000001',output:'0.000002'}
+  ]);
+  await get('/dashboard/models');
+  assert.equal(reads,1);
+  const choose = (model, origin=base, confirmed=true, revision=initial.revision, action='add') =>
+    fetch(base+'/dashboard/model',{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({model,confirmed,revision,action})});
+  const message = async (model=alias) => {
+    const res = await fetch(base+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-mock'},
+      body:JSON.stringify({model,messages:[],models:['vendor/other'],provider:{}})});
+    await res.text();
+    return res.status;
+  };
+  for (const origin of ['https://example.org','null','']) assert.equal((await choose('vendor/test',origin)).status,403);
+  for (const invalid of ['openrouter/auto',alias,'bad','x/y,z','vendor/sk-or-mock',null])
+    assert.equal((await choose(invalid)).status,400);
+  assert.equal((await choose('vendor/test',base,false)).status,400);
+  const tag = (await fetch(base+'/dashboard/data')).headers.get('etag');
+  const added = await choose('vendor/test');
+  assert.equal(added.status,200);
+  assert.equal((await choose('vendor/stale')).status,409);
+  assert.equal((await fetch(base+'/dashboard/data',{headers:{'if-none-match':tag}})).status,200);
+  const config = await get('/dashboard/config');
+  assert.equal(config.alwaysStartWithDefaultModel,true);
+  assert.equal(config.inferenceGatewayApiKey,undefined);
+  assert.ok(!Object.hasOwn(config,'inferenceModels'));
+  const [first,second] = (await get('/v1/models')).data;
+  assert.equal(first.id,alias);
+  assert.match(second.display_name,/vendor\/test/);
+  assert.deepEqual((await get('/v1/models')).data.map(m=>m.id),[alias,second.id]);
+  assert.deepEqual((await loadPicker(file)).ids,['vendor/test']);
+  assert.equal(await message('vendor/test'),400);
+  assert.equal(await message(),429);
+  assert.equal(await message(second.id),200);
+  assert.equal(await message(),200);
+  for(let i=0;i<100 && !monitor.snapshot().rows.some(r=>r.cost===0.002 && r.outcome==='ok');i++) await new Promise(r=>setTimeout(r,10));
+  assert.ok(monitor.snapshot().rows.some(r=>r.cost===0.002 && r.model==='vendor/actual'));
+  assert.equal((await choose('vendor/test',base,false,(await added.json()).revision,'remove')).status,200);
+  assert.equal(await message(second.id),400);
+  assert.equal(reads,1);
+  assert.deepEqual((await loadPicker(file)).ids,[]);
+  assert.deepEqual(calls,['openrouter/free','vendor/test','openrouter/free'].map(model=>({model,messages:[]})));
+});
+
+for (const stream of [true,false]) test('monitor timing, tokens and dashboard API, stream='+stream, async t => {
+  const dir = await folder(t);
+  const monitor = await createMonitor(dir);
+  const message = {model:'vendor/test',usage:{input_tokens:25,cache_read_input_tokens:5,output_tokens:9}};
+  const send = async url => {
+    if (url.endsWith('/key')) return Response.json({data:{free_model_daily_requests:{used:1,limit:50,remaining:49}}});
+    assert.equal(monitor.snapshot().rows[0].outcome, 'running');
+    if (!stream) return Response.json(message);
+    const events = [{type:'message_start', message}, {type:'content_block_delta'},
+      {type:'message_delta',usage:{output_tokens:12}}, {type:'message_delta',usage:{output_tokens:15}}];
+    return new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
+  };
+  const server = bridge(send, null, monitor);
+  await listenOnce(server,0);
+  t.after(()=>server.close());
+  const base = 'http://127.0.0.1:'+server.address().port;
+  assert.match(await (await fetch(base+'/dashboard')).text(), /请求监控/);
+  assert.equal((await fetch(base+'/dashboard/data',{headers:{origin:'https://example.org'}})).status,403);
+  const result = await fetch(base+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-mock'},
+    body:JSON.stringify({model:alias,messages:[{content:'private-text'}],stream})});
+  await result.text();
+  for(let i=0; i<100 && !monitor.snapshot().bytes; i++) await new Promise(r=>setTimeout(r,10));
+  const state = await (await fetch(base+'/dashboard/data')).json();
+  const [row] = state.rows;
+  assert.equal(row.input,30);
+  assert.equal(row.output,stream?15:9);
+  assert.equal(row.model,'vendor/test');
+  assert.ok(row.duration>=0);
+  assert.equal(Number.isFinite(row.first),stream);
+  assert.equal(state.quota.remaining,49);
+  assert.doesNotMatch(JSON.stringify(state), /sk-or-|private-text|requestId|generationId/);
+  assert.doesNotMatch(await readFile(join(dir,'requests.jsonl'),'utf8'),/sk-or-|private-text/);
+});

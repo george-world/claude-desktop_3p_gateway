@@ -1,0 +1,10 @@
+node_modules/
+dist/
+logs/
+.env
+.env.*
+*.log
+*.bak
+*.local.json
+config/*.json
+!config/OpenRouter-Free.json
