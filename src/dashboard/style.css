@@ -86,8 +86,13 @@ dialog .flex:last-child{margin-top:22px}#dialogError{color:#9b371f}
 }
 @media(max-width:920px){.grid{grid-template-columns:repeat(2,1fr)}.head .right{margin-left:0}nav small{display:none}}
 @media(max-width:560px){.grid{gap:8px}article{padding:12px}article b{font-size:21px}input{width:100%}h1{font-size:21px}.head,footer{padding:12px}nav{font-size:15px}}
-#language{color:white;background:#1c4050;border-color:#4d6977;max-width:130px}
-#language:focus-visible{outline:2px solid #72ead0}
+#language{
+ color:#b4c8d4;background:transparent;border:0;border-radius:4px;
+ font-size:13px;font-weight:400;padding:6px 2px;field-sizing:content;max-width:130px;
+}
+#language:hover,#language:focus-visible{color:#fff}
+#language:focus-visible{outline:1px solid #8caab9;outline-offset:2px}
+#language option{background:#122735;color:#fff}
 td.empty{text-align:center}
 @media(max-width:560px){
  nav{padding:10px 0;gap:8px}
