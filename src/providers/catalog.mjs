@@ -1,4 +1,4 @@
-import { supported } from '../routes.mjs';
+import { directModel } from '../routes.mjs';
 
 // A catalog check only establishes that the key can read that endpoint.
 // Do not infer permissions to run a model and never return account metadata.
@@ -21,8 +21,9 @@ export function catalogs(send, providers, access, signal) {
     const {data} = await response.json();
     if (router ? !data || typeof data !== 'object' || Array.isArray(data) : !Array.isArray(data))
       return {status:502};
-    const models = router ? [] : supported[provider]
-      .filter(id=>data.some(item=>item?.id===id))
+    // Retired GPT-4.1 routes remain readable in existing installations.
+    const models = router ? [] : [...new Set(data.map(item=>item?.id))]
+      .filter(id=>directModel(provider,id) && !/^gpt-4\.1(?:-|$)/.test(id))
       .map(id=>({id,name:id}));
     return {status:200,models,updatedAt:Date.now()};
   }
@@ -41,6 +42,9 @@ export function catalogs(send, providers, access, signal) {
       }
       return pending.get(provider);
     },
-    listed:(provider,id)=>cache.get(provider)?.models.some(m=>m.id===id)
+    listed(provider,id) {
+      const recent = cache.get(provider);
+      return recent && Date.now()-recent.updatedAt<300000 && recent.models.some(m=>m.id===id);
+    }
   };
 }

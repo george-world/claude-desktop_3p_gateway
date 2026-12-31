@@ -1,15 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
-// Only expose direct models with a supported protocol and tool contract.
-export const lunaModels = ['gpt-6-luna', 'gpt-5.6-luna'];
-export const supported = {
-  openai: lunaModels,
-  deepseek: ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-flash']
-};
-// Keep existing aliases readable and removable. Only the provider catalog
-// authorizes new additions, so a saved model can never become its successor.
-const savedOpenAI = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4.1-nano'];
+// Provider directories report IDs, not endpoint capabilities. Exclude known
+// specialized models and require a current catalog match when adding a route.
+export function directModel(provider,id) {
+  if (typeof id !== 'string' || id.length>128 || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id) ||
+      /(?:^|-)(?:sk|audio|image|realtime|transcribe|tts|embedding|moderation|search|instruct|deep-research|vision|video)(?:-|$)/.test(id)) return false;
+  if (provider==='openai') return /^(?:gpt-\d|o\d)/.test(id);
+  return provider==='deepseek' && id.startsWith('deepseek-');
+}
 const names = { openrouter:'OpenRouter', openai:'OpenAI', deepseek:'DeepSeek' };
 const suffix = '/claude-sonnet-4-5';
 export const alias = 'openrouter-free' + suffix;
@@ -23,9 +22,7 @@ export function concreteModel(id) {
 }
 
 export function bind(provider, modelId) {
-  const legacy = provider === 'openai' && savedOpenAI.includes(modelId);
-  if (provider === 'openrouter' ? !concreteModel(modelId) :
-      typeof provider !== 'string' || !Object.hasOwn(supported, provider) || (!legacy && !supported[provider].includes(modelId))) {
+  if (provider === 'openrouter' ? !concreteModel(modelId) : !directModel(provider,modelId)) {
     throw Error('Unsupported provider or model');
   }
   // Desktop 20.10192 filters nested provider/model paths. Keep the billing

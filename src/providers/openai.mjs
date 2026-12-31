@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Unsupported, checkedMessage, messageStream, readDiagnostic, textContent } from './messages.mjs';
-import { lunaModels } from '../routes.mjs';
+const isLuna = model => /-luna(?:-|$)/.test(model);
+// Reasoning models such as Sol can reject sampling controls and effort=none.
+function sampling(input,model) {
+  if (!isLuna(model) && !model.startsWith('gpt-4')) return {};
+  return {temperature:input.temperature,top_p:input.top_p};
+}
 
 const endpoint = 'https://api.openai.com/v1/responses';
 export const models = 'https://api.openai.com/v1/models';
@@ -19,13 +24,13 @@ const oneToken = {
     const messages=[];
     if (input.system!==undefined) messages.push({role:'system',content:textContent(input.system)});
     messages.push({role:'user',content:textContent(input.messages[0].content)});
-    return {model,store:false,max_completion_tokens:1,messages,temperature:input.temperature,top_p:input.top_p,
-      ...(lunaModels.includes(model) ? {reasoning_effort:'none'} : {})};
+    return {model,store:false,max_completion_tokens:1,messages,...sampling(input,model),
+      ...(isLuna(model) ? {reasoning_effort:'none'} : {})};
   },
-  // Luna can report an exhausted one-token budget as HTTP 400 before
+  // OpenAI can report an exhausted one-token budget as HTTP 400 before
   // producing any text. Preserve truncation without inventing usage or retrying.
   async truncation(response,model) {
-    if (response.status!==400 || !lunaModels.includes(model)) return;
+    if (response.status!==400 || model.startsWith('gpt-4')) return;
     const diagnostic = await readDiagnostic(response);
     if (diagnostic?.error?.type !== 'invalid_request_error' ||
         diagnostic.error.message !== 'Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.') return;
@@ -34,6 +39,9 @@ const oneToken = {
   async adapt(response) {
     const data=await response.json();
     const choice=data.choices?.[0], text=choice?.message?.content ?? choice?.message?.refusal;
+    if (choice?.finish_reason==='length' && choice.message?.content===null && text==null && !choice.message.tool_calls)
+      return Response.json({...header(data),stop_reason:'max_tokens',
+        usage:{input_tokens:data.usage?.prompt_tokens,output_tokens:data.usage?.completion_tokens}});
     if (typeof text!=='string' || !['length','stop'].includes(choice.finish_reason)) throw Error();
     return Response.json({...header(data),content:[{type:'text',text}],
       stop_reason:choice.finish_reason==='length'?'max_tokens':'end_turn',
@@ -71,12 +79,11 @@ function prepare(input,model) {
   const body = {model,store:false,input:[...history(input.messages)]};
   // Luna defaults to medium reasoning. Desktop supplies only the visible
   // messages and tool results, so keep these routes stateless and text-only.
-  if (lunaModels.includes(model)) body.reasoning = {effort:'none'};
+  if (isLuna(model)) body.reasoning = {effort:'none'};
   if (input.system !== undefined) body.instructions = textContent(input.system);
   if (input.max_tokens !== undefined) body.max_output_tokens = input.max_tokens;
-  for (const key of ['stream','temperature','top_p']) {
-    if (Object.hasOwn(input,key)) body[key] = input[key];
-  }
+  Object.assign(body,sampling(input,model));
+  if (input.stream!==undefined) body.stream=input.stream;
   if (input.tools?.length) {
     body.tools = input.tools.map(tool=>({
       type:'function',name:tool.name,description:tool.description,parameters:tool.input_schema,strict:false
@@ -124,6 +131,7 @@ function message(response) {
   const partial = truncated(response);
   let tools = false;
   for (const item of response.output) {
+    if (item.type==='reasoning') continue;
     if (item.type==='function_call') {
       if (partial) continue;
       result.content.push(toolCall(item));

@@ -23,9 +23,10 @@ test('explicit setup copies the old menu once, preserves order and never overwri
   const menu = await loadRoutes(dir);
   assert.deepEqual(menu.routes, JSON.parse(original).map(id=>bind('openrouter',id)));
   const extra = bind('openai','gpt-4.1-mini');
-  await saveRoutes(menu, [...menu.routes, extra]);
+  const additions = [extra,bind('openai','gpt-6.2-sol'),bind('deepseek','deepseek-v9-pro')];
+  await saveRoutes(menu, [...menu.routes, ...additions]);
   assert.equal(await initializeRoutes(dir),false);
-  assert.deepEqual((await loadRoutes(dir)).routes.at(-1),extra);
+  assert.deepEqual((await loadRoutes(dir)).routes.slice(-3),additions);
   assert.equal(await readFile(legacy,'utf8'),original);
   assert.deepEqual(JSON.parse(await readFile(menu.file)), {version:1,routes:menu.routes});
 });

@@ -118,7 +118,7 @@ test('paired DeepSeek catalog filters models, caches on demand and binds only ex
   const calls = [];
   const {get,manage,unlock,post} = await fixture(t, async (url,opts)=>{
     calls.push([url,opts.headers.authorization,opts.redirect]);
-    return Response.json({data:[{id:'deepseek-flash'},{id:'other-model'},{id:'sk-test-key'}]});
+    return Response.json({data:[{id:'deepseek-flash'},{id:'deepseek-v9-pro'},{id:'other-model'},{id:'sk-test-key'}]});
   });
   const {menu} = await get('/dashboard/data');
   const add = {action:'add',confirmed:true,model:deep.modelId,provider:'deepseek',revision:menu.revision};
@@ -130,7 +130,7 @@ test('paired DeepSeek catalog filters models, caches on demand and binds only ex
   for(let i=0;i<2;i++) {
     const res=await manage('catalog',{provider:'deepseek'});
     assert.equal(res.status,200);
-    assert.deepEqual((await res.json()).models.map(m=>m.id),['deepseek-flash']);
+    assert.deepEqual((await res.json()).models.map(m=>m.id),['deepseek-flash','deepseek-v9-pro']);
   }
   assert.equal((await manage('model',{...add,model:'deepseek-v4-pro'})).status,400);
   const changed = await (await manage('model',add)).json();
@@ -422,13 +422,14 @@ test('Desktop streaming defaults use standard generation and keep deferred tools
 const base = {id:'resp_123',model:'gpt-6-luna',status:'completed',usage:{input_tokens:23,output_tokens:8}};
 const outputText = text => ({type:'message',role:'assistant',content:[{type:'output_text',text}]});
 const functionCall = (id,args) => ({type:'function_call',id:'fc_'+id,call_id:'call_'+id,name:'greet',arguments:args});
-test('the OpenAI add list offers account-visible Luna models while saved GPT-4.1 chats keep their routes',async t=>{
+test('the OpenAI catalog discovers text models while saved GPT-4.1 chats keep their routes',async t=>{
   const saved=bind('openai','gpt-4.1-mini');
   const oldId='gateway-e207a0787e0f5747c0b41a06936d1db8/claude-sonnet-4-5';
   const calls=[];
   const {post,get,unlock,manage}=await fixture(t,async(url,opts)=>{
     if(url.endsWith('/models'))return Response.json({data:[
-      'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-5.6-luna','gpt-6-luna','gpt-6-luna','other'
+      'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-5.6-luna','gpt-6-luna','gpt-6-luna','other',
+      'gpt-6.2-sol','gpt-8-mini','gpt-8-audio-preview','gpt-image-1','gpt-8/invalid',null
     ].map(id=>({id}))});
     const body=JSON.parse(opts.body);
     calls.push(body);
@@ -436,7 +437,7 @@ test('the OpenAI add list offers account-visible Luna models while saved GPT-4.1
   },[saved]);
   await unlock();
   const {models}=await (await manage('catalog',{provider:'openai'})).json();
-  assert.deepEqual(models.map(m=>m.id),['gpt-6-luna','gpt-5.6-luna']);
+  assert.deepEqual(models.map(m=>m.id),['gpt-5.6-luna','gpt-6-luna','gpt-6.2-sol','gpt-8-mini']);
   const edit=async(action,model)=>manage('model',{action,model,provider:'openai',
     revision:(await get('/dashboard/data')).menu.revision,confirmed:true});
   assert.equal((await edit('add',luna56.modelId)).status,200);
@@ -444,6 +445,9 @@ test('the OpenAI add list offers account-visible Luna models while saved GPT-4.1
   for(const model of [oldId,luna56.alias])assert.equal((await post({...ask,model})).status,200);
   assert.equal((await edit('remove',saved.modelId)).status,200);
   assert.equal((await post({...ask,model:oldId})).status,400);
+  assert.equal((await edit('add','gpt-9-unlisted')).status,400);
+  assert.equal((await edit('add','gpt-6.2-sol')).status,200);
+  assert.equal((await get('/v1/models')).data.at(-1).display_name,'OpenAI · gpt-6.2-sol');
   for(const id of ['gpt-4.1-mini','gpt-4.1-nano','gpt-4.1'])assert.equal((await edit('add',id)).status,400);
   assert.deepEqual(calls.map(b=>[b.model,b.reasoning]),[['gpt-4.1-mini',undefined],['gpt-5.6-luna',{effort:'none'}]]);
 });
@@ -514,6 +518,37 @@ test('OpenAI rejects unsupported inputs locally, normalizes refusal and length, 
 const started = {type:'response.created',response:{...base,status:'in_progress',output:[],usage:null}};
 const textDelta = {type:'response.output_text.delta',output_index:0,content_index:0,delta:'早安'};
 const done = output => ({type:'response.completed',response:{...base,output}});
+
+test('Sol keeps the probe cap and returns only visible text for JSON and streaming',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'), calls=[];
+  const {post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    if(url.endsWith('/chat/completions')) return Response.json({error:{type:'invalid_request_error',
+      message:'Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.'}},{status:400});
+    const response={...base,model:sol.modelId,output:[
+      {type:'reasoning',summary:[{type:'summary_text',text:'hidden'}]},outputText('visible')]};
+    return body.stream ? streamResponse([{...started,response:{...started.response,model:sol.modelId}},
+      {type:'response.output_text.delta',output_index:1,content_index:0,delta:'visible'},
+      {type:'response.completed',response}]) : Response.json(response);
+  },[sol,deep]);
+  const input={...ask,model:sol.alias,temperature:0,top_p:1};
+  const probe=await post({...input,max_tokens:1});
+  assert.equal((await probe.json()).stop_reason,'max_tokens');
+  assert.equal(calls[0].max_completion_tokens,1);
+  for(const stream of [false,true]){
+    const result=await (await post({...input,stream})).text();
+    assert.match(result,/visible/);
+    if(stream) assert.match(result,/message_stop/);
+    assert.doesNotMatch(result,/hidden/);
+  }
+  assert.equal(calls.length,3);
+  for(const body of calls){
+    assert.equal(body.model,sol.modelId);
+    assert.equal(body.store,false);
+    for(const key of ['reasoning_effort','reasoning','temperature','top_p']) assert.ok(!(key in body));
+  }
+});
 test('OpenAI streaming delivers text before completion and maps interleaved argument chunks by output index', {timeout:15000}, async t => {
   const a = functionCall(1,'{"a":1}'), b = functionCall(2,'{"b":2}');
   let controller;
