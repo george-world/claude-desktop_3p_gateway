@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (preview)
+
+- Fixed Windows startup from paths containing spaces when Windows Script Host cannot start. The CMD launcher runs Node.js directly.
+- Added optional OpenAI and DeepSeek routes alongside OpenRouter. Select models per conversation in Claude Desktop. The free route stays first and failed requests never switch providers.
+- Added [multi-provider setup], a Windows credential helper, one-time dashboard pairing and stable model IDs. Existing OpenRouter-only profiles and chat aliases remain usable.
+- Added direct model discovery, credential checks, a provider filter and summaries of reported and unknown costs to the English and Simplified Chinese dashboard.
+- Added streaming text and client-tool translation, isolated credentials, provider-specific error handling and a separate diagnostic command with an explicit live option.
+
 ## 0.1.0 (unreleased)
 
 - Added a daily free quota warning, local reset time, countdown and HTTP 429 categories in both dashboard languages. Exhausted keys skip repeat free inference requests. Paid routes bypass the check.
@@ -20,3 +28,5 @@
 - Included a keyless Claude Desktop configuration template and a Windows launcher.
 - Added offline tests, release packaging and cross-platform CI.
 - Changed the default port to 6868, renamed the launcher and added setup, operations and troubleshooting guides.
+
+[multi-provider setup]: docs/multi-provider.md "Multi-provider setup and migration"

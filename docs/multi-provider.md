@@ -65,6 +65,12 @@ If the helper cannot run, Desktop also accepts a static local gateway token. Thi
 - **Usage.** Filter by provider and compare the requested and reported models. Provider totals cover retained requests for the current UTC day. A dash means the cost is unknown. Reported totals exclude unknown amounts. Consult the provider's billing records for actual charges. Free quota and price refreshes apply only to OpenRouter.
 - **Compatibility.** Treat direct routes as experimental. Desktop documents gateway support for Claude models. A route suffix identifies the local protocol convention and makes no promise of Claude features. Basic text, streaming and ordinary client function tools are the intended scope. Desktop 20.10192 sends a default thinking budget one token below the output cap even in ordinary streamed chats. Both direct adapters use standard generation for that default and withhold deferred tools. Explicit custom thinking budgets, thinking history, images, documents, server tools and deferred tool references are rejected locally. Code, Cowork, automatic review and full MCP workflows remain unverified. [[S6]]
 
+## Desktop verification
+
+With Claude Desktop 20.10192.1 on Windows, a local mock gateway returned four distinct Chat labels. The default was Free. The same GPT model appeared separately for OpenAI and OpenRouter. Two simultaneous chats reached different direct adapters. Reopening a chat preserved its route, changing the selected model changed the next request, and a new chat returned to Free. Desktop's helper and connection tests both completed using an isolated test token. A rejected selection check left the original route selected.
+
+These checks used simulated upstream replies. They verify the Desktop workflow and local adapters. Live permissions, quotas and model availability depend on your accounts. Check the selected label again after a Desktop update.
+
 ## Recovery
 
 - **Changed a key.** Stop the old gateway and launch from a fresh session. Dashboard restart inherits the previous environment. If the local token changed, also fully quit and reopen Desktop with the updated environment and pair again. The old token must fail. Restarting Windows or signing out and back in refreshes processes still using stale variables.
