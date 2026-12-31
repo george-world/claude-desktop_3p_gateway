@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
 // Only expose direct models with a supported protocol and tool contract.
@@ -23,8 +23,10 @@ export function bind(provider, modelId) {
       typeof provider !== 'string' || !Object.hasOwn(supported, provider) || !supported[provider].includes(modelId)) {
     throw Error('Unsupported provider or model');
   }
-  const prefix = provider === 'openrouter' ? 'openrouter-' : 'direct-' + provider + '/';
-  return Object.freeze({ provider, modelId, alias:prefix + modelId + suffix });
+  // Desktop 20.10192 filters nested provider/model paths. Keep the billing
+  // channel and model visible in display_name, independent of the stable ID.
+  const id = createHash('sha256').update(provider+':'+modelId).digest('hex').slice(0,32);
+  return Object.freeze({ provider, modelId, alias:'gateway-' + id + suffix });
 }
 
 export function discovery(routes) {
@@ -36,7 +38,10 @@ export function discovery(routes) {
 }
 
 export function resolveRoute(routes, id) {
-  return id === alias ? defaultRoute : routes.find(route => route.alias === id);
+  if (id === alias) return defaultRoute;
+  // A chat opened before migration can still use its exact OpenRouter binding.
+  return routes.find(route => route.alias === id ||
+    (route.provider==='openrouter' && id==='openrouter-'+route.modelId+suffix));
 }
 
 export const configDir = new URL('../config/',import.meta.url);

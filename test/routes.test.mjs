@@ -12,7 +12,14 @@ test('Desktop discovery separates direct and routed models and binds each chat b
   ];
   const data = discovery(routes);
   assert.equal(data[0].id, 'openrouter-free/claude-sonnet-4-5');
-  assert.equal(data[1].id, 'openrouter-openai/gpt-4.1-mini/claude-sonnet-4-5');
+  assert.equal(new Set(data.map(m=>m.id)).size, 4);
+  for (const row of data.slice(1)) assert.match(row.id,/^gateway-[a-f0-9]{32}\/claude-sonnet-4-5$/);
+  assert.equal(bind('openai','gpt-4.1-mini').alias, data[2].id);
+  const legacy = 'openrouter-openai/gpt-4.1-mini/claude-sonnet-4-5';
+  assert.deepEqual(resolveRoute(routes,legacy),routes[0]);
+  assert.equal(resolveRoute(routes.slice(1),legacy),undefined);
+  assert.equal(resolveRoute(routes.slice(2),data[2].id),undefined);
+  assert.deepEqual(discovery(routes.toReversed()).slice(1).toReversed(),data.slice(1));
   assert.deepEqual(data.slice(1).map(m => m.display_name), [
     'OpenRouter · openai/gpt-4.1-mini', 'OpenAI · gpt-4.1-mini', 'DeepSeek · deepseek-flash'
   ]);

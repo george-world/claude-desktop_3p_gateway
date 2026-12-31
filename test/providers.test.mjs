@@ -61,7 +61,7 @@ test('multi-provider mode requires a local bearer, pairs edits, and never forwar
   await unlock();
   assert.equal((await manage('model',add)).status,200);
   assert.equal((await manage('model',add)).status,409);
-  assert.equal((await get('/v1/models')).data[1].id,'openrouter-vendor/example/claude-sonnet-4-5');
+  assert.equal((await get('/v1/models')).data[1].id,bind('openrouter','vendor/example').alias);
   assert.deepEqual(calls,[]);
   const res = await post(free);
   assert.equal(res.status,200);
