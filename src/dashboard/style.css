@@ -22,6 +22,16 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 /* Visibility set by the controller takes precedence over flex and grid layouts. */
 [hidden]{display:none!important}
 #management{margin-top:18px}
+#pairing{padding:12px 20px;background:#f1f9f7;color:#12605a;font-size:13px;border-bottom:1px solid #dce4e8}
+#pairCode{width:165px}
+#pairError:empty{display:none}
+#providerBody .verified{color:#006e66}
+#providerBody td:nth-child(2){font-weight:400}
+#providers td:nth-child(3),#providers th:nth-child(3){text-align:right}
+#body td:nth-child(4),table:has(#body) th:nth-child(4){text-align:left}
+#body td small{display:block;font-weight:400;font-size:12px}
+#providers footer{background:#fafcfc}
+@media(max-width:680px){#pairing{padding:12px}#pairInputs{margin:0}#tabs{justify-content:space-between}}
 /* Use the same warning colors when the reset clock moves above the management panel. */
 #quotaAlert,#quotaCard.exhausted{background:#fff4e4;color:#8c370b;border:1px solid #f2c68d}
 #quotaAlert{margin-top:18px;border-radius:14px;padding:14px 20px}

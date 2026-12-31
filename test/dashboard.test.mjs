@@ -3,6 +3,26 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
+import { providerSummary, menuRows } from '../src/dashboard/providers.js';
+
+test('dashboard separates providers, missing charges and legacy menu entries',()=>{
+  const summary=providerSummary([
+    {provider:'openai',input:2,output:3,cost:0,outcome:'ok'},
+    {provider:'openai',input:1,output:4,outcome:'ok'},
+    {provider:'openai',outcome:'rejected'},
+    {provider:'openrouter',input:4,output:1,cost:0.2,outcome:'ok'},
+    {provider:'deepseek',input:2,outcome:'ok'}
+  ]);
+  assert.deepEqual(summary.openai,{requests:3,input:3,output:7,cost:0,unknown:1});
+  assert.deepEqual(summary.deepseek,{requests:1,input:2,output:null,cost:null,unknown:1});
+  assert.equal(summary.openrouter.cost,0.2);
+  assert.deepEqual(menuRows({ids:['vendor/test']}),[
+    {provider:'openrouter',modelId:'openrouter/free'},{provider:'openrouter',modelId:'vendor/test'}
+  ]);
+  const entries=menuRows({ids:[],routes:[{provider:'openai',modelId:'gpt-4.1-mini'}]});
+  assert.equal(entries[0].modelId,'openrouter/free');
+  assert.equal(entries[1].provider,'openai');
+});
 
 // Compare both sides of the same boundary without waiting for a network poll.
 test('quota countdown expires at UTC midnight without a new snapshot',()=>{
@@ -41,7 +61,7 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.ok(en[key].trim()&&zh[key].trim(),key);
     assert.deepEqual(variables(en[key]),variables(zh[key]),key);
   }
-  const html=await source('index.html'),js=await source('app.js');
+  const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'));
   // Cover both static HTML bindings and translation calls with literal JS keys.
   for(const [,key] of html.matchAll(/data-(?:i18n|title|aria-label|placeholder)="([^"]+)"/g))
     assert.ok(Object.hasOwn(en,key),key);
@@ -57,7 +77,7 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   // Browser module downloads can send Origin. Dynamic dashboard data uses
   // a different rule, so exercise both paths against the same listener.
   const get=(file,headers={})=>fetch(origin+'/dashboard/'+file,{headers});
-  for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],
+  for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],['providers.js','text/javascript'],
       ['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){
     const res=await get(name,{origin});
     assert.equal(res.status,200);

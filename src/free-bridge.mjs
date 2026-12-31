@@ -26,6 +26,7 @@ const assets = new Map([
   ['/dashboard', ['index.html','text/html']],
   ['/dashboard/style.css', ['style.css','text/css']],
   ['/dashboard/app.js', ['app.js','text/javascript']],
+  ['/dashboard/providers.js', ['providers.js','text/javascript']],
   ['/dashboard/i18n.js', ['i18n.js','text/javascript']],
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
@@ -116,7 +117,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           const session = access.pair?.(selection?.code);
           return session ? json(200,{session}) : fail(403,'Invalid or expired pairing code');
         }
-        if (!access.manages(req.headers['x-gateway-session'])) return fail(403,'Pair dashboard first');
+        if (!access.manages(req.headers['x-gateway-session'])) {
+          res.setHeader('X-Pair-Required','1');
+          return fail(403,'Pair dashboard first');
+        }
         if (path === '/dashboard/catalog') {
           const result = await directories.check(selection?.provider,selection?.refresh===true);
           return result.status===200 ? json(200,result) : fail(result.status,'Catalog check failed');

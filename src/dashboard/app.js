@@ -1,5 +1,7 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
 
+import {management, menuRows, providers} from './providers.js';
+
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
 const tabs=[...$('tabs').querySelectorAll('[role=tab]')];
@@ -12,14 +14,15 @@ function selectTab(selected){
  }
  selected.focus({preventScroll:true});
 }
-for(const [index,tab] of tabs.entries()){
+for(const tab of tabs){
  tab.onclick=()=>selectTab(tab);
  tab.onkeydown=event=>{
   // Arrow keys wrap within the tab list, which has one keyboard focus stop.
-  const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+  const visible=tabs.filter(item=>!item.hidden), current=visible.indexOf(tab);
+  const next={ArrowLeft:(current+visible.length-1)%visible.length,ArrowRight:(current+1)%visible.length,Home:0,End:visible.length-1}[event.key];
   if(next===undefined)return;
   event.preventDefault();
-  selectTab(tabs[next]);
+  selectTab(visible[next]);
  };
 }
 const fmt = n => Number.isFinite(n) ? n.toLocaleString(locale) : '—';
@@ -36,6 +39,13 @@ let menu, saving=false, catalog=[], loading=false;
 const dialog=$('addDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
+const admin=management(()=>{
+ if(admin.locked()&&dialog.open)dialog.close();
+ admin.render();
+ showMenu(menu);
+ if(data.service&&!operation)showService(data.service);
+});
+const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
 await initLanguage(redraw);
 // The modal makes the page behind it inert. Keep errors inside the active dialog.
 function feedback(message){
@@ -114,9 +124,10 @@ function showPrice(id){
 // price cells without losing focus on unrelated rows during a batch.
 function showMenu(value){
  menu=value;
- $('openAdd').disabled=!menu||saving||loading||refreshing;
+ $('openAdd').disabled=!menu||saving||loading||refreshing||admin.locked();
+ $('refreshPrices').textContent=refreshing?t('refreshing'):menu?.routes?t('routerPrices'):t('refreshPrices');
  $('refreshPrices').disabled=$('openAdd').disabled||!menu?.ids.length;
- $('modelCount').textContent=menu?t('modelCount',{count:fmt(menu.ids.length+1)}):'';
+ $('modelCount').textContent=menu?t('modelCount',{count:fmt(menuRows(menu).length)}):'';
  feeCells.clear();
  $('items').replaceChildren();
  if(!menu){$('items').textContent=t('menuUnavailable');return}
@@ -124,25 +135,28 @@ function showMenu(value){
   if(!menu.ids.includes(id))delete prices[id];
  }
  for(const id of failedPrices)if(!menu.ids.includes(id))failedPrices.delete(id);
- for(const id of ['openrouter/free',...menu.ids]){
+ for(const {provider,modelId:id} of menuRows(menu)){
+  const router=provider==='openrouter';
+  const missing=menu.routes&&!data.service?.providers?.configured[provider];
   const free=id==='openrouter/free';
   const row=document.createElement('div');
   row.className='modelRow';
   const info=document.createElement('div'), title=document.createElement('b'), detail=document.createElement('small');
-  title.textContent=free?'OpenRouter Free':id.split('/')[1];
-  detail.textContent=id;
+  title.textContent=free?'OpenRouter Free':router?id.split('/')[1]:id;
+  detail.textContent=menu.routes?providers[provider]+(router?' · '+id:''):id;
   info.append(title,detail);
   const fee=document.createElement('div');
-  feeCells.set(id,fee);
-  showPrice(id);
+  if(missing){fee.className='priceError';fee.textContent=t('unavailable')}
+  else if(router){feeCells.set(id,fee);showPrice(id)}
+  else fee.textContent=t('directFee');
   const action=document.createElement(free?'span':'button');
   if(free){
    action.className='badge ok';action.textContent=t('defaultModel');
   }else{
    action.className='remove';action.textContent=t('remove');
    action.setAttribute('aria-label',t('removeId',{id}));
-   action.disabled=saving||refreshing;
-   action.onclick=()=>changeModel(id,'remove');
+   action.disabled=saving||refreshing||admin.locked();
+   action.onclick=()=>changeModel(id,'remove',provider);
   }
   row.append(info,fee,action);
   $('items').append(row);
@@ -157,35 +171,51 @@ function showMenu(value){
  }
  if(dialog.open)listModels($('model').value);
 }
-// Keep manual entry available if the catalog is offline. The gateway validates
-// the submitted ID before saving it.
+// The selector scopes catalog lookup and model addition only. It never changes routing.
+const source=()=>menu?.routes?$('source').value:'openrouter';
+const exists=(provider,id)=>menu && menuRows(menu).some(r=>r.provider===provider && r.modelId===id);
 function listModels(filter=''){
+ const provider=source(), router=provider==='openrouter';
+ $('sourceField').hidden=!menu?.routes;
+ $('source').disabled=loading||saving;
+ $('pricingLink').hidden=$('units').hidden=!router;
+ $('model').disabled=saving||!provider;
+ $('modelPrompt').textContent=router?t('searchModels'):t('directSearch');
+ $('model').placeholder=router?t('example'):t('directSearch');
  const select=$('choices'), term=filter.trim().toLowerCase(), id=$('model').value.trim();
- const matches=catalog.filter(m=>!menu?.ids.includes(m.id)&&(m.id+' '+m.name).toLowerCase().includes(term));
- const hint=loading?t('loading'):matches.length?t('pickModel',{count:fmt(matches.length)}):t('noMatch');
- select.replaceChildren(new Option(hint,''),...matches.map(m=>new Option(m.id+'  ·  '+pricing(m),m.id)));
+ const matches=catalog.filter(m=>!exists(provider,m.id)&&(m.id+' '+m.name).toLowerCase().includes(term));
+ const hint=!provider?t('selectSource'):loading?t('loading'):matches.length?t('pickModel',{count:fmt(matches.length)}):t('noMatch');
+ select.replaceChildren(new Option(hint,''),...matches.map(m=>new Option(router?m.id+'  ·  '+pricing(m):m.id,m.id)));
  select.disabled=loading||saving||!matches.length;
  const model=matches.find(m=>m.id===id);
  if(model)select.value=id;
- const duplicate=menu?.ids.includes(id)||id==='openrouter/free';
- $('price').textContent=duplicate?t('duplicate'):model?model.name+' · '+pricing(model)
-  :loading?t('loadingCatalog'):!catalog.length?t('catalogError')
+ const duplicate=exists(provider,id);
+ $('price').textContent=!provider?t('selectSource'):duplicate?t('duplicate'):loading?t('loadingCatalog')
+  :!router?!$('retry').hidden?t('directFailed'):catalog.length?t('directNotice'):t('directEmpty')
+  :model?model.name+' · '+pricing(model):!catalog.length?t('catalogError')
   :id.includes('/')?t('priceMissing'):t('enterId');
- $('apply').disabled=!menu||saving||duplicate||!id.includes('/');
+ $('apply').disabled=!menu||saving||admin.locked()||duplicate||(router?!id.includes('/'):!model);
 }
-async function loadModels(){
+async function loadModels(refresh=false){
  if(loading)return;
- loading=true;$('retry').hidden=true;feedback('');
+ const provider=source();
+ catalog=[];$('retry').hidden=true;feedback('');
+ if(!provider){listModels();return}
+ loading=true;
  $('openAdd').disabled=$('refreshPrices').disabled=true;
  listModels();
  try{
-  const res=await fetch('/dashboard/models',{cache:'no-store',signal:AbortSignal.timeout(12000)});
-  if(!res.ok)throw Error();
-  // The catalog may be cached. Use its original timestamp for price comparisons.
-  const at=Number(res.headers.get('X-Catalog-Updated-At'));
-  if(!at)throw Error();
-  catalog=await res.json();
-  catalogAt=at;
+  if(provider==='openrouter'){
+   const res=await fetch('/dashboard/models',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(!res.ok)throw Error();
+   const at=Number(res.headers.get('X-Catalog-Updated-At'));
+   if(!at)throw Error();
+   catalog=await res.json();
+   catalogAt=at;
+  }else{
+   const result=await admin.catalog(provider,refresh);
+   catalog=result.models;
+  }
  }catch{catalog=[];$('retry').hidden=false}
  finally{loading=false;showMenu(menu)}
 }
@@ -215,47 +245,50 @@ $('refreshPrices').onclick=async()=>{
  finally{refreshing=false;$('refreshPrices').textContent=t('refreshPrices');showMenu(menu)}
 };
 $('openAdd').onclick=()=>{
- $('model').value='';feedback('');dialog.showModal();feedback('');
+ $('model').value='';$('source').value='';feedback('');dialog.showModal();feedback('');
  if(loading)listModels();else loadModels();
 };
 $('cancel').onclick=()=>dialog.close();
 dialog.oncancel=e=>{if(saving)e.preventDefault()};
-$('retry').onclick=()=>loadModels();
+$('retry').onclick=()=>loadModels(true);
+$('source').onchange=()=>{$('model').value='';loadModels()};
 $('model').oninput=()=>{feedback('');listModels($('model').value)};
 $('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels()};
 // Submit the displayed revision. A conflicting edit requires a fresh menu.
-async function changeModel(model,action){
+async function changeModel(model,action,provider=source()){
  if(!menu||saving)return;
  const add=action==='add';
- if(add&&menu.ids.includes(model))return feedback(t('alreadyAdded'));
+ if(add&&exists(provider,model))return feedback(t('alreadyAdded'));
  if(!add&&!confirm(t('removeConfirm',{model})))return;
  saving=true;$('cancel').disabled=true;$('model').disabled=true;showMenu(menu);feedback('');
  try{
-  const res=await fetch('/dashboard/model',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({model,revision:menu.revision,action,confirmed:add}),signal:AbortSignal.timeout(5000)});
+  const res=await admin.post('model',{provider,model,revision:menu.revision,action,confirmed:add});
   if(!res.ok)throw Error(res.status);
   menu=await res.json();
   if(add){
    // Use the catalog timestamp for known models. Other IDs need a price refresh.
    const selected=catalog.find(m=>m.id===model);
-   if(selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
+   if(provider==='openrouter'&&selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
    dialog.close();
   }
-  const message=JSON.stringify({action,model});
+  const message=JSON.stringify({action,model:menu.routes?providers[provider]+' · '+model:model});
   notice(message);
   try{localStorage.setItem(restartKey,message)}catch{}
   $('restart').scrollIntoView({block:'nearest'});
  }catch(error){
   // Only validation failures leave the current revision safe to reuse.
   if(error.message!=='400')menu=null;
-  feedback(error.message==='400'?t('invalidModel'):error.message==='409'?t('menuChanged'):t('saveModelError'));
+  feedback(error.message==='403'?t('pairAgain'):error.message==='400'?t('invalidModel'):error.message==='409'?t('menuChanged'):t('saveModelError'));
  }finally{tag=null;saving=false;$('cancel').disabled=false;$('model').disabled=false;showMenu(menu);refresh()}
 }
 $('apply').onclick=()=>changeModel($('model').value.trim(),'add');
 // Keep the quota warning current even while history is paused or unchanged.
 let shownQuota,shownLocale;
 function updateQuota(){
- const q=data.quota,current=quotaClock(q?.at);
+ const settings=data.service?.providers;
+ const unavailable=settings&&!settings.configured.openrouter;
+ const q=unavailable?null:data.quota,current=quotaClock(q?.at);
+ $('quotaCard').firstElementChild.textContent=settings?t('routerQuota'):t('remaining');
  if(current)$('countdown').textContent=t('timeLeft',{time:current.countdown});
  // The countdown changes every second. Rebuild labels only when the snapshot,
  // language or validity of the UTC window changes.
@@ -276,7 +309,7 @@ function updateQuota(){
  $('meter').hidden=!current;
  $('quota').textContent=current ? fmt(q.remaining)+' / '+fmt(q.limit) : '—';
  if(current) $('meter').value=q.remaining/(q.limit||1);
- $('quotaInfo').textContent=current ? t('quotaUsage',{count:fmt(q.used),time:clock(q.at)}) : t('waitingQuota');
+ $('quotaInfo').textContent=unavailable?t('unavailable'):current ? t('quotaUsage',{count:fmt(q.used),time:clock(q.at)}) : t('waitingQuota');
 }
 
 // Local rejections have no upstream response. Distinguish them from remote 429s.
@@ -297,6 +330,7 @@ function render(data=displayed){
  $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
  $('note').hidden=!$('note').textContent;
  const today=data.rows.filter(r=>r.time.startsWith(renderedDay)), good=today.filter(r=>r.outcome==='ok');
+ admin.render(today);
  // Exclude missing metrics from each denominator while retaining measured zeroes.
  const values=(list,k)=>list.map(r=>r[k]).filter(Number.isFinite);
  const sum=a=>a.length?a.reduce((x,y)=>x+y,0):null;
@@ -312,7 +346,8 @@ function render(data=displayed){
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
  // Search and pagination should leave the daily summary cards unchanged.
  const list=data.rows.filter(r=>{
-  if(!(r.model||'').toLowerCase().includes(term))return false;
+  if(!$('providerFilter').hidden&&$('providerFilter').value&&r.provider!==$('providerFilter').value)return false;
+  if(![r.model,r.route].some(value=>value?.toLowerCase().includes(term)))return false;
   if(s && r.outcome!==s && !(s==='failed'&&!['ok','running'].includes(r.outcome)))return false;
   if(p==='all')return true;
   if(p==='today')return r.time.startsWith(renderedDay);
@@ -329,10 +364,10 @@ function render(data=displayed){
   const tr=body.insertRow(),duration=r.duration??(r.outcome==='running'?Math.max(0,Date.now()-Date.parse(r.time)):null);
   const model=({unknown:t('unconfirmed'), 'not-sent':t('notSent')})[r.model]||r.model||r.route||t('routing');
   const date=new Date(r.time);
-  const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
+  const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,providers[r.provider]||'—',names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
   fields.forEach((value,i)=>{
    const cell=tr.insertCell();
-   if(i===2){
+   if(i===3){
     const tag=document.createElement('span');
     tag.className=r.outcome;
     tag.textContent=r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
@@ -341,9 +376,14 @@ function render(data=displayed){
    else cell.textContent=value;
   });
   tr.cells[1].title=r.route||'';
+  if(r.route&&r.route!==r.model){
+   const detail=document.createElement('small');
+   detail.textContent=t('routeHint',{id:r.route});
+   tr.cells[1].append(detail);
+  }
   tr.cells[0].title=date.toLocaleString(locale);
  }
- if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=9;cell.className='empty';cell.textContent=data.rows.length?t('noResults'):t('empty')}
+ if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=10;cell.className='empty';cell.textContent=data.rows.length?t('noResults'):t('empty')}
  $('total').textContent=t('total',{count:fmt(list.length)});$('page').textContent=page+' / '+pages;
  $('prev').disabled=page===1;$('next').disabled=page===pages;
 }
@@ -382,34 +422,33 @@ function showDesktop(info){
  $('toggleSettings').classList.toggle('warn',Boolean(issue));
  $('desktopMessage').hidden=!issue;
  const [title,hint]=info.defaultPort?messages[state?.status]||[t('checkingAddress'),'']:[t('upgrade'),t('upgradeHint')];
- $('desktopState').textContent=title;
- $('desktopHint').textContent=hint;
+ $('desktopState').textContent=profileText(title);
+ $('desktopHint').textContent=profileText(hint);
  $('desktopState').classList.toggle('warn',Boolean(issue));
  $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
- $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting;
+ $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting||admin.locked();
  $('library').hidden=!state?.mode;
  $('libraryMode').textContent=state?.mode==='custom'?t('customFolder'):t('autoFolder');
  const path=state?.library||'';
  if($('libraryPath').textContent!==path)$('libraryPath').textContent=path;
  $('autoLibrary').textContent=state?.mode==='custom'?t('resetFolder'):t('rescan');
- $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting;
+ $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting||admin.locked();
 }
 // The native picker owns the filesystem path. Allow extra time for user input.
 async function desktopAction(action){
- if(action==='sync'&&!confirm(t('syncConfirm',{url:location.origin})))return;
+ if(action==='sync'&&!confirm(profileText(t('syncConfirm',{url:location.origin}))))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
  const note=$('libraryNotice');
  note.textContent=action==='choose'?t('chooseHint'):'';
  submitting=true;
  serviceState(action==='sync'?t('updating'):action==='choose'?t('choosing'):t('searching'));
  try{
-  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action,instance:data.service.instance,confirmed:true,language:locale}),signal:AbortSignal.timeout(action==='choose'?130000:15000)});
+  const res=await admin.post('service',{action,instance:data.service.instance,confirmed:true,language:locale},action==='choose'?130000:15000);
   if(res.status===409){note.textContent=t('busy');return}
   if(!res.ok)throw Error();
   const result=await res.json();
   if(result.notice){
-   note.textContent=({cancelled:'',invalid:t('invalidFolder'),pickerError:t('pickerError'),pickerTimeout:t('pickerTimeout'),saveError:t('saveFolderError')})[result.notice];
+   note.textContent=({cancelled:'',invalid:profileText(t('invalidFolder')),pickerError:t('pickerError'),pickerTimeout:t('pickerTimeout'),saveError:t('saveFolderError')})[result.notice];
   }else{
    data.service.desktop=result;
    note.textContent=action==='choose'?t('savedFolder'):'';
@@ -423,7 +462,7 @@ $('autoLibrary').onclick=()=>desktopAction('auto');
 function serviceState(label,online=false){
  $('serviceState').textContent=label;
  $('serviceState').classList.toggle('ok',online);
- $('restartGateway').disabled=$('stopGateway').disabled=!online;
+ $('restartGateway').disabled=$('stopGateway').disabled=!online||admin.locked();
  if(!online)$('syncDesktop').disabled=$('chooseLibrary').disabled=$('autoLibrary').disabled=true;
 }
 function showService(info){
@@ -454,8 +493,7 @@ async function control(action){
  serviceState(t('submitting'));
  $('serviceNote').textContent='';
  try{
-  const res=await fetch('/dashboard/service',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({instance,action,confirmed:true}),signal:AbortSignal.timeout(5000)});
+  const res=await admin.post('service',{instance,action,confirmed:true});
   if(res.status!==202){
    $('serviceNote').textContent=res.status===409?t('serviceBusy'):t('denied');
    return;
@@ -485,6 +523,7 @@ async function refresh(){
    const snapshot=await res.json();
    if(submitting||saving||menu!==previous)return;
    data=snapshot;
+   admin.update(data.service);
    updateQuota();
    if(menu?.revision!==data.menu.revision)showMenu(data.menu);
    tag=res.headers.get('etag');
@@ -517,11 +556,12 @@ async function refresh(){
   for(const id of ['pid','startedAt','uptime'])$(id).textContent='—';
  }finally{busy=false}
 }
-for(const id of ['search','state','period'])$(id).oninput=()=>{page=1;render()};
+for(const id of ['search','state','period','providerFilter'])$(id).oninput=()=>{page=1;render()};
 $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?t('resume'):t('pause');$('live').textContent=paused?t('paused'):t('connecting');refresh()};
 // Repaint the current view without reloading, changing filters or unpausing statistics.
 function redraw(){
+ admin.render();
  updateQuota();
  $('pause').textContent=paused?t('resume'):t('pause');
  if(refreshing)$('refreshPrices').textContent=t('refreshing');
