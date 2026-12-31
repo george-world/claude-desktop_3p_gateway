@@ -106,8 +106,8 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 ### Inspect request and response bodies
 
 1. Choose **Debug** beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
-2. Reproduce the issue. Select a request by date, time, provider, model and effort. Switch between **Desktop and gateway** and **Gateway and provider** to compare the original request, the translated request and the two responses. Local rejections have no provider side.
-3. Read the conversation, inspect formatted JSON or view raw text, including streamed events. Responses appear after completion. Large or interrupted records can be partial. Redaction applies to all views. Treat captured text, files and tool output as private.
+2. Reproduce the issue. The newest requests appear first, 12 per page. Search by model, provider, effort or request ID. Enter a three-digit HTTP code such as `400` to match the status returned to Desktop. Choose **Rejected locally** to see requests that never reached the provider. **Partial** describes the saved body, so a successful request can also appear here.
+3. Select a row or **View** to load its request and response. Switch between **Desktop and gateway** and **Gateway and provider** to compare both sides. Choose the readable view, formatted JSON or raw text, including streamed events. Responses appear after completion. **Close** hides the details. Redaction applies to all views. Treat captured text, files and tool output as private.
 4. Select **Stop recording** to finish. Your current selection stays visible. After reloading the page or restarting the gateway, choose **Debug → View saved records** and unlock management access. While recording, only the tab that started it can view records. Other authorized tabs can stop capture.
 5. **Clear records** removes all saved Debug records and discards unfinished captures. If recording is on, it continues with new requests. The ordinary request log is unaffected.
 

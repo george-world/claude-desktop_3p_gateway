@@ -206,27 +206,59 @@
  <p id="debugStorageWarning" class="priceError" role="alert" data-i18n="debugStorageWarning" hidden></p>
  <p id="debugError" class="priceError" role="alert" hidden></p>
  <p id="debugEmpty" hidden></p>
- <div id="debugPicker" hidden>
-  <label for="debugRecord" data-i18n="debugRecord"></label>
-  <select id="debugRecord"></select>
-  <label for="debugSide" data-i18n="debugSide"></label>
-  <select id="debugSide">
-   <option value="desktop" data-i18n="desktopSide"></option>
-   <option value="upstream" data-i18n="providerSide"></option>
-  </select>
-  <label for="debugFormat" data-i18n="debugFormat"></label>
-  <select id="debugFormat">
-   <option value="readable" data-i18n="readable"></option>
-   <option value="json" data-i18n="structured"></option>
-   <option value="raw" data-i18n="raw"></option>
-  </select>
- </div>
- <div id="debugDetail" hidden>
-  <p id="debugEndpoint"></p><p id="debugWarning" class="priceError" hidden></p>
-  <div id="debugBodies">
-   <div><h3 data-i18n="debugRequest"></h3><div id="debugRequest"></div></div>
-   <div><h3 data-i18n="debugResponse"></h3><div id="debugResponse"></div></div>
+ <div id="debugList" hidden>
+  <div class="flex" id="debugFilters">
+   <input type="search" id="debugSearch" data-aria-label="debugSearch" data-placeholder="debugSearch" autocomplete="off">
+   <select id="debugState" data-aria-label="filterState">
+    <option value="" data-i18n="allStates"></option>
+    <option value="running" data-i18n="running"></option>
+    <option value="ok" data-i18n="ok"></option>
+    <option value="limited" data-i18n="limited"></option>
+    <option value="failed" data-i18n="failed"></option>
+    <option value="local" data-i18n="debugLocalStatus"></option>
+    <option value="partial" data-i18n="debugPartialStatus"></option>
+   </select>
+   <button id="debugReset" data-i18n="resetFilters" hidden></button>
+   <small id="debugTotal" class="right" role="status"></small>
   </div>
+  <table id="debugTable" aria-labelledby="debugTab">
+   <thead><tr>
+    <th data-i18n="localTime"></th><th data-i18n="debugModel"></th><th data-i18n="provider"></th>
+    <th data-i18n="status"></th><th data-i18n="historyEffort" data-title="historyEffortHint"></th>
+    <th data-i18n="duration"></th><th data-i18n="debugCapture"></th><th data-i18n="debugDetails"></th>
+   </tr></thead>
+   <tbody id="debugBody">
+    <tr id="debugExpanded" hidden><td colspan="8">
+     <p id="debugLoading" role="status" data-i18n="debugLoading"></p>
+     <div id="debugDetail" hidden>
+      <div id="debugPicker">
+       <label for="debugSide" data-i18n="debugSide"></label>
+       <select id="debugSide">
+        <option value="desktop" data-i18n="desktopSide"></option>
+        <option value="upstream" data-i18n="providerSide"></option>
+       </select>
+       <label for="debugFormat" data-i18n="debugFormat"></label>
+       <select id="debugFormat">
+        <option value="readable" data-i18n="readable"></option>
+        <option value="json" data-i18n="structured"></option>
+        <option value="raw" data-i18n="raw"></option>
+       </select>
+      </div>
+      <p id="debugEndpoint"></p>
+      <p id="debugReason" class="priceError" hidden></p>
+      <p id="debugWarning" class="priceError" hidden></p>
+      <div id="debugBodies">
+       <div><h3 data-i18n="debugRequest"></h3><div id="debugRequest"></div></div>
+       <div><h3 data-i18n="debugResponse"></h3><div id="debugResponse"></div></div>
+      </div>
+     </div>
+    </td></tr>
+   </tbody>
+  </table>
+  <footer id="debugPages">
+   <button id="debugPrev" class="right" data-i18n="prev"></button>
+   <span id="debugPage"></span><button id="debugNext" data-i18n="next"></button>
+  </footer>
  </div>
 </div>
 </section>

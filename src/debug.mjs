@@ -41,8 +41,8 @@ export function createDebug(access, {dir,fileLimit,limit=64*1024*1024,maxEntries
     return {enabled:active(),version,expiresAt,...stats,warning:warning||!!stats?.warning};
   }
   function summary(record){
-    const {time,provider,route,status,duration,effort}=record.row;
-    const item={id:record.id,time,provider,route,effort,status,duration,finished:record.finished,
+    const {time,provider,route,status,duration,effort,outcome}=record.row;
+    const item={id:record.id,time,provider,route,effort,status,duration,outcome,finished:record.finished,
       truncated:record.truncated,upstreamStatus:record.upstreamStatus,endpoint:record.endpoint};
     return Object.fromEntries(Object.entries(item).filter(([,value])=>value!==undefined));
   }

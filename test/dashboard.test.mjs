@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { createDebug } from '../src/debug.mjs';
-import { parseBody, streamBlocks } from '../src/dashboard/debug.js';
+import { debugKind, debugPage, debugReason, parseBody, streamBlocks } from '../src/dashboard/debug.js';
 import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
 import { desktopDefinition, desktopWindow, profileAdvice, providerSummary, menuRows, requestGroup, requestSummary } from '../src/dashboard/providers.js';
 import { definitions } from '../src/routes.mjs';
@@ -33,6 +33,45 @@ test('the Desktop definition follows the discovery alias, independently of the p
     {provider:'openrouter',modelId:'openrouter/free',alias:'openrouter-free/claude-sonnet-4-5'}];
   assert.deepEqual(menuRows({items}).map(row=>desktopDefinition(row.alias)),['Claude Sonnet 4.5','Claude Sonnet 4.5']);
   assert.equal(desktopDefinition('gpt-6.2-sol'),null);
+});
+
+test('Debug table distinguishes local rejection, upstream error, probe and partial capture',()=>{
+  const ok={id:'ok',provider:'openai',route:'gpt-6.2-sol',status:200,finished:true,endpoint:'https://example.com',effort:'high'};
+  const local={id:'no-send',provider:'openai',route:ok.route,status:400,finished:true};
+  const upstream={...ok,id:'api',status:400,upstreamStatus:400};
+  const limited={...ok,id:'probe',upstreamStatus:400};
+  const pending={...ok,id:'pending',finished:false};
+  const partial={...ok,id:'cut',truncated:true};
+  const streamError={...ok,id:'stream',outcome:'error'};
+  const rows=[ok,local,upstream,limited,pending,partial,streamError];
+  assert.deepEqual(rows.map(debugKind),['ok','local','error','limited','running','ok','error']);
+  const find=(search,status)=>debugPage(rows,{search,status}).rows.map(r=>r.id);
+  assert.deepEqual(find('400','local'),['no-send']);
+  assert.deepEqual(find('400','failed'),['no-send','api']);
+  assert.deepEqual(debugPage([{...ok,id:'request-400-id'},...rows],{search:'400'}).rows.map(r=>r.id),['no-send','api']);
+  assert.deepEqual(find('400','limited'),[]);
+  assert.deepEqual(find('200','limited'),['probe']);
+  assert.deepEqual(find(' GPT-6.2 ','partial'),['cut']);
+  assert.deepEqual(find('','failed'),['no-send','api','stream']);
+  assert.deepEqual(find('HIGH','ok'),['ok','cut']);
+  assert.deepEqual(find('no-send',''),['no-send']);
+  assert.deepEqual(debugPage(rows,{search:'高',status:'ok',effortName:()=> '高 (High)'}).rows.map(r=>r.id),['ok','cut']);
+  const response=JSON.stringify({error:{message:'OpenAI Responses does not support stop sequences'}});
+  assert.equal(debugReason({...local,response}),'debugStops');
+  assert.equal(debugReason({...upstream,response}),undefined);
+  assert.equal(debugReason({...local,response:'unavailable'}),'debugLocal');
+});
+
+test('Debug list paginates without reading bodies and keeps an expanded request on its page',()=>{
+  const rows=Array.from({length:25},(_,i)=>({id:'record-'+i,finished:true,status:200,
+    get request(){throw Error('List must never read bodies')}}));
+  const first=debugPage(rows);
+  assert.deepEqual([first.total,first.page,first.pages,first.rows.length],[25,1,3,12]);
+  const kept=debugPage(rows,{selected:'record-12'});
+  assert.equal(kept.page,2);
+  assert.equal(kept.rows[0].id,'record-12');
+  assert.equal(debugPage(rows,{page:8}).rows[0].id,'record-24');
+  assert.deepEqual(debugPage(rows,{status:'local'}).rows,[]);
 });
 
 test('readable debug view joins streamed text and parallel tool arguments without losing raw frames',()=>{
@@ -123,7 +162,7 @@ test('stopping Debug keeps encrypted captures across restarts, with no record-co
   const {debug,command,dir,open,run}=await debugFixture(t);
   assert.equal((await command('start'))[0],200);
   for(let i=0;i<28;i++){
-    const row={requestId:'msg-'+i,time:new Date(1000*i).toISOString(),provider:'openai',effort:'high'};
+    const row={requestId:'msg-'+i,time:new Date(1000*i).toISOString(),provider:'openai',effort:'high',status:200,outcome:i===27?'error':'ok'};
     const trace=debug.begin(row);
     trace.append('request','private prompt '+i);
     trace.append('response','私密回答 '+i);
@@ -138,6 +177,9 @@ test('stopping Debug keeps encrypted captures across restarts, with no record-co
   const items=(await command('list'))[1].items;
   assert.equal(items.length,28);
   assert.equal(items[0].effort,'high');
+  assert.equal(debugKind(items[0]),'error');
+  assert.equal(debugKind(items[1]),'ok');
+  assert.doesNotMatch(JSON.stringify(items),/private prompt|私密回答/);
   assert.equal(items.at(-1).id,'msg-0');
   const files=await readdir(dir);
   assert.deepEqual(files,['debug.jsonl']);
