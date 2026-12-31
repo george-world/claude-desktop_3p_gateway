@@ -1,7 +1,33 @@
 import { Unsupported, messageStream, textContent } from './messages.mjs';
 
-export const endpoint = 'https://api.openai.com/v1/responses';
+const endpoint = 'https://api.openai.com/v1/responses';
 export const models = 'https://api.openai.com/v1/models';
+
+// Desktop checks a model change with a one-token, non-streaming text request.
+// Choose the API before sending. Never raise that budget or replay a failed call.
+export function operation(input) {
+  if (input.max_tokens===1 && !input.stream && input.messages.length===1 && input.messages[0]?.role==='user' &&
+      !input.tools?.length && !input.tool_choice && input.stop_sequences==null) return oneToken;
+  return {endpoint,prepare,adapt};
+}
+
+const oneToken = {
+  endpoint:'https://api.openai.com/v1/chat/completions',
+  prepare(input,model) {
+    const messages=[];
+    if (input.system!==undefined) messages.push({role:'system',content:textContent(input.system)});
+    messages.push({role:'user',content:textContent(input.messages[0].content)});
+    return {model,store:false,max_completion_tokens:1,messages,temperature:input.temperature,top_p:input.top_p};
+  },
+  async adapt(response) {
+    const data=await response.json();
+    const choice=data.choices?.[0], text=choice?.message?.content ?? choice?.message?.refusal;
+    if (typeof text!=='string' || !['length','stop'].includes(choice.finish_reason)) throw Error();
+    return Response.json({...header(data),content:[{type:'text',text}],
+      stop_reason:choice.finish_reason==='length'?'max_tokens':'end_turn',
+      usage:{input_tokens:data.usage?.prompt_tokens,output_tokens:data.usage?.completion_tokens}});
+  }
+};
 
 function* history(messages) {
   for (const {role,content} of messages) {
@@ -27,7 +53,7 @@ function* history(messages) {
   }
 }
 
-export function prepare(input,model) {
+function prepare(input,model) {
   if (input.stop_sequences != null && (!Array.isArray(input.stop_sequences) || input.stop_sequences.length))
     throw new Unsupported('OpenAI Responses does not support stop sequences');
   const body = {model,store:false,input:[...history(input.messages)]};
@@ -165,7 +191,7 @@ async function* convert(events) {
   }
 }
 
-export async function adapt(response, stream) {
+async function adapt(response, stream) {
   if (stream) return messageStream(response.body,convert);
   return Response.json(message(await response.json()));
 }

@@ -271,7 +271,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       row.route = selected;
       auth = access.authorization(route.provider,req.headers.authorization);
       if (!auth) return fail(503,'No API key configured for '+route.provider);
-      const provider = providers[route.provider];
+      const provider = route.provider==='openai' ? openai.operation(input) : providers[route.provider];
       const router = route.provider === 'openrouter';
       if (!provider) return fail(400,'Provider not supported');
       const body = provider.prepare(router ? input : directInput(input),selected);

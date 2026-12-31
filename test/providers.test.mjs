@@ -258,6 +258,31 @@ test('truncated and failed direct streams end with a sanitized error instead of 
 
 const ai = bind('openai','gpt-4.1-mini');
 const ask = {...prompt,model:ai.alias};
+test('one-token Desktop selection checks keep their exact budget and never retry on another API',async t=>{
+  const calls=[];
+  const {post,monitor}=await fixture(t,async(url,opts)=>{
+    calls.push([url,JSON.parse(opts.body),opts.headers.authorization]);
+    if(calls.length===2)return new Response('private',{status:403});
+    return Response.json({id:'chatcmpl_probe',model:'gpt-4.1-mini',usage:{prompt_tokens:7,completion_tokens:1},
+      choices:[{finish_reason:'length',message:{role:'assistant',content:'K'}}]});
+  },[ai]);
+  const input={...ask,max_tokens:1,system:[{type:'text',text:'Probe'}],metadata:{user_id:'private'}};
+  const res=await post(input);
+  assert.equal(res.status,200);
+  const reply=await res.json();
+  assert.equal(reply.stop_reason,'max_tokens');
+  assert.deepEqual(reply.content,[{type:'text',text:'K'}]);
+  assert.deepEqual(reply.usage,{input_tokens:7,output_tokens:1});
+  assert.equal((await post(input)).status,403);
+  const expected=['https://api.openai.com/v1/chat/completions',{
+    model:ai.modelId,store:false,max_completion_tokens:1,
+    messages:[{role:'system',content:'Probe'},{role:'user',content:'Test'}]
+  },'Bearer '+env.OPENAI_API_KEY];
+  assert.deepEqual(calls,[expected,expected]);
+  await monitor.drain();
+  assert.equal(monitor.snapshot().rows.find(row=>row.outcome==='ok').output,1);
+});
+
 test('Desktop streaming defaults use standard generation and keep deferred tools private', async t => {
   const captured = [];
   const {post} = await fixture(t,async (url,opts)=>{
