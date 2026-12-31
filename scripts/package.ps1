@@ -20,7 +20,7 @@ $files = @(
   'src/dashboard/index.html', 'src/dashboard/favicon.svg', 'src/dashboard/style.css', 'src/dashboard/app.js', 'src/dashboard/i18n.js',
   'src/dashboard/locales/en.json', 'src/dashboard/locales/zh-CN.json', 'test/dashboard.test.mjs',
   'docs/setup-claude-desktop.md', 'docs/daily-use-and-upgrades.md', 'docs/troubleshooting.md', 'docs/switch-between-claude-and-openrouter.md', 'scripts/package.ps1',
-  'scripts/start-gateway.vbs', 'src/ports.mjs', 'src/desktop.mjs'
+  'docs/project-structure.md', 'scripts/start-gateway.vbs', 'src/ports.mjs', 'src/desktop.mjs'
 )
 # Check the template for a key even when packaging outside the test suite.
 $config = Get-Content -LiteralPath (Join-Path $root 'config/OpenRouter-Free.json') -Raw | ConvertFrom-Json

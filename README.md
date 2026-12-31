@@ -45,6 +45,8 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 ## Development and verification
 
+See [Project structure and architecture] for the directory tree, request flows, API endpoints and a guide to changing each feature.
+
 | Path | Purpose |
 | --- | --- |
 | [src/free-bridge.mjs](src/free-bridge.mjs) | Starts the gateway and forwards requests |
@@ -72,3 +74,4 @@ The project has no open-source license. Confirm permission before redistributing
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
 [multi-provider guide]: docs/multi-provider.md "Configure direct providers and migrate the original gateway"
+[Project structure and architecture]: docs/project-structure.md "Project Structure and Architecture"
