@@ -411,8 +411,10 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.ok(en['rule_'+category]&&en['hint_'+category]);
   }
   for(const [prefix,values] of Object.entries({
-    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed','guarded'],
-    approvalDialog:['enable','disable','remove','rules','remember','forget','clear']
+    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed','guarded','mode'],
+    mode:['cautious','development','autonomous'],modeHint:['cautious','development','autonomous'],
+    scope:['once','session','day','project'],rule:['search','web','organize','gitRead','gitWrite','install','cleanup','tracked'],
+    approvalDialog:['enable','disable','remove','rules','remember','forget','clear','mode']
   }))for(const value of values)assert.ok(en[prefix+'_'+value]);
   const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'))+(await source('debug.js'))+(await source('approvals.js'));
   // Cover both static HTML bindings and translation calls with literal JS keys.
@@ -451,6 +453,10 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   assert.match(tabs,/id="approvalTitle"[^>]*aria-controls="approvals"/);
   assert.match(html,/<div id="approvals" role="tabpanel" aria-labelledby="approvalTitle" hidden>/);
   assert.match(html,/id="approvalHistoryTab"[^>]*aria-controls="approvalHistory"/);
+  assert.match(html,/id="approvalHistoryTab"[^>]*aria-selected="true"/);
+  assert.match(html,/id="approvalTrustTab"[^>]*aria-controls="approvalTrust"/);
+  assert.match(html,/id="approvalRulesTab"[^>]*aria-selected="false"/);
+  for(const id of ['Mode','Today','Duration'])assert.ok(html.includes('id="approval'+id+'"'));
   assert.match(html,/id="approvalEditor"[^>]*hidden/);
   assert.match(html,/id="approvalUnlock"[^>]*data-i18n="approvalView"/);
   assert.match(html,/id="routing"[^]*?id="unlock"[^>]*data-i18n="unlock"/);

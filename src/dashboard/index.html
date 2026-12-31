@@ -134,17 +134,37 @@
     <button id="approvalDisable" class="remove" data-i18n="approvalDisable">Disable</button>
     <button id="approvalRemove" class="remove" data-i18n="approvalRemove">Remove project</button>
    </div>
-   <div id="approvalTabs" role="tablist" data-aria-label="approvals">
-    <button id="approvalRulesTab" role="tab" aria-selected="true" aria-controls="approvalRules" data-i18n="approvalRules">Rules</button>
-    <button id="approvalHistoryTab" role="tab" aria-selected="false" aria-controls="approvalHistory" tabindex="-1" data-i18n="approvalHistory">Approval history</button>
+   <div id="approvalOverview">
+    <div class="flex">
+     <label for="approvalMode" data-i18n="approvalMode">Approval mode</label>
+     <select id="approvalMode" aria-describedby="approvalModeHint">
+      <option value="cautious" data-i18n="mode_cautious">Cautious</option>
+      <option value="development" data-i18n="mode_development" selected>Development</option>
+      <option value="autonomous" data-i18n="mode_autonomous">Autonomous</option>
+     </select>
+     <div id="approvalToday" class="flex right">
+      <strong data-i18n="approvalToday">Today</strong>
+      <span id="approvalAllowed"></span>
+      <span id="approvalAsked"></span>
+      <span id="approvalDenied"></span>
+     </div>
+    </div>
+    <p id="approvalModeHint"></p>
    </div>
-   <div id="approvalRules" role="tabpanel" aria-labelledby="approvalRulesTab">
+   <div id="approvalTabs" role="tablist" data-aria-label="approvals">
+    <button id="approvalHistoryTab" role="tab" aria-selected="true" aria-controls="approvalHistory" data-i18n="approvalHistory">Approval history</button>
+    <button id="approvalTrustTab" role="tab" aria-selected="false" aria-controls="approvalTrust" tabindex="-1" data-i18n="approvalTrust">Trust manager</button>
+    <button id="approvalRulesTab" role="tab" aria-selected="false" aria-controls="approvalRules" tabindex="-1" data-i18n="approvalRules">Advanced rules</button>
+   </div>
+   <div id="approvalRules" role="tabpanel" aria-labelledby="approvalRulesTab" hidden>
     <div id="approvalRows"></div>
     <div id="approvalActions" class="flex">
      <p data-i18n="approvalDefault">Claude handles other actions. Its existing restrictions still apply.</p>
      <button id="approvalDiscard" data-i18n="approvalDiscard">Discard changes</button>
      <button id="approvalSave" class="primary" data-i18n="save">Save changes</button>
     </div>
+   </div>
+   <div id="approvalTrust" role="tabpanel" aria-labelledby="approvalTrustTab" hidden>
     <div id="approvalSaved">
      <h2 data-i18n="approvalExceptions">Individual rules</h2>
      <p data-i18n="approvalExceptionHint">Save a command or file from Approval history. A category set to Block takes priority.</p>
@@ -181,6 +201,9 @@
   <div id="approvalDecisionRow">
    <label for="approvalChoice" data-i18n="approvalDecision">Decision</label>
    <select id="approvalChoice"></select>
+   <label for="approvalDuration" data-i18n="approvalDuration">Duration</label>
+   <select id="approvalDuration" aria-describedby="approvalDurationHint"></select>
+   <p id="approvalDurationHint"></p>
   </div>
   <div class="flex">
    <button id="approvalBack" class="right" value="cancel" data-i18n="cancel" autofocus>Cancel</button>
