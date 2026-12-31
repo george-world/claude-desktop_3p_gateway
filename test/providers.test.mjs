@@ -933,6 +933,52 @@ const started = {type:'response.created',response:{...base,status:'in_progress',
 const textDelta = {type:'response.output_text.delta',output_index:0,content_index:0,delta:'早安'};
 const done = output => ({type:'response.completed',response:{...base,output}});
 
+test('Debug retains both completed Sol replies when the final event precedes HTTP EOF',async t=>{
+  const sol=bind('openai','gpt-6.2-sol');
+  const frames=[started,textDelta,done([outputText('早安')])].map(e=>e.response?
+    {...e,response:{...e.response,model:sol.modelId}}:e);
+  const wire=await streamResponse(frames).text();
+  let cancelled=false;
+  const {post,unlock,manage}=await fixture(t,async()=>new Response(new ReadableStream({
+    // The adapter stops on response.completed. Do not save a partial frame
+    // received in the same network chunk beyond the validated response.
+    start(controller){controller.enqueue(Buffer.from(wire+'data: {"password":"unfinished'))},
+    cancel(){cancelled=true}
+  }),{headers:{'content-type':'text/event-stream'}}),[sol]);
+  await unlock();
+  const debug=async(action,id)=>(await manage('debug',{action,id,confirmed:true,persist:true})).json();
+  await debug('start');
+  const res=await post({...ask,model:sol.alias,stream:true});
+  const text=await res.text();
+  assert.equal(res.status,200);
+  assert.match(text,/message_stop/);
+  const [record]=(await debug('list')).items;
+  assert.equal(record.finished,true);
+  await debug('stop');
+  const detail=await debug('read',record.id);
+  assert.equal(detail.truncated,false);
+  assert.equal(detail.upstreamResponse,wire);
+  assert.equal(detail.response,text);
+  assert.equal(cancelled,true);
+});
+
+test('Debug still withholds an unfinished upstream after a streamed API error',async t=>{
+  const wire=await streamResponse([started,textDelta,{type:'response.failed'}]).text();
+  const {post,unlock,manage}=await fixture(t,async()=>new Response(new ReadableStream({
+    start(controller){controller.enqueue(Buffer.from(wire+'data: {"password":"unfinished'))}
+  }),{headers:{'content-type':'text/event-stream'}}),[ai]);
+  await unlock();
+  const debug=async(action,id)=>(await manage('debug',{action,id,confirmed:true,persist:true})).json();
+  await debug('start');
+  const res=await post({...ask,stream:true});
+  assert.match(await res.text(),/event: error/);
+  const [record]=(await debug('list')).items;
+  const detail=await debug('read',record.id);
+  assert.equal(detail.truncated,true);
+  assert.equal(detail.upstreamResponse,undefined);
+  assert.doesNotMatch(JSON.stringify(detail),/unfinished/);
+});
+
 test('Sol keeps the probe cap and returns only visible text for JSON and streaming',async t=>{
   const sol=bind('openai','gpt-6.2-sol'), calls=[];
   const {post}=await fixture(t,async(url,opts)=>{

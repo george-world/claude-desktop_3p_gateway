@@ -137,14 +137,14 @@ export function createDebug(access, {dir,fileLimit,limit=64*1024*1024,maxEntries
     function observe(name,response){
       if(name==='upstreamResponse')record.upstreamStatus=response.status;
       if(!response.body||!records.has(record.id))return response;
-      pendingStreams++;
+      pendingStreams.add(name);
       const body=response.body.pipeThrough(new TransformStream({
         transform(chunk,controller){append(name,chunk);controller.enqueue(chunk)},
-        flush(){pendingStreams--}
+        flush(){pendingStreams.delete(name)}
       }));
       return new Response(body,{status:response.status,headers:response.headers});
     }
-    let pendingStreams=0;
+    const pendingStreams=new Set();
     return {append,observe,
       async drainError(response){
         if(!response.body)return;
@@ -159,7 +159,20 @@ export function createDebug(access, {dir,fileLimit,limit=64*1024*1024,maxEntries
         finally {clearTimeout(timeout)}
       },
       upstream(url,body){record.endpoint=url;append('upstreamRequest',body)},
-      finish(){finish(record,pendingStreams||row.outcome==='interrupted'||row.status===413)}
+      finish(){
+        // A protocol adapter stops reading at the terminal SSE event and
+        // cancels its upstream reader. That bypasses TransformStream.flush.
+        // Require a completed downstream reply and exclude any partial tail.
+        if(row.stream&&row.outcome==='ok'&&pendingStreams.size===1&&pendingStreams.has('upstreamResponse')){
+          const bytes=Buffer.concat(record.parts.get('upstreamResponse')??[]);
+          const boundary=Math.max(bytes.lastIndexOf('\n\n'),bytes.lastIndexOf('\n\r\n'));
+          if(boundary>=0){
+            record.parts.set('upstreamResponse',[bytes.subarray(0,bytes.indexOf('\n',boundary+1)+1)]);
+            pendingStreams.delete('upstreamResponse');
+          }
+        }
+        finish(record,pendingStreams.size||row.outcome==='interrupted'||row.status===413);
+      }
     };
   }
   function shutdown(){
