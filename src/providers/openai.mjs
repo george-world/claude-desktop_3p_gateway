@@ -1,4 +1,5 @@
 import { Unsupported, checkedMessage, messageStream, textContent } from './messages.mjs';
+import { lunaModels } from '../routes.mjs';
 
 const endpoint = 'https://api.openai.com/v1/responses';
 export const models = 'https://api.openai.com/v1/models';
@@ -17,7 +18,8 @@ const oneToken = {
     const messages=[];
     if (input.system!==undefined) messages.push({role:'system',content:textContent(input.system)});
     messages.push({role:'user',content:textContent(input.messages[0].content)});
-    return {model,store:false,max_completion_tokens:1,messages,temperature:input.temperature,top_p:input.top_p};
+    return {model,store:false,max_completion_tokens:1,messages,temperature:input.temperature,top_p:input.top_p,
+      ...(lunaModels.includes(model) ? {reasoning_effort:'none'} : {})};
   },
   async adapt(response) {
     const data=await response.json();
@@ -57,6 +59,9 @@ function prepare(input,model) {
   if (input.stop_sequences != null && (!Array.isArray(input.stop_sequences) || input.stop_sequences.length))
     throw new Unsupported('OpenAI Responses does not support stop sequences');
   const body = {model,store:false,input:[...history(input.messages)]};
+  // Luna defaults to medium reasoning. Desktop supplies only the visible
+  // messages and tool results, so keep these routes stateless and text-only.
+  if (lunaModels.includes(model)) body.reasoning = {effort:'none'};
   if (input.system !== undefined) body.instructions = textContent(input.system);
   if (input.max_tokens !== undefined) body.max_output_tokens = input.max_tokens;
   for (const key of ['stream','temperature','top_p']) {

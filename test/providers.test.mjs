@@ -299,17 +299,38 @@ test('removal blocks new calls immediately and preserves an already selected in-
   assert.deepEqual(calls,[['https://api.deepseek.com/anthropic/v1/messages',deep.modelId,'Bearer '+env.DEEPSEEK_API_KEY]]);
 });
 
-const ai = bind('openai','gpt-4.1-mini');
+const ai = bind('openai','gpt-6-luna');
+const luna56 = bind('openai','gpt-5.6-luna');
 const ask = {...prompt,model:ai.alias};
-test('one-token Desktop selection checks keep their exact budget and never retry on another API',async t=>{
+test('Luna selection probes disable reasoning and never increase the one-token cap',async t=>{
+  const routes=[ai,luna56];
+  const calls=[];
+  const {post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push([url,body]);
+    return Response.json({id:'chatcmpl_probe',model:body.model,
+      choices:[{finish_reason:'length',message:{role:'assistant',content:'K'}}]});
+  },routes);
+  for(const route of routes){
+    const res=await post({...ask,model:route.alias,max_tokens:1});
+    assert.equal(res.status,200);
+    assert.equal((await res.json()).model,route.modelId);
+  }
+  assert.deepEqual(calls,routes.map(({modelId})=>['https://api.openai.com/v1/chat/completions',{
+    model:modelId,store:false,max_completion_tokens:1,reasoning_effort:'none',messages:prompt.messages
+  }]));
+});
+
+test('saved GPT-4.1 Desktop selection checks keep their exact budget and never retry on another API',async t=>{
+  const saved=bind('openai','gpt-4.1-mini');
   const calls=[];
   const {post,monitor}=await fixture(t,async(url,opts)=>{
     calls.push([url,JSON.parse(opts.body),opts.headers.authorization]);
     if(calls.length===2)return new Response('private',{status:403});
     return Response.json({id:'chatcmpl_probe',model:'gpt-4.1-mini',usage:{prompt_tokens:7,completion_tokens:1},
       choices:[{finish_reason:'length',message:{role:'assistant',content:'K'}}]});
-  },[ai]);
-  const input={...ask,max_tokens:1,system:[{type:'text',text:'Probe'}],metadata:{user_id:'private'}};
+  },[saved]);
+  const input={...ask,model:saved.alias,max_tokens:1,system:[{type:'text',text:'Probe'}],metadata:{user_id:'private'}};
   const res=await post(input);
   assert.equal(res.status,200);
   const reply=await res.json();
@@ -318,7 +339,7 @@ test('one-token Desktop selection checks keep their exact budget and never retry
   assert.deepEqual(reply.usage,{input_tokens:7,output_tokens:1});
   assert.equal((await post(input)).status,403);
   const expected=['https://api.openai.com/v1/chat/completions',{
-    model:ai.modelId,store:false,max_completion_tokens:1,
+    model:saved.modelId,store:false,max_completion_tokens:1,
     messages:[{role:'system',content:'Probe'},{role:'user',content:'Test'}]
   },'Bearer '+env.OPENAI_API_KEY];
   assert.deepEqual(calls,[expected,expected]);
@@ -346,6 +367,7 @@ test('Desktop streaming defaults use standard generation and keep deferred tools
     assert.equal(body.tools[0].name,'greet');
     assert.doesNotMatch(JSON.stringify(body),/private|31999/);
     assert.deepEqual(body.thinking,route===ai ? undefined : {type:'disabled'});
+    assert.deepEqual(body.reasoning,route===ai ? {effort:'none'} : undefined);
     assert.equal(body.max_tokens ?? body.max_output_tokens,32000);
     for (const override of [
       {thinking:{type:'enabled',budget_tokens:2048}}, {thinking:{type:'adaptive'}},
@@ -357,19 +379,45 @@ test('Desktop streaming defaults use standard generation and keep deferred tools
   assert.equal(captured.length,2);
 });
 
-const base = {id:'resp_123',model:'gpt-4.1-mini-2025-04-14',status:'completed',usage:{input_tokens:23,output_tokens:8}};
+const base = {id:'resp_123',model:'gpt-6-luna',status:'completed',usage:{input_tokens:23,output_tokens:8}};
 const outputText = text => ({type:'message',role:'assistant',content:[{type:'output_text',text}]});
 const functionCall = (id,args) => ({type:'function_call',id:'fc_'+id,call_id:'call_'+id,name:'greet',arguments:args});
+test('the OpenAI add list offers account-visible Luna models while saved GPT-4.1 chats keep their routes',async t=>{
+  const saved=bind('openai','gpt-4.1-mini');
+  const oldId='gateway-e207a0787e0f5747c0b41a06936d1db8/claude-sonnet-4-5';
+  const calls=[];
+  const {post,get,unlock,manage}=await fixture(t,async(url,opts)=>{
+    if(url.endsWith('/models'))return Response.json({data:[
+      'gpt-4.1','gpt-4.1-mini','gpt-4.1-nano','gpt-5.6-luna','gpt-6-luna','gpt-6-luna','other'
+    ].map(id=>({id}))});
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    return Response.json({...base,model:body.model,output:[outputText('ok')]});
+  },[saved]);
+  await unlock();
+  const {models}=await (await manage('catalog',{provider:'openai'})).json();
+  assert.deepEqual(models.map(m=>m.id),['gpt-6-luna','gpt-5.6-luna']);
+  const edit=async(action,model)=>manage('model',{action,model,provider:'openai',
+    revision:(await get('/dashboard/data')).menu.revision,confirmed:true});
+  assert.equal((await edit('add',luna56.modelId)).status,200);
+  assert.deepEqual((await get('/v1/models')).data.map(m=>m.id),[alias,oldId,luna56.alias]);
+  for(const model of [oldId,luna56.alias])assert.equal((await post({...ask,model})).status,200);
+  assert.equal((await edit('remove',saved.modelId)).status,200);
+  assert.equal((await post({...ask,model:oldId})).status,400);
+  for(const id of ['gpt-4.1-mini','gpt-4.1-nano','gpt-4.1'])assert.equal((await edit('add',id)).status,400);
+  assert.deepEqual(calls.map(b=>[b.model,b.reasoning]),[['gpt-4.1-mini',undefined],['gpt-5.6-luna',{effort:'none'}]]);
+});
+
 test('OpenAI binds to Responses, keeps the full system and tool history and returns a Messages reply', async t => {
   const calls = [];
   const {post,monitor,get,unlock,manage} = await fixture(t,async (url,opts)=>{
     calls.push({url,auth:opts.headers.authorization,body:opts.body&&JSON.parse(opts.body),redirect:opts.redirect});
-    if (url.endsWith('/models')) return Response.json({data:[{id:'gpt-4.1-mini'},{id:'whisper-1'},{id:'other'}]});
+    if (url.endsWith('/models')) return Response.json({data:[{id:'gpt-6-luna'},{id:'whisper-1'},{id:'other'}]});
     return Response.json({...base,output:[outputText('你好'),functionCall(2,'{"name":"Lee"}')]});
   });
   await unlock();
   const models = await (await manage('catalog',{provider:'openai'})).json();
-  assert.deepEqual(models.models,[{id:'gpt-4.1-mini',name:'gpt-4.1-mini'}]);
+  assert.deepEqual(models.models,[{id:'gpt-6-luna',name:'gpt-6-luna'}]);
   const {menu} = await get('/dashboard/data');
   assert.equal((await manage('model',{provider:'openai',model:ai.modelId,action:'add',
     confirmed:true,revision:menu.revision})).status,200);
@@ -385,7 +433,7 @@ test('OpenAI binds to Responses, keeps the full system and tool history and retu
   assert.deepEqual(calls,[
     {url:'https://api.openai.com/v1/models',auth:'Bearer sk-test-o',redirect:'error',body:undefined},
     {url:'https://api.openai.com/v1/responses',auth:'Bearer sk-test-o',redirect:'error',body:{
-      model:'gpt-4.1-mini',store:false,instructions:'first\nsecond',temperature:0,max_output_tokens:64,
+      model:'gpt-6-luna',store:false,reasoning:{effort:'none'},instructions:'first\nsecond',temperature:0,max_output_tokens:64,
       input:[{role:'user',content:'Test'},{type:'function_call',call_id:'call_1',name:'greet',arguments:'{}'},
         {type:'function_call_output',call_id:'call_1',output:'ok'}],
       tools:[{type:'function',name:'greet',parameters:tool.input_schema,strict:false}],
