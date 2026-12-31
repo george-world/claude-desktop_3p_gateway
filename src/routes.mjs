@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { effortOptions } from './effort.mjs';
 
@@ -67,10 +68,45 @@ export function desktopItems(routes,{freeIndex,profiles={},efforts={}}={}) {
   });
 }
 
+function displayName(route) {
+  return route.modelId===free ? 'OpenRouter Free (non-Claude)' : names[route.provider]+' · '+route.modelId;
+}
+
+// Desktop only reads behavesAs from its explicit list. Keep the exact
+// discovery ID so an existing chat continues to reach the same provider.
+export function desktopModels(routes,picker) {
+  return desktopItems(routes,picker).map(route=>({
+    name:route.alias,labelOverride:displayName(route),behavesAs:route.definition
+  }));
+}
+
+// Reconstruct even removed routes from their labels. A user-supplied label,
+// extra field (e.g. maxEffort), unknown ID or duplicate is not ours to edit.
+export function managedModels(list) {
+  if(list===undefined)return true;
+  if(!Array.isArray(list))return false;
+  const seen=new Set();
+  for(const item of list){
+    const definition=item?.behavesAs;
+    if(!definitions.includes(definition)||typeof item.labelOverride!=='string')return false;
+    let route=defaultRoute;
+    if(item.labelOverride!==displayName(defaultRoute)){
+      const [label,id]=item.labelOverride.split(' · ');
+      const provider=Object.keys(names).find(key=>names[key]===label);
+      try{route=bind(provider,id)}catch{return false}
+    }
+    if(seen.has(route.alias)||!isDeepStrictEqual(item,{
+      name:desktopId(route,definition),labelOverride:displayName(route),behavesAs:definition
+    }))return false;
+    seen.add(route.alias);
+  }
+  return !list.length||seen.has(alias);
+}
+
 export function discovery(routes,picker) {
   return desktopItems(routes,picker).map(route => ({
     id:route.alias,
-    display_name:route.modelId===free ? 'OpenRouter Free (non-Claude)' : names[route.provider]+' · '+route.modelId,
+    display_name:displayName(route),
     type:'model', created_at:'2026-01-01T00:00:00Z'
   }));
 }

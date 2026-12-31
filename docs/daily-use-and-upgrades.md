@@ -68,13 +68,13 @@ Only one active gateway profile for the current mode may match. Legacy mode look
 
 1. Select **Choose folder…**. Browse to the folder containing `_meta.json` and the profile JSON files, or copy the full path first. In the folder picker, click the address bar (Ctrl+L), paste the path (Ctrl+V) and press Enter. Confirm with **Select folder**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
 2. Check for **Selected manually**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
-3. Choosing a folder only validates it. To apply the port, quit Claude and select **Update address**, or start the gateway again with Claude closed.
+3. Choosing a folder only validates it. Quit Claude and select **Sync to Desktop** for a managed model list or **Update address** for a port-only change. You can also restart the gateway with Claude closed.
 4. If the folder moves, select it again. **Use auto-detection** removes the saved preference and scans again without writing to Claude. The next sync or new gateway startup uses the detected folder.
 
 ### Sync the Claude Desktop address
 
 1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **Stop gateway** in the old dashboard and double-click the updated launcher.
-2. Each new gateway checks the applied profile for its mode on Windows. If the address needs updating, quit Claude and select **Update address**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
+2. Each new gateway checks the applied profile for its mode on Windows. If necessary, quit Claude and select **Update address** or **Sync to Desktop**. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
 3. After the address matches, the warning disappears and **Connection settings** collapses. Expand it to check the address before reopening Claude. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
 4. For unsupported layouts or an inactive profile, use **Copy address** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **Download setup template** for a new profile only. The download includes the actual listening port and, for multi-provider installations, the absolute helper path. It contains no credentials.
 
@@ -87,7 +87,8 @@ Only one active gateway profile for the current mode may match. Legacy mode look
 - **Reorder models.** Use the up and down arrows to the left of each model. The default stays pinned at the top.
 - **Refresh prices.** The gateway looks up added OpenRouter models, up to four at a time. It skips OpenRouter Free and direct models. Public price requests use no key. Catalog and price requests trigger no inference.
 - **Check timestamps.** Each row shows the local time of the last successful quote. The browser stores prices and timestamps. A failed lookup leaves the previous values intact and other rows can still update. Refresh after changing browsers or clearing site data. Price changes require no restart.
-- **Update the model picker.** After changing the model list, order, default or profiles, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
+- **Update the model picker.** After changing the model list, order, default or profiles, keep the gateway running and choose **File → Quit** in Claude. With a managed **Claude-Gateway** profile, wait for **Models synced** in the dashboard before reopening Desktop. Check the menu, then dismiss the restart reminder. The original **OpenRouter-Free** profile continues to use discovery.
+- **Adjust reasoning in Desktop.** Choose **Models → Edit → Follow Claude Desktop** on a compatible profile. In Desktop, click the model name beside the prompt and choose **Effort**. See [multi-provider setup] for supported levels, costs and custom lists.
 
 ### Set reasoning effort
 

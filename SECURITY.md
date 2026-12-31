@@ -29,7 +29,9 @@ On Windows, startup and **Update address** check the applied **OpenRouter-Free**
 
 The Windows picker supplies the folder directly to the local gateway. The dashboard shows the full path of the verified folder for both automatic and manual selection. Redact it before sharing screenshots if it includes a username. The local preference file `config/desktop.local.json` contains only the chosen directory and is excluded from Git and the distribution. Multiple valid matches block automatic updates. An invalid saved directory blocks sync until you choose another folder or reset detection.
 
-The gateway accepts only a unique active gateway profile on IPv4 loopback at 6868 or 38681–38780. Both modes recognize static credentials. Multi-provider mode also recognizes helper scripts. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. Only the port digits change. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path or destination.
+The gateway accepts only a unique active gateway profile on IPv4 loopback at 6868 or 38681–38780. Both modes recognize static credentials. Multi-provider mode also recognizes helper scripts. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path, destination or model list.
+
+Legacy sync changes only the port digits. For **Claude-Gateway**, startup and saved model edits also sync the ordered `inferenceModels` list generated from saved routes. If Claude is running, a pending list update retries after exit. Existing lists must be empty or match the generated route IDs, labels and definitions, including the Free entry. Custom lists and extra fields such as effort caps are preserved.
 
 ## Private reports
 

@@ -8,6 +8,7 @@ import { bridge } from '../src/free-bridge.mjs';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { desktopManager, syncDesktop } from '../src/desktop.mjs';
+import { bind, desktopModels } from '../src/routes.mjs';
 import { randomUUID } from 'node:crypto';
 
 // Deliberately include CRLF, an escaped placeholder and an integer beyond
@@ -141,6 +142,73 @@ test('multi-provider sync updates only the active Claude-Gateway helper profile'
   assert.deepEqual(JSON.parse(await readFile(index)),meta);
   await writeFile(active,helper.replace('helper-script','interactive'));
   assert.equal((await manage(38688)).status,'manual');
+});
+
+async function modelProfile(t){
+  const {dir,meta,raw}=await fixture(t);
+  const library=join(dir,'Claude-3p','configLibrary');
+  await mkdir(library,{recursive:true});
+  const file=join(library,meta.appliedId+'.json');
+  const index=join(library,'_meta.json');
+  await writeFile(index,JSON.stringify({...meta,entries:[{id:meta.appliedId,name:'Claude-Gateway'}]}));
+  const original=raw.replace(':6868',':38681').replace('"static"','"helper-script"')
+    .replace('"inferenceGatewayApiKey"','"inferenceCredentialHelper"');
+  await writeFile(file,original);
+  const manage=running=>desktopManager({env:{APPDATA:dir},preference:join(dir,'prefs.json'),running,multi:true});
+  return {file,index,original,manage};
+}
+
+test('Desktop mappings wait for exit, preserve unrelated bytes and update only the managed list',async t=>{
+  const {file,original,manage}=await modelProfile(t);
+  const read=()=>readFile(file,'utf8');
+  const sol=bind('openai','gpt-6.2-sol'),luna=bind('openai','gpt-5.6-luna'),flash=bind('deepseek','deepseek-flash');
+  const profiles={[sol.alias]:['claude-sonnet-5-6'],[luna.alias]:['claude-haiku-5-5'],[flash.alias]:['claude-haiku-5-5']};
+  const models=desktopModels([sol,luna,flash],{profiles});
+  assert.deepEqual(models.map(m=>[m.labelOverride,m.behavesAs]),[
+    ['OpenRouter Free (non-Claude)','claude-sonnet-4-5'],['OpenAI · gpt-6.2-sol','claude-sonnet-5-6'],
+    ['OpenAI · gpt-5.6-luna','claude-haiku-5-5'],['DeepSeek · deepseek-flash','claude-haiku-5-5']]);
+  assert.equal(new Set(models.map(m=>m.name)).size,4);
+  const open=manage(async()=>true),closed=manage(async()=>false);
+  assert.equal((await open(38681,'sync','en',models)).models,'pending');
+  assert.equal((await closed(38681,'auto','en',models)).models,'ready');
+  assert.equal(await read(),original);
+  const result=await closed(38681,'sync','en',models);
+  assert.equal(result.status,'updated');
+  assert.equal(result.models,'synced');
+  assert.equal(JSON.stringify(result).includes('opaque-test'),false);
+  const written=await read();
+  assert.deepEqual(JSON.parse(written).inferenceModels,models);
+  assert.ok(written.includes('9007199254740993'));
+  assert.ok(written.includes('opaque-test\\u0031'));
+  assert.equal((await open(38681,'sync','en',models)).status,'matched');
+  assert.equal(await read(),written);
+  const next=desktopModels([flash,sol],{freeIndex:1,profiles});
+  await writeFile(file,written.replace(JSON.stringify(models),JSON.stringify(models,null,2)));
+  assert.equal((await closed(38689,'sync','en',next)).status,'updated');
+  assert.deepEqual(JSON.parse(await read()),{...JSON.parse(original.replace(':38681',':38689')),inferenceModels:next});
+  assert.ok((await read()).includes('9007199254740993'));
+});
+
+test('model sync leaves manual entries, custom labels, caps and concurrent changes intact',async t=>{
+  const {file,index,original,manage}=await modelProfile(t);
+  const models=desktopModels([bind('openai','gpt-6.2-sol')]);
+  const closed=manage(async()=>false);
+  for(const list of [['my-model'],[{name:'user',behavesAs:'claude-sonnet-5'}],
+    [{...models[0],maxEffort:'low'}],[models[0],{...models[1],labelOverride:'Private label'}],
+    [{...models[0],behavesAs:'claude-opus-5'}]]){
+    const before=JSON.stringify({...JSON.parse(original),inferenceModels:list});
+    await writeFile(file,before);
+    const result=await closed(38681,'sync','en',models);
+    assert.equal(result.models,'custom');
+    assert.equal(await readFile(file,'utf8'),before);
+  }
+  for(const path of [file,index]){
+    await writeFile(file,original);
+    let checks=0;
+    const raced=manage(async()=>{if(++checks===2)await writeFile(path,(await readFile(path,'utf8'))+' ');return false});
+    assert.equal((await raced(38681,'sync','en',models)).status,'changed');
+    assert.equal(await readFile(file,'utf8'),original+(path===file?' ':''));
+  }
 });
 
 // Exercise the real CMD launcher without WScript, a browser or the live port.

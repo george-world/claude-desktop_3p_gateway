@@ -63,7 +63,7 @@ Run `npm run check:providers` to check the presence of keys offline. The result 
 
 1. Download **Gateway → Connection settings → Download setup template**. The generated `Claude-Gateway.json` contains the current loopback address and an absolute helper path. Keep the installation in place. The bundled `OpenRouter-Free.json` is for the old workflow.
 2. Follow [Windows setup] to open **Configure Third-Party Inference**. Import the new file as **Claude-Gateway**. Keep the old profile. Check **Gateway**, **Helper script**, **bearer**, and the full local path to `scripts\gateway-token.cmd`. Use a trusted directory and verify the script before allowing it to run. The helper reads only `CLAUDE_GATEWAY_TOKEN` and prints it to Desktop. Never run the helper to inspect its output. [[S5]]
-3. Leave **Model discovery** on, **Model list** empty and **Always start with the default model** on. **Test model discovery** lists local route IDs. **Test connection** can send a real inference request to the first entry. Apply the changes and restart Claude Desktop. [[S6]] [[S7]]
+3. Keep the imported **Model list** and **Always start with the default model**. The first entry is the default. Each alias has a display label and a `behavesAs` profile for Desktop's controls. This explicit list takes precedence over discovery. **Test connection** can send a real inference request. Apply the changes and restart Claude Desktop. [[S6]] [[S7]]
 4. Check for your chosen default in a new chat. The initial default is **OpenRouter Free (non-Claude)**. Look for the models you added, such as **OpenAI · gpt-6-luna**, **OpenAI · gpt-5.6-luna** and **DeepSeek · deepseek-flash**. The provider prefix identifies the billing channel. If Desktop omits labels or shows indistinguishable names, stop before sending paid requests.
 
 If the helper cannot run, Desktop also accepts a static local gateway token. This stores another copy in Desktop. Use only the local token for that profile. Keep provider credentials in the gateway environment.
@@ -90,9 +90,21 @@ If the helper cannot run, Desktop also accepts a static local gateway token. Thi
 | DeepSeek Flash | Haiku 5.5, 1M | Off | Low, High or Max, or Off. Desktop Medium and Extra map to High. The upstream window is 1M tokens. Forced client tools are unavailable while thinking is enabled. [[S4]] [[S16]] [[S17]] |
 | GPT-6.2 Sol | Sonnet 5.6, 1M | Provider default | Low, Medium, High, Extra or Max. Reasoning cannot be turned off. The 1.05M window allows at most 922K input tokens. [[S12]] [[S18]] |
 
-A fixed setting overrides Desktop on that route. **Follow Claude Desktop** reads the request's `output_config.effort`. A missing level uses the initial setting. A disabled thinking switch selects Off where available. One-token selection checks keep the initial behavior. OpenAI Responses uses `reasoning.effort`, while DeepSeek and OpenRouter use Messages fields. To verify a request, start Debug and inspect **Gateway and provider** in JSON view. Stop capture when finished.
+### Change effort in Claude Desktop
+
+1. In **Models → Edit**, choose a compatible Desktop profile and **Follow Claude Desktop**. Save. A fixed level or **Off** overrides any level shown in Desktop for that route.
+2. On Windows, gateway startup and saved menu edits sync the active **Claude-Gateway** profile. If the dashboard asks you to quit Claude, use **File → Quit**, keep the gateway running and wait for **Models synced** before reopening Claude. Changing only the gateway's effort setting applies immediately.
+3. In Claude, select a model beside the prompt, then open its menu again and select **Effort**. Sonnet 5.6 and Haiku 5.5 offered Low, Medium, High, Extra and Max on our test installation. Sonnet 4.5 offered an **Extended** switch. Desktop support depends on the client version. [[S7]]
+
+The gateway generates `inferenceModels` in menu order with each route's exact `name`, `labelOverride` and `behavesAs`. These are compatibility settings for non-Claude providers. They do not change the upstream model. To keep an existing hand-written list, leave it in place. To switch to automatic sync, back it up, clear **Model list** in Claude's settings, quit Claude and select **Gateway → Connection settings → Scan again → Sync to Desktop**. A manually selected folder must still point to the active profile. [[S6]] [[S7]]
+
+**Follow Claude Desktop** reads the request's `output_config.effort`. A missing level uses the initial setting. A disabled thinking switch selects Off where available. One-token selection checks keep the initial behavior. OpenAI Responses uses `reasoning.effort`, while DeepSeek and OpenRouter use Messages fields. To verify a request, start Debug and inspect **Gateway and provider** in JSON view. Stop capture when finished.
+
+**Cost note.** Desktop can send separate helper requests to a Haiku alias, including when another model is selected. A free default keeps new chats on Free, but it cannot prevent independent requests from Desktop to paid aliases. **Off** disables reasoning where supported. Normal input and output can still be billed.
 
 ## Desktop verification
+
+On Windows with Claude Desktop 20.10192.1 and an isolated loopback gateway, adding `behavesAs` to the existing prefixed aliases exposed Effort on Sonnet 5.6 and Haiku 5.5. Two turns in the same Sonnet 5.6 session sent `xhigh` and then `low` with adaptive thinking. This test used simulated replies and no provider keys.
 
 In a Windows Desktop test with simulated upstreams, switching between the two Luna models in the same chat worked in both directions. Each simulated one-token limit produced a truncated message. The next chat request reached the selected model. A separate live GPT-6 Luna test streamed a function call and returned text after receiving the tool result. GPT-5.6 Luna was checked live only at the one-token limit. Its full replies were simulated.
 

@@ -14,7 +14,7 @@ import { credentials, childEnvironment } from './credentials.mjs';
 import { createDebug } from './debug.mjs';
 import { effortOptions, requestEffort } from './effort.mjs';
 
-import { alias, bind, concreteModel, definitions, desktopItems, discovery, editOrder, entries, loadRoutes, ordered, resolveRoute, saveRoutes } from './routes.mjs';
+import { alias, bind, concreteModel, definitions, desktopItems, desktopModels, discovery, editOrder, entries, loadRoutes, ordered, resolveRoute, saveRoutes } from './routes.mjs';
 export { alias, loadPicker } from './routes.mjs';
 import * as openrouter from './providers/openrouter.mjs';
 import * as deepseek from './providers/deepseek.mjs';
@@ -56,17 +56,36 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     task.then(() => background.delete(task), () => background.delete(task));
     return task;
   }
-  let syncing, verifying=false, desktopVersion=0;
+  let syncing, retry, queued=false, picking=false, verifying=false, desktopVersion=0;
+  const mappings=()=>access.multi&&!picker.error?desktopModels(routes(),picker):undefined;
+  function reportDesktop(result){
+    if(JSON.stringify(service.desktop)===JSON.stringify(result))return;
+    service.desktop=result;
+    // Refresh other tabs without including the directory in response headers.
+    desktopVersion++;
+  }
   // Use the listening port for startup and retries. Ignore client-supplied addresses.
   function updateDesktop(action='sync',language){
-    syncing=sync(server.address().port,action,language).then(result=>{
-      if(!result.notice){
-        service.desktop=result;
-        // Refresh other tabs on folder changes without including the path in response headers.
-        desktopVersion++;
-      }
+    clearTimeout(retry);
+    const args=[server.address().port,action,language];
+    if(access.multi)args.push(mappings());
+    picking=action==='choose';
+    syncing=sync(...args).catch(()=>({status:'manual'})).then(result=>{
+      if(!result.notice&&!queued)reportDesktop(result);
       return result;
-    }).finally(()=>{syncing=null});
+    }).finally(()=>{
+      syncing=null;
+      picking=false;
+      if(closing||!server.listening)return;
+      // A running Desktop can rewrite its settings on exit. Retry only
+      // pending mappings and always re-read the most recent saved order.
+      if(queued){
+        queued=false;
+        updateDesktop();
+      }else if(service.desktop?.models==='pending'){
+        retry=setTimeout(()=>{if(!closing&&server.listening)updateDesktop()},3000).unref();
+      }
+    });
     return syncing;
   }
   // Duration and HTTP status are frozen before this step. Metadata enrichment
@@ -160,14 +179,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (!['stop','restart','sync','choose','auto'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
           // A tab can outlive its process and reconnect to the same port after a restart.
           if (selection.instance !== service.instance) return fail(409,'Gateway changed');
-          if (syncing) return fail(409,'Gateway busy');
+          if (syncing || writing) return fail(409,'Gateway busy');
           if (['sync','choose','auto'].includes(action)){
             if(!sync)return fail(400,'Sync unavailable');
             return json(200,await updateDesktop(action,selection.language==='zh-CN'?'zh-CN':'en'));
           }
           // Finish active inference and menu edits normally. Only optional lookups can
           // be interrupted safely once the response has been forwarded.
-          if (messages || writing) return fail(409,'Gateway busy');
+          if (messages) return fail(409,'Gateway busy');
           closing = true;
           debug.stop();
           // Register before draining in case the browser closes the tab mid-stop.
@@ -194,7 +213,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         const define=selection.action==='definition';
         if ((add||replace||changeDefault||define) && selection.confirmed !== true) return fail(400,'Confirmation required');
         if ((changeDefault||replace) && access.multi && !access.configured[provider]) return fail(400,'Provider unavailable');
-        if (writing || selection.revision !== revision) return fail(409,'Menu changed');
+        if (writing || picking || selection.revision !== revision) return fail(409,'Menu changed');
         const current = ordered(routes(),picker.freeIndex);
         const profiles={...picker.profiles};
         const efforts={...picker.efforts};
@@ -245,6 +264,13 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         try {
           await saveRoutes(picker,next.filter(r=>r.alias!==alias),next.findIndex(r=>r.alias===alias),profiles,efforts);
           revision = randomUUID();
+          // The menu is durable. Never tie the save response to a slow OS
+          // process check, and coalesce multiple edits during that check.
+          if(sync&&access.multi){
+            reportDesktop({...service.desktop,status:'syncing',models:'syncing'});
+            if(syncing)queued=true;
+            else updateDesktop();
+          }
           return json(200,menu());
         } catch { return fail(500,'Cannot save model list'); }
         finally { writing=false; }
@@ -261,14 +287,15 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         if (path === '/dashboard/config') {
-          // A fixed inferenceModels list overrides discovery. New chats start with the first local model.
+          // Managed profiles use the same ordered mappings as automatic sync.
+          // Legacy installations continue to use discovery.
           const profile = access.multi ? 'Claude-Gateway' : 'OpenRouter-Free';
           res.setHeader('Content-Disposition','attachment; filename="'+profile+'.json"');
           return json(200,{
             inferenceProvider:'gateway', inferenceCredentialKind:access.multi?'helper-script':'static',
             ...(access.multi ? {inferenceCredentialHelper:fileURLToPath(new URL('../scripts/gateway-token.cmd',import.meta.url))} : {}),
             inferenceGatewayBaseUrl:'http://'+req.headers.host, inferenceGatewayAuthScheme:'bearer',
-            alwaysStartWithDefaultModel:true
+            alwaysStartWithDefaultModel:true, inferenceModels:mappings()
           });
         }
         if (path === '/dashboard/price') {
@@ -439,6 +466,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     }
   });
   server.once('close',debug.stop);
+  server.once('close',()=>clearTimeout(retry));
   if(sync)server.once('gatewayReady',updateDesktop);
   else service.desktop={status:'unsupported'};
   return server;

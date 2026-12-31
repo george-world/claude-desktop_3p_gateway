@@ -76,7 +76,10 @@ function notice(message){
   }catch{text=t('restartChanged')}
  }
  $('restartText').textContent=text;
- $('restart').hidden=!message;
+ showRestart(data.service?.desktop?.models);
+}
+function showRestart(models){
+ $('restart').hidden=!lastNotice||Boolean(models&&models!=='synced');
 }
 try{notice(localStorage.getItem(restartKey))}catch{}
 window.addEventListener('storage',e=>{if(e.key===restartKey)notice(e.newValue)});
@@ -637,6 +640,9 @@ $('reviewSettings').onclick=()=>{
 function showDesktop(info){
  $('connection').hidden=false;
  const state=info.desktop;
+ const models=state?.models;
+ $('modelSync').hidden=models!=='synced';
+ showRestart(models);
  $('portMode').textContent=info.defaultPort&&Number(location.port)!==info.defaultPort?t('fallbackPort'):'';
  // A matching local address does not verify upstream connectivity or credentials.
  const messages={
@@ -650,17 +656,21 @@ function showDesktop(info){
   unsupported:[t('verify'),t('verifyHint')]
  };
  // Preserve manual expansion until the issue changes.
- const issue=!info.defaultPort?'legacy':messages[state?.status]?state.status:'';
+ if(models==='pending')messages.pending=[t('modelsPending'),t('waitForSync')];
+ if(models==='ready')messages.ready=[t('modelsReady'),t('syncAfterQuit')];
+ if(models==='custom'&&!messages[state.status])messages[state.status]=[t('customModels'),t('keepCustom')];
+ const issue=!info.defaultPort?'legacy':messages[state?.status]?state.status+':'+(models||''):'';
  if(issue!==lastIssue){expandSettings(Boolean(issue));lastIssue=issue}
  $('toggleSettings').classList.toggle('warn',Boolean(issue));
  const matched=['matched','updated'].includes(state?.status);
- const [title,hint]=info.defaultPort?messages[state?.status]||[t(matched?'matched':'checkingAddress'),'']:[t('upgrade'),t('upgradeHint')];
+ const [title,hint]=info.defaultPort?messages[state?.status]||[t(matched?'matched':'checkingAddress'),models==='synced'?t('modelsSynced'):'']:[t('upgrade'),t('upgradeHint')];
  $('setupIssue').textContent=issue?profileText(title):'';
  $('setupAlert').hidden=!issue||!$('service').hidden;
  $('desktopState').textContent=profileText(title);
  $('desktopHint').textContent=profileText(hint);
  $('desktopState').classList.toggle('warn',Boolean(issue));
  $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
+ $('syncDesktop').textContent=t(models&&models!=='custom'?'syncProfile':'updateAddress');
  $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting||admin.locked();
  $('library').hidden=!state?.mode;
  $('libraryMode').textContent=state?.mode==='custom'?t('customFolder'):t('autoFolder');
@@ -671,14 +681,15 @@ function showDesktop(info){
 }
 // The native picker owns the filesystem path. Allow extra time for user input.
 async function desktopAction(action){
- if(action==='sync'&&!confirm(profileText(t('syncConfirm',{url:location.origin}))))return;
+ const models=data.service.desktop.models;
+ if(action==='sync'&&!confirm(profileText(t(models&&models!=='custom'?'syncProfileConfirm':'syncConfirm',{url:location.origin}))))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
  const note=$('libraryNotice');
  note.textContent=action==='choose'?t('chooseHint'):'';
  submitting=true;
  serviceState(action==='sync'?t('updating'):action==='choose'?t('choosing'):t('searching'));
  try{
-  const res=await admin.post('service',{action,instance:data.service.instance,confirmed:true,language:locale},action==='choose'?130000:15000);
+  const res=await admin.post('service',{action,instance:data.service.instance,confirmed:true,language:locale},action==='choose'?130000:35000);
   if(res.status===409){note.textContent=t('busy');return}
   if(!res.ok)throw Error();
   const result=await res.json();
@@ -794,6 +805,7 @@ async function refresh(){
   $('connection').hidden=true;
   $('setupIssue').textContent='';
   $('setupAlert').hidden=true;
+  $('modelSync').hidden=true;
   $('live').textContent=label;
   $('live').classList.add('offline');
   $('serviceNote').textContent=restarting?t('waitingRestart'):

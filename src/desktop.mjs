@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { childEnvironment } from './credentials.mjs';
 import { legacyPort, managedPort } from './ports.mjs';
+import { managedModels } from './routes.mjs';
 
 const run = promisify(execFile);
 // Check the client end of this still-open loopback connection. Neither a
@@ -31,12 +32,23 @@ export async function sameWindowsUser(socket,signal){
   return stdout==='matched'&&!socket.destroyed;
 }
 
+let lastClaudePid;
 async function desktopRunning(){
-  // Fail closed if process detection fails. A CLI with the same executable name also blocks updates.
-  const {stdout}=await run(join(process.env.SystemRoot,'System32','tasklist.exe'),
-    ['/FO','CSV','/NH'],{windowsHide:true,timeout:5000,env:childEnvironment()});
-  if(!/^"[^"]+","\d+"/m.test(stdout))throw Error();
-  return /^"claude\.exe",/im.test(stdout);
+  // Signal 0 only checks existence. A cached PID can delay an update, never
+  // authorize one. Confirm absence with a fresh Windows query before writing.
+  if(lastClaudePid){
+    try{process.kill(lastClaudePid,0);return true}catch{lastClaudePid=undefined}
+  }
+  // A CLI with the same executable name also blocks updates. Avoid listing
+  // every process on each retry, and fail closed on a missing/invalid result.
+  const script=`$ErrorActionPreference='Stop'
+    $matchesByName=[Diagnostics.Process]::GetProcessesByName('claude')
+    if($matchesByName.Length){[Console]::Write($matchesByName[0].Id)}else{[Console]::Write('0')}`;
+  const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:15000,env:childEnvironment()});
+  if(!/^\d+$/.test(stdout))throw Error();
+  lastClaudePid=Number(stdout);
+  return lastClaudePid!==0;
 }
 
 // Bound reads before parsing. A hard-linked file might also be used outside
@@ -80,18 +92,39 @@ async function inspect(library,multi=false){
     const fields=[...text.matchAll(/"inferenceGatewayBaseUrl"\s*:\s*"http:\/\/127\.0\.0\.1:(\d+)"/g)];
     if(fields.length!==1 || Number(fields[0][1])!==old)return {status:'manual'};
     const pos=fields[0].index+fields[0][0].length-1-fields[0][1].length;
-    return {library,index,meta,file,bytes,text,pos,old,length:fields[0][1].length};
+      return {library,index,meta,file,bytes,text,pos,old,length:fields[0][1].length,models:profile.inferenceModels};
   }catch(error){return {status:error.code==='ENOENT'?'missing':'manual'};}
 }
 
-async function applyPort(port,profile,running){
+// Only generated lists contain these flat, bracket-free strings. Edit the
+// exact array span so escapes, secrets and large numbers elsewhere survive.
+function replaceModels(text,models) {
+  const before=JSON.parse(text);
+  const value=JSON.stringify(models);
+  let next;
+  if(!Object.hasOwn(before,'inferenceModels')){
+    const end=text.lastIndexOf('}');
+    next=text.slice(0,end)+',"inferenceModels":'+value+text.slice(end);
+  }else{
+    const fields=[...text.matchAll(/"inferenceModels"\s*:\s*/g)];
+    if(fields.length!==1)throw Error();
+    const start=fields[0].index+fields[0][0].length;
+    const end=text.indexOf(']',start)+1;
+    if(!isDeepStrictEqual(JSON.parse(text.slice(start,end)),before.inferenceModels))throw Error();
+    next=text.slice(0,start)+value+text.slice(end);
+  }
+  if(!isDeepStrictEqual(JSON.parse(next),{...before,inferenceModels:models}))throw Error();
+  return next;
+}
+
+async function applyProfile(port,profile,running,models){
   if(profile.status)return {status:profile.status};
   const {library,index,meta,file,bytes,text,pos,old,length}=profile;
-  // A matching profile requires no write and can be checked while Claude is open.
-  if(old===port)return {status:'matched',port};
+  if(old===port&&!models)return {status:'matched',port};
   try{
-    const next=text.slice(0,pos)+port+text.slice(pos+length);
-    if(JSON.parse(next).inferenceGatewayBaseUrl!=='http://127.0.0.1:'+port)return {status:'manual'};
+    let next=text.slice(0,pos)+port+text.slice(pos+length);
+    if(models)next=replaceModels(next,models);
+    if(Buffer.byteLength(next)>1024*1024||JSON.parse(next).inferenceGatewayBaseUrl!=='http://127.0.0.1:'+port)return {status:'manual'};
     if(await running())return {status:'pending',port:old};
     // Claude can start or change profiles while we stage the edit. Recheck
     // both the active profile index and its exact bytes just before rename.
@@ -144,7 +177,7 @@ async function detect(env,multi){
 // Return only status and port. Never expose profile contents, parser errors or credentials.
 export async function syncDesktop(port,library,running=desktopRunning){
   if(!managedPort(port))return {status:'unsupported'};
-  return applyPort(port,await inspect(library),running);
+  return applyProfile(port,await inspect(library),running);
 }
 
 // Use the Windows file dialog in folder mode. The browser cannot provide a filesystem path.
@@ -233,7 +266,7 @@ export function desktopManager({
   pick=pickLibrary, running=desktopRunning, multi=false
 }={}){
   let current;
-  return async (port,action='sync',language='en')=>{
+  return async (port,action='sync',language='en',models)=>{
     if(!managedPort(port)||(!env.LOCALAPPDATA&&!env.APPDATA))return {status:'unsupported'};
     let mode='auto';
     try{
@@ -268,8 +301,12 @@ export function desktopManager({
       if(profile.status)return {mode,status:profile.status};
       // Choosing a folder or rescanning only reports readiness. The sync action
       // performs the additional running-process and file consistency checks.
-      const result=action==='sync'?await applyPort(port,profile,running):
-        {status:profile.old===port?'matched':'ready',port:profile.old};
+      const map=multi&&models?.length;
+      const custom=map&&!managedModels(profile.models);
+      const changed=map&&!custom&&!isDeepStrictEqual(profile.models,models);
+      const result=action==='sync'?await applyProfile(port,profile,running,changed?models:undefined):
+        {status:profile.old===port&&!changed?'matched':'ready',port:profile.old};
+      if(map)result.models=custom?'custom':!changed||result.status==='updated'?'synced':result.status;
       return {mode,library:current,...result};
     }catch{
       if(action==='choose')return {notice:'saveError'};

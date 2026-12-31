@@ -12,12 +12,13 @@ import { bind } from '../src/routes.mjs';
 const token = 'desktop-test-1234567890-'.repeat(2);
 const env = {CLAUDE_GATEWAY_TOKEN:token,OPENROUTER_API_KEY:'sk-or-unique',OPENAI_API_KEY:'sk-test-o',DEEPSEEK_API_KEY:'sk-test-d'};
 const free = {model:alias,messages:[]};
-async function fixture(t, send, routes = [], vars = env) {
+async function fixture(t, send, routes = [], vars = env, sync = null) {
   const dir = await mkdtemp(join(tmpdir(),'gateway-test-'));
   const monitor = await createMonitor(dir);
   const picker = {routes};
-  const server = bridge(send,null,monitor,picker,null,credentials(picker,vars)).listen(0,'127.0.0.1');
+  const server = bridge(send,null,monitor,picker,sync,credentials(picker,vars)).listen(0,'127.0.0.1');
   await once(server,'listening');
+  if(sync)server.emit('gatewayReady');
   t.after(async () => {
     server.closeAllConnections();
     await new Promise(done=>server.close(done));
@@ -46,6 +47,98 @@ async function fixture(t, send, routes = [], vars = env) {
   };
   return {get,post,manage,unlock,monitor,dir};
 }
+
+test('Dashboard model writes and the keyless template use the same ordered Desktop mappings',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'),luna=bind('openai','gpt-5.6-luna');
+  const calls=[];
+  const sync=async(port,action,lang,models)=>{
+    assert.equal(action,'sync');
+    calls.push(models);
+    return {status:'updated',models:'synced',port};
+  };
+  const {get,manage,unlock}=await fixture(t,async()=>assert.fail(),[sol,luna],env,sync);
+  await unlock();
+  let {menu}=await get('/dashboard/data');
+  const check=async()=>{
+    const config=await get('/dashboard/config');
+    const catalog=await get('/v1/models');
+    assert.equal(config.alwaysStartWithDefaultModel,true);
+    assert.equal(config.inferenceGatewayApiKey,undefined);
+    assert.deepEqual(config.inferenceModels,menu.items.map((item,i)=>({
+      name:catalog.data[i].id,labelOverride:catalog.data[i].display_name,behavesAs:item.definition})));
+    assert.deepEqual(calls.at(-1),config.inferenceModels);
+  };
+  await check();
+  for(const [action,route,extra] of [
+    ['definition',sol,{definition:'claude-sonnet-5-6',effort:'desktop'}],
+    ['up',luna],['default',sol],['default',{provider:'openrouter',modelId:'openrouter/free'}],
+    ['remove',luna],['add',{provider:'openrouter',modelId:'vendor/a:free'}]
+  ]){
+    const response=await manage('model',{action,provider:route.provider,model:route.modelId,
+      revision:menu.revision,confirmed:true,...extra,inferenceModels:[{name:'ignored'}]});
+    assert.equal(response.status,200);
+    menu=await response.json();
+    await check();
+  }
+  assert.equal(calls.length,7);
+  assert.equal(calls.at(-1)[0].name,alias);
+});
+
+test('slow Desktop checks do not hold up Dashboard saves or publish a stale success',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'),luna=bind('openai','gpt-5.6-luna');
+  const first=Promise.withResolvers(),last=Promise.withResolvers();
+  const calls=[];
+  const sync=async(port,action,language,models)=>{
+    calls.push(models);
+    if(calls.length===1)await first.promise;
+    else last.resolve(models);
+    return {status:'updated',models:'synced',port};
+  };
+  const {get,manage,unlock}=await fixture(t,async()=>assert.fail(),[sol,luna],env,sync);
+  await unlock();
+  let {menu}=await get('/dashboard/data');
+  const timeout=setTimeout(()=>first.resolve(),5000);
+  t.after(()=>clearTimeout(timeout));
+  try{
+    for(const change of [{action:'up',model:luna.modelId},{action:'remove',model:sol.modelId}]){
+      const response=await manage('model',{...change,provider:'openai',revision:menu.revision,confirmed:true});
+      assert.equal(response.status,200);
+      menu=await response.json();
+    }
+    assert.equal(calls.length,1);
+    assert.equal((await get('/dashboard/data')).service.desktop.models,'syncing');
+  }finally{first.resolve()}
+  assert.deepEqual((await last.promise).map(m=>m.name),[alias,luna.alias]);
+  assert.equal((await get('/dashboard/data')).service.desktop.models,'synced');
+});
+
+test('retry queued mappings after Desktop exits with the latest saved order and definition',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'),luna=bind('openai','gpt-5.6-luna');
+  let running=true;
+  const synced=Promise.withResolvers();
+  const sync=async(port,action,lang,models)=>{
+    if(running)return {status:'pending',models:'pending',port};
+    synced.resolve(models);
+    return {status:'updated',models:'synced',port};
+  };
+  const {get,manage,unlock}=await fixture(t,async()=>assert.fail(),[sol,luna],env,sync);
+  await unlock();
+  let {menu}=await get('/dashboard/data');
+  for(const change of [{action:'up',model:luna.modelId},
+    {action:'definition',model:sol.modelId,definition:'claude-sonnet-5-6',effort:'desktop'}]){
+    const response=await manage('model',{...change,provider:'openai',revision:menu.revision,confirmed:true});
+    assert.equal(response.status,200);
+    menu=await response.json();
+  }
+  assert.equal((await get('/dashboard/data')).service.desktop.models,'pending');
+  running=false;
+  const timeout=setTimeout(()=>synced.reject(Error('No automatic retry')),9000);
+  t.after(()=>clearTimeout(timeout));
+  const models=await synced.promise;
+  assert.deepEqual(models.map(m=>m.name),[alias,luna.alias,menu.items[2].alias]);
+  assert.equal(models[2].behavesAs,'claude-sonnet-5-6');
+  assert.equal((await get('/dashboard/data')).service.desktop.models,'synced');
+});
 
 test('multi-provider mode requires a local bearer, pairs edits, and never forwards it to OpenRouter', async t => {
   const calls = [];
