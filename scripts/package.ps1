@@ -12,7 +12,7 @@ $files = @(
   'src/credentials.mjs', 'scripts/manage.mjs', 'test/setup.test.mjs', 'test/providers.test.mjs',
   'src/providers/openrouter.mjs', 'src/providers/messages.mjs', 'src/providers/deepseek.mjs', 'src/providers/catalog.mjs',
   'src/providers/openai.mjs', 'src/effort.mjs',
-  'src/approvals.mjs', 'src/approval-policy.mjs', 'test/approvals.test.mjs',
+  'src/approvals.mjs', 'src/approval-policy.mjs', 'src/approval-commands.mjs', 'test/approvals.test.mjs',
   'src/approval-settings.mjs', 'src/approval-channel.mjs', 'src/approval-hook.mjs', 'src/seal.mjs',
   'src/dashboard/providers.js', 'src/dashboard/debug.js', 'src/dashboard/approvals.js', 'src/debug.mjs', 'src/debug-log.mjs',
   'test/management.test.mjs',

@@ -1,4 +1,8 @@
 {
+  "rule_search": "Project search",
+  "rule_organize": "Create folders or move files",
+  "rule_gitRead": "Inspect Git history or changes",
+  "rule_gitWrite": "Stage files or commit locally",
   "rule_web": "Public web lookup",
   "reason_mode": "Approval mode",
   "approvals": "Local approvals",

@@ -1,4 +1,8 @@
 {
+  "rule_search": "项目内搜索",
+  "rule_organize": "新建目录或移动文件",
+  "rule_gitRead": "查看 Git 历史或改动",
+  "rule_gitWrite": "暂存文件或本地提交",
   "rule_web": "公开网页查询",
   "reason_mode": "审批模式",
   "approvals": "本地审批",

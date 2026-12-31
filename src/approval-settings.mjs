@@ -12,7 +12,7 @@ const runner=fileURLToPath(new URL('./approval-hook.mjs',import.meta.url));
 // The project stores only a reference to the installed gateway. No shell
 // interpolation, gateway credentials, provider keys or copies of user settings.
 export function projectHook(directory,id) {
-  return {matcher:'^(Read|Edit|Write|Bash|PowerShell|WebSearch|WebFetch)$',hooks:[{
+  return {matcher:'^(Read|Edit|Write|Grep|Glob|Bash|PowerShell|WebSearch|WebFetch)$',hooks:[{
     type:'command',command:process.execPath,args:[runner,directory,id],timeout:8,onFailure:'continue'
   }]};
 }
@@ -47,11 +47,15 @@ function settings(root) {
   return {folder,file,raw,text,data,entries:data.hooks?.PreToolUse??[]};
 }
 
+// Older installations have the same command but a narrower tool matcher.
+const owned=(entry,hook)=>isDeepStrictEqual(entry,hook)||
+  isDeepStrictEqual(entry,{...hook,matcher:hook.matcher.replace('|Grep|Glob','')});
+
 export function hookStatus(root,hook) {
   try{
     const {entries,data}=settings(root);
     if(data.disableAllHooks||data.allowManagedHooksOnly)return 'blocked';
-    return entries.some(e=>isDeepStrictEqual(e,hook))?'installed':'missing';
+    return entries.some(e=>owned(e,hook))?'installed':'missing';
   }catch{return 'invalid'}
 }
 
@@ -66,10 +70,10 @@ function insert(text,pattern,fragment,nonempty) {
 
 export function updateProjectHook(root,hook,enable,retain) {
   const {folder,file,raw,text,data,entries}=settings(root);
-  const matches=e=>isDeepStrictEqual(e,hook);
+  const matches=e=>owned(e,hook);
   if(enable&&(data.disableAllHooks||data.allowManagedHooksOnly))throw Error('blocked');
   if(entries.some(matches)===enable)return retain;
-  const encoded=JSON.stringify(hook);
+  const encoded=JSON.stringify(enable?hook:entries.find(matches));
   let next;
   if(enable){
     // Remember only which empty containers belonged to the user. Never copy

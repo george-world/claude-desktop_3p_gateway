@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isIP} from 'node:net';
+import {localCommand,words} from './approval-commands.mjs';
 
 export const defaults=Object.freeze({
   read:'allow',edit:'allow',test:'allow',external:'ask',sensitive:'ask',exposure:'deny'
@@ -28,16 +29,18 @@ export function projectRoot(path) {
 
 // Only existing regular files or a new file under an existing directory qualify.
 // Check each parent so a link or junction cannot move a decision outside the project.
-function ordinaryFile(project,tool,path) {
+function checkedPath(project,tool,path) {
   const {root}=project,dev=development(project);
   if(!localPath(path))return;
   const target=relative(root,resolve(root,path));
+  if(!target&&tool==='Directory')return '.';
   if(!target||target.length>260||isAbsolute(target))return;
   const parts=target.split(sep);
   if(parts.some(name=>(dev?protectedName:privateName).test(name)||ambiguous.test(name)))return;
   // Other text data is sensitive by default. Unknown formats, executables and
   // the gateway's own runtime never qualify for automatic file permissions.
-  if(!source.test(target)&&!(dev?dataFile:/\.(?:txt|csv|tsv)$/i).test(target))return;
+  const directory=tool==='Directory'||tool==='NewDirectory';
+  if(!directory&&!source.test(target)&&!(dev?dataFile:/\.(?:txt|csv|tsv)$/i).test(target))return;
   const fromRuntime=relative(runtime,join(root,target));
   if(!isAbsolute(fromRuntime)&&!fromRuntime.startsWith('..'+sep))return;
   let current=root;
@@ -45,11 +48,15 @@ function ordinaryFile(project,tool,path) {
     if(projectRoot(root)!==root)return;
     for(const part of parts.slice(0,-1)){
       current=join(current,part);
-      if(!lstatSync(current).isDirectory())return;
+      const parent=lstatSync(current,{throwIfNoEntry:false});
+      if(!parent&&tool==='NewDirectory')return target;
+      if(!parent?.isDirectory())return;
     }
     const file=join(root,target);
     const info=lstatSync(file,{throwIfNoEntry:false});
-    if(info?(!info.isFile()||info.nlink!==1):tool!=='Write')return;
+    if(directory){
+      if(info?!info.isDirectory():tool!=='NewDirectory')return;
+    }else if(info?(!info.isFile()||info.nlink!==1||tool==='NewFile'):!['Write','NewFile'].includes(tool))return;
     if(relative(info?file:current,realpathSync.native(info?file:current)))return;
     return target;
   }catch{return}
@@ -63,17 +70,6 @@ const secret=/\b(?:sk-[a-z\d_-]{12,}|gh[pousr]_[a-z\d]{12,}|AKIA[A-Z0-9]{16}|Bea
 
 const tasks=new Set(['npm test','npm run test','npm run build','node --test']);
 const projectTasks=new Set([...tasks,'npm run lint','npm run format']);
-// Recognize only simple literal arguments shared by Bash and PowerShell.
-function words(command){
-  if(command.length>2048||/[\x00-\x1f$`;&|<>(){}!*?~%#^@\[\]]/.test(command.replace(/(^| )@(?=[a-z\d-]+\/)/gi,'$1')))return;
-  const args=[];
-  for(const match of command.matchAll(/"([^"]+)"|'([^']+)'|[^ '"]+/g)){
-    if((match.index&&command[match.index-1]!==' ')||!/^[-a-zA-Z0-9_./:+@,= \\\u0080-\uffff]+$/.test(match[1]??match[2]??match[0]))return;
-    args.push(match[1]??match[2]??match[0]);
-  }
-  if(args.length>24||command.replace(/"[^"]+"|'[^']+'|[^ '"]+| /g,''))return;
-  return args;
-}
 function taskName(project,value){
   if(!development(project))return tasks.has(value)?value:undefined;
   const args=words(value);
@@ -83,7 +79,7 @@ function taskName(project,value){
   if(!projectTasks.has(base)||!value.startsWith(base))return;
   const files=args.slice(size);
   if(files[0]==='--')files.shift();
-  if(files.some(path=>path.startsWith('-')||!ordinaryFile(project,'Read',path)))return;
+  if(files.some(path=>path.startsWith('-')||!checkedPath(project,'Read',path)))return;
   return base==='npm run test'?'npm test':base;
 }
 const directNetwork=new Set(['git fetch','git pull','git push','npm install']);
@@ -146,10 +142,18 @@ export function inspectAction(project,event) {
   const {tool_name:tool,tool_input:input}=event;
   if(!input||typeof input!=='object'||Array.isArray(input))return;
   if(['Read','Write','Edit'].includes(tool)&&typeof input.file_path==='string'){
-    const target=ordinaryFile(project,tool,input.file_path);
+    const target=checkedPath(project,tool,input.file_path);
     if(!target)return guarded(review(project,'sensitive',tool));
     if(!development(project)&&!source.test(target))return review(project,'sensitive',tool);
     return review(project,tool==='Read'?'read':'edit',tool,target);
+  }
+  const path=(type,value)=>checkedPath(project,type,value);
+  if(development(project)&&(tool==='Grep'||tool==='Glob')){
+    const base=input.path??'.';
+    const glob=tool==='Glob'?input.pattern:input.glob??'';
+    if(typeof glob!=='string'||/(?:^|[\\/])\.|[:\\]|^\/|secret|password|credential|token/i.test(glob)||
+      !(path('Directory',base)||path('Read',base)))return guarded(review(project,'sensitive',tool));
+    return {kind:'search',tool,decision:project.rules.read,reason:'mode'};
   }
   const web=tool==='WebFetch'||tool==='WebSearch';
   const shell=tool==='Bash'||tool==='PowerShell';
@@ -158,6 +162,14 @@ export function inspectAction(project,event) {
     if(typeof value!=='string')return;
     const task=shell&&plainShell(input)&&taskName(project,value);
     if(task)return review(project,'test',tool,task,taskFingerprint(project.root,task,project.mode));
+    if(shell&&development(project)&&plainShell(input)&&!secret.test(value)){
+      const args=words(value);
+      const kind=args&&localCommand(args,path);
+      if(kind){
+        const rule=['search','gitRead'].includes(kind)?'read':'edit';
+        return {kind,tool,decision:project.rules[rule],reason:'mode'};
+      }
+    }
     const network=web||outbound.test(value);
     const kind=network&&secret.test(value)?'exposure':
       shell&&(destructive.test(value)||secret.test(value))?'sensitive':network?'external':'other';
