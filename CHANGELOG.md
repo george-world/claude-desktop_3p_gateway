@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Replaced the GPT-4.1 family in the direct OpenAI picker with GPT-6 Luna and GPT-5.6 Luna where available on the account. Existing conversations keep their saved model IDs. See [upgrading saved OpenAI models].
+- Set reasoning effort to `none` for Luna text and client tools. The optional live OpenAI check now targets GPT-6 Luna.
+- Fixed model switches when Luna exhausts Desktop's one-token check. The gateway returns an empty truncated message without retrying. The dashboard shows both HTTP statuses and leaves unreported usage unknown.
+
 ## 0.2.0 (preview)
 
 - Fixed Windows startup from paths containing spaces when Windows Script Host cannot start. The CMD launcher runs Node.js directly.
@@ -30,3 +36,4 @@
 - Changed the default port to 6868, renamed the launcher and added setup, operations and troubleshooting guides.
 
 [multi-provider setup]: docs/multi-provider.md "Multi-provider setup and migration"
+[upgrading saved OpenAI models]: docs/multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"

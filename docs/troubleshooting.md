@@ -25,6 +25,8 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Direct model missing | Check **API providers**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
 | Model discovery works but Desktop shows **Gateway returned an error** | Check the details. HTTP 503 with `No API key configured for openrouter` refers to the free default. On Desktop 20.10192.1 you can select an added OpenAI or DeepSeek model even with the banner visible. Repeat in each new chat, or configure the OpenRouter key and restart the gateway. |
 | Model selection failed | A failed one-token probe can leave the previous billing channel selected. Check the label before sending. Use a new chat to avoid forwarding previous context. |
+| A saved GPT-4.1 route fails | Check the [OpenAI replacement table]. Add the replacement, restart Desktop and select it explicitly. Old conversations retain their original route. |
+| 1-token limit · 400 → 200 | A Luna selection check used its entire output budget. The gateway reports a truncated message without retrying. Check the selected label. A later chat request can incur charges. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If the WScript shortcut fails, use the CMD launcher. For startup diagnostics, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
 | Port mismatch | Stop sending requests. Quit Claude from the tray, then select **Update address**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
@@ -49,4 +51,5 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
 [multi-provider recovery]: multi-provider.md#recovery "Refresh credentials and restore a working profile"
+[OpenAI replacement table]: multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"

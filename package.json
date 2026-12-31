@@ -1,6 +1,6 @@
 {
   "name": "claude-desktop-3p-gateway",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Local Claude Desktop gateway for OpenRouter, OpenAI and DeepSeek with a free default route",
