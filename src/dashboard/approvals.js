@@ -70,7 +70,8 @@ export function approvalPanel(admin){
       label.htmlFor=select.id='rule-'+kind;
       description.id='hint-'+kind;
       select.setAttribute('aria-describedby',description.id);
-      options(select,decisions,draft[kind]);
+      const modes=['external','sensitive'].includes(kind);
+      options(select,modes?['mode',...decisions]:decisions,draft[kind]);
       select.onchange=()=>{draft[kind]=select.value;editState()};
       row.append(label,description,select);
       return row;

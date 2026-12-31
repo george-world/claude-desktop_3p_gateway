@@ -498,7 +498,7 @@ test('development opens ordinary project data and public web tools while protect
     assert.equal(check('WebSearch',{query:'send '+('sk-'+'z'.repeat(24))}).decision,'deny');
     project.rules.external='deny';
     assert.equal(check('WebSearch',{query:'docs'}).decision,'deny');
-    project.rules.external='ask';
+    project.rules.external=defaults.external;
     project.rules.edit='deny';
     assert.equal(check('Write',{file_path:'data.json'}).decision,'deny');
     project.rules.edit='allow';
@@ -676,4 +676,23 @@ test('today totals survive history rotation and restart and clearing one project
   const restart=await live(t,dir);
   assert.deepEqual((await restart.act('list')).projects[0].today,expected);
   assert.deepEqual((await restart.act('clear')).projects[0].today,{allow:0,ask:0,deny:0});
+});
+
+test('explicit review takes priority over a mode and harmless documentation searches stay available',async t=>{
+  const {project,check}=await fixture(t);
+  project.mode='autonomous';
+  const web=query=>check('WebSearch',{query}).decision;
+  assert.equal(web('Node environment variables and API key docs'),'allow');
+  assert.equal(web('How to set OPENAI_API_KEY'),'allow');
+  assert.equal(check('WebFetch',{url:'https://support.example.org/api-key-docs'}).decision,'allow');
+  assert.equal(web('Bearer '+'q'.repeat(24)),'deny');
+  assert.equal(check('WebFetch',{url:'https://example.org/?api_key=private-value'}).decision,'deny');
+  project.rules.external='ask';
+  assert.equal(web('developer docs'),'ask');
+  assert.equal(check('Bash',{command:'npm install'}).decision,'ask');
+  for(const command of ['git push','ls ../elsewhere','mv src/main.js ../main.js','git diff ../bad.js','rm -rf .git'])
+    assert.equal(check('Bash',{command}).decision,'ask',command);
+  assert.equal(check('PowerShell',{command:'Get-ChildItem -Path .\\src'}).decision,'allow');
+  assert.equal(check('PowerShell',{command:'Move-Item .\\src\\main.js .\\src\\new.js'}).decision,'allow');
+  assert.notEqual(check('Bash',{command:'git add src\\main.js'}).decision,'allow');
 });

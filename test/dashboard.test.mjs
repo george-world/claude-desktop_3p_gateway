@@ -411,7 +411,7 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.ok(en['rule_'+category]&&en['hint_'+category]);
   }
   for(const [prefix,values] of Object.entries({
-    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed','guarded','mode'],
+    decision:['allow','ask','deny','inherit','mode'],reason:['category','exception','unmatched','unconfirmed','changed','guarded','mode'],
     mode:['cautious','development','autonomous'],modeHint:['cautious','development','autonomous'],
     scope:['once','session','day','project'],rule:['search','web','organize','gitRead','gitWrite','install','cleanup','tracked'],
     approvalDialog:['enable','disable','remove','rules','remember','forget','clear','mode']

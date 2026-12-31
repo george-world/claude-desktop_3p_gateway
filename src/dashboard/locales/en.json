@@ -1,4 +1,5 @@
 {
+  "decision_mode": "Follow mode",
   "approvalChangeMode": "Change mode",
   "approvalMode": "Approval mode",
   "approvalTrust": "Trust manager",

@@ -8,7 +8,7 @@ const id=value=>typeof value==='string'&&/^[0-9a-f-]{36}$/.test(value);
 const decision=x=>['allow','ask','deny'].includes(x);
 const validMode=x=>['cautious','development','autonomous'].includes(x);
 const validRules=x=>object(x)&&Object.keys(x).length===Object.keys(defaults).length&&
-  Object.keys(defaults).every(k=>decision(x[k]));
+  Object.keys(defaults).every(k=>decision(x[k])||defaults[k]==='mode'&&x[k]==='mode');
 const canSave=r=>['read','edit','test'].includes(r.kind)&&typeof r.target==='string'&&
   r.target.length>0&&r.target.length<=260&&(r.kind!=='test'||!!r.fingerprint);
 const validRule=r=>object(r)&&id(r.id)&&canSave(r)&&decision(r.decision)&&

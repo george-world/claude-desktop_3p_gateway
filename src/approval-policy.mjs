@@ -6,7 +6,7 @@ import {isIP} from 'node:net';
 import {localCommand,words} from './approval-commands.mjs';
 
 export const defaults=Object.freeze({
-  read:'allow',edit:'allow',test:'allow',external:'ask',sensitive:'ask',exposure:'deny'
+  read:'allow',edit:'allow',test:'allow',external:'mode',sensitive:'mode',exposure:'deny'
 });
 
 const source=/\.(?:[cm]?[jt]sx?|css|scss|less|html?|vue|svelte|md|py|go|java|kt|swift|rb|rs|cs|cpp|hpp|c|h|php|sql)$/i;
@@ -68,6 +68,8 @@ const outbound=/\b(?:curl|wget|scp|sftp|rsync|ssh|upload|invoke-(?:webrequest|re
 const destructive=/\b(?:rm|rmdir|del|erase|rd|remove-item|clear-content|format-volume|chmod|chown|git\s+(?:clean|reset|restore)|git\s+push\b[^\n]*\s(?:-f|--force))\b/i;
 const secret=/\b(?:sk-[a-z\d_-]{12,}|gh[pousr]_[a-z\d]{12,}|AKIA[A-Z0-9]{16}|Bearer\s+\S{8,})|-----BEGIN [\w ]*PRIVATE KEY|(?:^|[\\/ @'"])\.env\b|(?:api[_-]?key|access[_-]?token|private[_-]?key|password|id_rsa)\b/i;
 
+// A documentation search can mention a credential name without including its value.
+const exposedValue=/\b(?:sk-[a-z\d_-]{12,}|gh[pousr]_[a-z\d]{12,}|AKIA[A-Z0-9]{16}|Bearer\s+\S{8,})|-----BEGIN [\w ]*PRIVATE KEY|(?:api[_-]?key|access[_-]?token|token|private[_-]?key|password|secret)\s*(?:=|:|%3d)\s*[^&\s"]+/i;
 const tasks=new Set(['npm test','npm run test','npm run build','node --test']);
 const projectTasks=new Set([...tasks,'npm run lint','npm run format']);
 function taskName(project,value){
@@ -121,7 +123,7 @@ function guarded(result){
 
 function review(project,kind,tool,target,fingerprint) {
   const item={kind,tool,target,fingerprint};
-  const action=project.rules[kind]??'inherit';
+  const action=project.rules[kind]==='mode'?'ask':project.rules[kind]??'inherit';
   const matches=target?project.exceptions.filter(rule=>sameTarget(item,rule)):[];
   const saved=matches.find(r=>r.decision==='deny')??matches[0];
   if(action==='deny')return {...item,decision:action,reason:'category'};
@@ -161,23 +163,27 @@ export function inspectAction(project,event) {
   if(web||shell){
     const value=web?JSON.stringify(input):input.command;
     if(typeof value!=='string')return;
-    const task=shell&&plainShell(input)&&taskName(project,value);
+    const literal=tool==='PowerShell'?value.replaceAll('\\','/'):value;
+    const task=shell&&plainShell(input)&&taskName(project,literal);
     if(task)return review(project,'test',tool,task,taskFingerprint(project.root,task,project.mode));
     if(shell&&development(project)&&plainShell(input)&&!secret.test(value)){
-      const args=words(value);
+      const args=words(literal);
       const kind=args&&localCommand(args,path,project);
       if(kind){
         const rule=['search','gitRead'].includes(kind)?'read':'edit';
-        const blocked=(kind==='install'&&project.rules.external==='deny')||
-          (['cleanup','tracked'].includes(kind)&&project.rules.sensitive==='deny');
-        return {kind,tool,decision:blocked?'deny':project.rules[rule],reason:'mode'};
+        const restriction=kind==='install'?project.rules.external:
+          ['cleanup','tracked'].includes(kind)?project.rules.sensitive:undefined;
+        const decision=[project.rules[rule],restriction].includes('deny')?'deny':
+          restriction==='ask'?'ask':project.rules[rule];
+        return {kind,tool,decision,reason:decision==='allow'?'mode':'category'};
       }
     }
     const network=web||outbound.test(value);
-    const kind=network&&secret.test(value)?'exposure':
-      shell&&(destructive.test(value)||secret.test(value))?'sensitive':network?'external':'other';
+    const rejectedPath=shell&&development(project)&&/^(?:ls|dir|mkdir|mv|rg|grep|Get-ChildItem|Move-Item|New-Item|Rename-Item|git +(?:diff|add|commit|log|status))\s/i.test(value);
+    const kind=network&&(web?exposedValue:secret).test(value)?'exposure':
+      shell&&(destructive.test(value)||secret.test(value)||rejectedPath&&!network)?'sensitive':network?'external':'other';
     const result=review(project,kind,tool);
-    if(web&&development(project)&&kind==='external'&&result.decision!=='deny'){
+    if(web&&development(project)&&kind==='external'&&result.decision!=='deny'&&project.rules.external!=='ask'){
       const safe=tool==='WebSearch'?typeof input.query==='string'&&input.query.trim():publicPage(input.url);
       return safe?{...result,kind:'web',decision:'allow',reason:'mode'}:guarded(result);
     }

@@ -1,4 +1,5 @@
 {
+  "decision_mode": "跟随模式",
   "approvalChangeMode": "切换模式",
   "approvalMode": "审批模式",
   "approvalTrust": "信任管理",
