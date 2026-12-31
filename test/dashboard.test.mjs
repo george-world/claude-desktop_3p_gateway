@@ -412,12 +412,17 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   // a different rule, so exercise both paths against the same listener.
   const get=(file,headers={})=>fetch(origin+'/dashboard/'+file,{headers});
   for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],['providers.js','text/javascript'],['debug.js','text/javascript'],
-      ['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){
+      ['favicon.svg','image/svg+xml'],['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){
     const res=await get(name,{origin});
     assert.equal(res.status,200);
     assert.ok(res.headers.get('content-type').startsWith(type));
     assert.equal(await res.text(),await source(name));
   }
+  const page=await fetch(origin+'/dashboard');
+  assert.match(page.headers.get('content-security-policy'),/img-src 'self'/);
+  const html=await page.text();
+  assert.match(html,/<link rel="icon"[^>]*href="\/dashboard\/favicon.svg"/);
+  assert.match(html,/<nav><img src="\/dashboard\/favicon.svg"/);
   assert.equal((await get('app.js',{origin:'https://example.org'})).status,403);
   assert.equal((await get('data',{origin})).status,403);
   assert.equal((await get('locales/other.json')).status,404);

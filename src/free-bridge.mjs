@@ -26,6 +26,7 @@ const providers = {openrouter,deepseek,openai};
 // Only serve known dashboard files. Never resolve arbitrary request paths.
 const assets = new Map([
   ['/dashboard', ['index.html','text/html']],
+  ['/dashboard/favicon.svg', ['favicon.svg','image/svg+xml']],
   ['/dashboard/style.css', ['style.css','text/css']],
   ['/dashboard/app.js', ['app.js','text/javascript']],
   ['/dashboard/providers.js', ['providers.js','text/javascript']],
@@ -333,7 +334,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         const page = await readFile(new URL('./dashboard/'+file, import.meta.url));
         res.writeHead(200, {
           'content-type': type+'; charset=utf-8', 'cache-control': 'no-store',
-          'content-security-policy': "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+          'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         });
         return res.end(page);
       }

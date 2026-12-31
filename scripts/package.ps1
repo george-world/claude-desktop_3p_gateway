@@ -17,7 +17,7 @@ $files = @(
   'docs/multi-provider.md',
   'scripts/check-providers.mjs', 'test/live-check.test.mjs',
   'test/gateway.test.mjs', 'test/monitor.test.mjs', 'src/monitor.mjs', 'config/OpenRouter-Free.json',
-  'src/dashboard/index.html', 'src/dashboard/style.css', 'src/dashboard/app.js', 'src/dashboard/i18n.js',
+  'src/dashboard/index.html', 'src/dashboard/favicon.svg', 'src/dashboard/style.css', 'src/dashboard/app.js', 'src/dashboard/i18n.js',
   'src/dashboard/locales/en.json', 'src/dashboard/locales/zh-CN.json', 'test/dashboard.test.mjs',
   'docs/setup-claude-desktop.md', 'docs/daily-use-and-upgrades.md', 'docs/troubleshooting.md', 'docs/switch-between-claude-and-openrouter.md', 'scripts/package.ps1',
   'scripts/start-gateway.vbs', 'src/ports.mjs', 'src/desktop.mjs'

@@ -3,8 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title data-i18n="title">Claude Gateway · Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="/dashboard/favicon.svg">
 <link rel="stylesheet" href="/dashboard/style.css">
-<header><nav><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1c4953"/><path d="M4 17h6l4-10 5 18 4-10h5" stroke="#72ead0" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>Claude Gateway <small id="brand">/ OpenRouter</small><span id="live" class="right" role="status" data-i18n="connecting">Connecting</span><select id="language" data-aria-label="language" aria-label="Language">
+<header><nav><img src="/dashboard/favicon.svg" width="32" height="32" alt="">Claude Gateway <small id="brand">/ OpenRouter</small><span id="live" class="right" role="status" data-i18n="connecting">Connecting</span><select id="language" data-aria-label="language" aria-label="Language">
 <option value="auto" data-i18n="auto">Auto</option><option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">简体中文</option>
 </select></nav></header>
 <main>
@@ -148,8 +149,8 @@
 <!-- Quota comes from the account snapshot. Daily totals cover only retained local records. -->
 <div class="flex usageHead"><h2 data-i18n="usage">Usage today (UTC)</h2><small id="updated" class="right"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
 <div class="grid">
-<article id="quotaCard"><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small>
 <!-- Direct-only setups have no OpenRouter allowance to display. -->
+<article id="quotaCard"><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small>
 <small id="resetInfo" hidden><span id="resetTime"></span> · <strong id="countdown"></strong></small></article>
 <article><span data-i18n="requestCount">Requests</span> <b id="count">—</b><small id="success"></small></article>
 <article><span data-i18n="tokens">Tokens</span> <b id="tokens">—</b><small id="parts"></small></article>
