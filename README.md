@@ -43,6 +43,8 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 [Switch between a Claude subscription and OpenRouter](docs/switch-between-claude-and-openrouter.md) · [Daily use and upgrades](docs/daily-use-and-upgrades.md) · [Troubleshooting](docs/troubleshooting.md)
 
+**Local approvals** can handle common tool permissions for a trusted local project in Claude Desktop Code. Open [Local approvals] in the dashboard, add a folder, review the rules and enable them. Start a new session in that folder using **Manual**. The checks run locally and leave your model selection, order, reasoning and billing route unchanged.
+
 ## Development and verification
 
 See [Project structure and architecture] for the directory tree, request flows, API endpoints and a guide to changing each feature.
@@ -75,3 +77,4 @@ The project has no open-source license. Confirm permission before redistributing
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
 [multi-provider guide]: docs/multi-provider.md "Configure direct providers and migrate the original gateway"
 [Project structure and architecture]: docs/project-structure.md "Project Structure and Architecture"
+[Local approvals]: docs/daily-use-and-upgrades.md#local-approvals "Configure project permissions in the dashboard"

@@ -26,6 +26,7 @@ claude-desktop_3p_gateway/
 │   ├── OpenRouter-Free.json              Keyless Claude Desktop import template
 │   ├── routes.local.json *               Multi-provider menu and profiles
 │   ├── models.local.json *               Added model IDs
+│   ├── approvals.local.json *            Project rules and trusted commands
 │   ├── port.local.json *                 Remembered listener port
 │   └── desktop.local.json *              Selected configuration library
 ├── dist/ *
@@ -43,6 +44,8 @@ claude-desktop_3p_gateway/
 │   ├── debug.jsonl *                     Encrypted Debug records
 │   ├── debug.previous.jsonl *            Previous Debug rotation
 │   ├── debug.key *                       Legacy Debug key
+│   ├── approval-channel.local.json *     Per-run hook port and secret
+│   ├── approval-history.local.json *     Private decision summaries
 │   └── free-quota.json *                 Latest saved daily quota snapshot
 ├── scripts/
 │   ├── check-providers.mjs               Optional live checks
@@ -52,6 +55,12 @@ claude-desktop_3p_gateway/
 │   └── start-gateway.vbs                 Hidden Windows launch and exit reporting
 ├── src/
 │   ├── free-bridge.mjs                   HTTP entry point and model routing
+│   ├── approvals.mjs                     Approval management and history
+│   ├── approval-policy.mjs               Project scope and tool decisions
+│   ├── approval-settings.mjs             Install and remove the project hook
+│   ├── approval-channel.mjs              Authenticated loopback messages
+│   ├── approval-hook.mjs                 PreToolUse process entry point
+│   ├── seal.mjs                          Authenticated encryption for Debug and hooks
 │   ├── desktop.mjs                       Windows profile discovery and port sync
 │   ├── monitor.mjs                       Quota checks, history and snapshots
 │   ├── ports.mjs                         Listener selection and instance detection
@@ -73,12 +82,14 @@ claude-desktop_3p_gateway/
 │       ├── style.css                     Layout and responsive rules
 │       ├── app.js                        Polling, commands and rendering
 │       ├── debug.js                      Debug viewer
+│       ├── approvals.js                  Project permissions and approval history
 │       ├── providers.js                  Access and provider totals
 │       ├── i18n.js                       Language selection and UTC countdown
 │       └── locales/
 │           ├── en.json                   English fallback strings
 │           └── zh-CN.json                Simplified Chinese strings
 ├── test/
+│   ├── approvals.test.mjs                Project scope, hooks, access and recovery
 │   ├── bridge.test.mjs                   Basic forwarding and route restrictions
 │   ├── config.test.mjs                   Profiles, template and launcher
 │   ├── dashboard.test.mjs                Assets, translations and clock
@@ -113,6 +124,7 @@ claude-desktop_3p_gateway/
 | `config/models.local.json` | No | No | Yes | Copy privately to retain the menu |
 | `config/port.local.json` | No | No | Yes | Optional on the same host. Verify the resulting address |
 | `config/desktop.local.json` | No | No | Yes | Reuse only if the selected folder is still correct |
+| `config/approvals.local.json` | No | No | Yes | Disable local approvals before moving the installation. Review paths and permissions before re-enabling. |
 | `logs/` | No | No | Yes | Archive privately if history matters |
 | `dist/` | No | No | Yes | Rebuild as needed |
 
@@ -155,6 +167,10 @@ flowchart TD
 | [free-bridge.mjs] | `bridge`, `loadPicker` | Create an unbound server, validate local requests, manage aliases and dispatch dashboard operations. Only direct execution starts the listener. |
 | [routes.mjs] | `loadRoutes`, `saveRoutes`, `desktopItems` | Resolve aliases and persist menu order, profiles and reasoning settings. |
 | [credentials.mjs] | `credentials` | Select authentication mode and manage control sessions. |
+| [approvals.mjs] | `createApprovals` | Manage per-project rules, optimistic revisions, authenticated decisions and history. |
+| [approval-policy.mjs] | `inspectAction`, `taskFingerprint` | Check the working directory, paths, individual rules and manifest changes. |
+| [approval-settings.mjs] | `projectHook`, `updateProjectHook` | Merge one command hook into the project's local settings and remove only the owned entry. |
+| [approval-hook.mjs] and [approval-channel.mjs] | `consult`, `startChannel` | Connect a local tool event to the running gateway. [seal.mjs] also supplies the authenticated encryption used for Debug. |
 | [debug.mjs] and [debug-log.mjs] | `createDebug`, `debugLog` | Control capture, mask bodies and rotate encrypted records. |
 | [ports.mjs] | `startGateway`, `listenOnce` | Distinguish an existing gateway from an unrelated listener and remember a successful bind. |
 | [desktop.mjs] | `desktopManager`, `syncDesktop` | Identify a unique active Windows profile and change only the port digits when safe. |
@@ -162,6 +178,14 @@ flowchart TD
 | [request-log.mjs] | `observeResponse`, `lookupGeneration`, `classify429` | Observe JSON or server-sent events (SSE), extract usage and timing, classify limits and fill in missing metadata. |
 
 The bridge accepts an injected upstream function. Tests exercise real loopback HTTP with simulated provider responses. The response observer forwards original bytes even when it cannot interpret a frame.
+
+### Local permission checks
+
+The [approval panel] opens a verified management session on demand. Adding a folder only saves a disabled project. Enabling writes a `PreToolUse` command to that project's `.claude/settings.local.json`. Its arguments name the gateway hook, log directory and project ID. The hook runs under the same Node executable as the gateway. It checks the default permission mode, and the gateway verifies the working directory and installed entry. See [Local approvals] for user-facing behavior.
+
+The first active project starts an authenticated channel on the existing listener. Each launch generates a separate key and records the current port in `logs/approval-channel.local.json`. A reply is bound to the request nonce. The local hook asks for confirmation if the gateway is unreachable or the reply cannot be authenticated. Unmatched actions defer to Claude. These calls bypass inference, usage accounting, request history and Debug. Stopping the last project revokes the channel before detaching the hook.
+
+Project rules and pinned manifest fingerprints live in `config/approvals.local.json`. The public dashboard snapshot includes a change counter. Only authenticated requests receive projects, rules and approval history. Policy changes require the current revision, while history updates preserve drafts. The history stores the tool, timestamp, category, decision, reason, project identifier and eligible target metadata. Sensitive paths, general shell text, URLs, file contents and transcripts are excluded.
 
 ## Dashboard
 
@@ -282,6 +306,8 @@ Use the actual `http://127.0.0.1:<port>` shown in the dashboard. The following p
 | GET | `/dashboard/price?model={id}` | Fetch one saved ID directly, bypassing the catalog cache |
 | POST | `/dashboard/model` | Send revision, model, provider and action. Confirm `add`, `replace`, `default` and `definition`. Other actions are `remove`, `up` and `down`. |
 | POST | `/dashboard/unlock` | Verify the local Windows account and session for the current instance |
+| POST | `/dashboard/approvals` | Requires a session in both modes. Read with `list` or open the Windows picker with `choose`. Mutations require `confirmed: true` and `revision`. Use `add`, `enable`, `disable`, `remove`, `rules`, `remember`, `forget` or `clear`. |
+| POST | `/hooks/pre-tool-use` | Authenticated hook messages only. Accepts `application/octet-stream` on loopback and rejects browser-originated requests. |
 | POST | `/dashboard/pair` | Exchange a one-time code for a management session |
 | POST | `/dashboard/catalog` | Check provider access or refresh a catalog |
 | POST | `/dashboard/debug` | Use `start`, `stop`, `release`, `list`, `read` or `clear`. Start requires `confirmed: true` and `persist: true`. Clear requires confirmation. |
@@ -289,7 +315,7 @@ Use the actual `http://127.0.0.1:<port>` shown in the dashboard. The following p
 | GET | `/dashboard/config` | Download a keyless template for this listener |
 | GET | `/dashboard/identity` | Identify the gateway and port for duplicate launch detection |
 
-Multi-provider tabs start with model editing locked. The dashboard requests a management session on demand for protected service, provider and Debug operations. Only the model unlock button enables editing in the tab. A poll carrying an invalid session receives `X-Pair-Required: 1` even on a 304 response. Management writes require same-origin JSON. The tab sends its session in `X-Gateway-Session` for protected operations. Debug and changes to defaults, profiles or bindings require a session in both modes. A stale revision, changed instance or conflicting operation can return 409. Reload current state before resubmitting. Only the service endpoint accepts process commands.
+Multi-provider tabs start with model editing locked. The dashboard requests a management session on demand for protected service, provider, approval and Debug operations. Only the model unlock button enables editing in the tab. A poll carrying an invalid session receives `X-Pair-Required: 1` even on a 304 response. Management writes require same-origin JSON. The tab sends its session in `X-Gateway-Session` for protected operations. Local approvals, Debug and changes to defaults, profiles or bindings require a session in both modes. A stale revision, changed instance or conflicting operation can return 409. Reload current state before resubmitting. Only the service endpoint accepts process commands.
 
 ### OpenRouter HTTPS
 
@@ -339,6 +365,7 @@ From the project root, run `npm ci --ignore-scripts` after cloning and `npm test
 | Test file | What a failure can indicate |
 | --- | --- |
 | [bridge.test.mjs] | Invalid client input reached the upstream, or JSON/SSE forwarding changed |
+| [approvals.test.mjs] | Scope, permission precedence, authentication, history, hook removal, project isolation or restart behavior changed |
 | [config.test.mjs] | Profile selection, byte preservation, template safety or Windows launcher arguments changed |
 | [dashboard.test.mjs] | UTC rollover, locale fallback, placeholders, asset content or origin rules changed |
 | [gateway.test.mjs] | Duplicate launch handling, UTF-8 stream parsing, model resolution or privacy checks failed |
@@ -390,6 +417,7 @@ Inspect `$check` for the new files before removing that temporary copy. The repo
 | SSE parsing or cost attribution | [request-log.mjs] | Split frames in [gateway.test.mjs] and cumulative usage in [monitor.test.mjs] |
 | Dashboard layout | [HTML] and [CSS] | Row construction in [app.js], keyboard focus and narrow screens |
 | Dashboard interactions | [app.js] | Local API contracts, both dictionaries and browser checks |
+| Local tool approvals | [approvals.mjs] and [approval-policy.mjs] | [approval panel], [approval-settings.mjs], [approval-channel.mjs], [approvals.test.mjs] and a trusted test project |
 | New language | [i18n.js] and [HTML] | Dictionary, [desktop.mjs] picker labels, service language handling, [dashboard.test.mjs] and the asset steps below |
 | Windows profile sync | [desktop.mjs] | [config.test.mjs], service status labels and [folder selection] |
 | Windows startup | [Windows launcher] and [start-gateway.vbs] | Entry flags in [free-bridge.mjs] and the spaced-path test in [config.test.mjs] |
@@ -404,7 +432,9 @@ These values describe the current implementation. Update this table when changin
 | --- | --- | --- |
 | Default, fallback and legacy ports | 38681, 38682–38780, 6868 | [ports.mjs] |
 | Local identity probe timeout | 600 ms | [ports.mjs] |
-| Messages body / dashboard write body | 16 MiB / 1 KiB | [free-bridge.mjs] |
+| Messages body / dashboard write body | 16 MiB / 1 KiB, or 8 KiB for approval management | [free-bridge.mjs] |
+| Hook input / protected envelope / timeouts | 16,777,216 UTF-16 code units / 256 KiB / 3.5 s HTTP, 8 s hook | [approval-hook.mjs], [approval-channel.mjs], [approval-settings.mjs] |
+| Approval storage | 1 MiB settings file, 100 individual rules per project, 200 recent decisions across projects | [approvals.mjs] |
 | Upstream inference timeout | 300 seconds | [free-bridge.mjs] |
 | Catalog lifetime / catalog or price lookup timeout | 5 minutes / 10 seconds | [free-bridge.mjs] |
 | Quota lookup timeout | 5 seconds | [monitor.mjs] |
@@ -472,3 +502,12 @@ These values describe the current implementation. Update this table when changin
 [debug-log.mjs]: ../src/debug-log.mjs "Encrypted Debug storage"
 [providers.js]: ../src/dashboard/providers.js "Provider controls"
 [debug.js]: ../src/dashboard/debug.js "Debug viewer"
+[approvals.mjs]: ../src/approvals.mjs "Approval service"
+[approval-policy.mjs]: ../src/approval-policy.mjs "Approval rules"
+[approval-settings.mjs]: ../src/approval-settings.mjs "Claude Code project settings"
+[approval-hook.mjs]: ../src/approval-hook.mjs "PreToolUse entry point"
+[approval-channel.mjs]: ../src/approval-channel.mjs "Authenticated hook transport"
+[seal.mjs]: ../src/seal.mjs "Shared authenticated encryption"
+[approval panel]: ../src/dashboard/approvals.js "Local approval controls"
+[approvals.test.mjs]: ../test/approvals.test.mjs "Approval integration tests"
+[Local approvals]: daily-use-and-upgrades.md#local-approvals "Use local approvals"

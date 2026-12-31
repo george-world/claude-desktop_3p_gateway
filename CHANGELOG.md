@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added optional per-project tool approvals for local Claude Code sessions in Manual mode. The dashboard manages the project hook, six rules, individual permissions and a separate history of recent decisions. Approval checks make no provider calls.
+
 ## 0.2.1
 
 - Replaced the GPT-4.1 family in the direct OpenAI picker with GPT-6 Luna and GPT-5.6 Luna where available on the account. Existing conversations keep their saved model IDs. See [upgrading saved OpenAI models].

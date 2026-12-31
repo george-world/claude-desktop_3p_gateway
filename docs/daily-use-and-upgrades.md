@@ -98,6 +98,31 @@ Open **Models → Edit → Reasoning effort**. Select a fixed level for that rou
 
 With **Follow Claude Desktop**, select the model beside the send button and look for **Effort**. Profiles such as Sonnet 5.6 or Haiku 5.5 can expose this control. A 4.5 profile may have no selector. If the request supplies no level, the gateway uses the original setting for that provider and model. See the [provider settings](multi-provider.md#reasoning-and-context) for the choices. Higher effort can increase latency and usage. [[S5]] [[S6]]
 
+### Local approvals
+
+Use this optional feature for trusted local projects in the **Code** tab. Leave Claude's permission mode on **Manual**. The gateway checks tools locally, without a second model or additional approval API calls. Regular chat requests still use your selected model. Claude's native Auto mode works separately.
+
+1. In the dashboard, open **Local approvals**. Windows verifies your local account when needed. Model editing stays locked.
+2. Click **Choose folder…** or paste the full path of the project you open in Code. Select **Add project**. This saves the path with approvals off.
+3. Review **Rules**. To change a setting, choose a decision, click **Save changes** and check the folder and the changes in the confirmation.
+4. Click **Enable approvals**. This adds a `PreToolUse` hook to that project's `.claude/settings.local.json`. In Code, open a new local Manual session at the same folder. Review any trust or hook prompts from Claude yourself. [[S7]]
+5. Check **Approval history** after a tool runs. It shows the gateway's recommendation. Claude can still apply stricter permissions. [[S8]]
+
+| Action | Default |
+| --- | --- |
+| Read ordinary source files and Markdown | Allow |
+| Create or edit ordinary source files and Markdown | Allow |
+| Tests and builds | Ask until you save the exact command for that tool and project |
+| Web access, package installs and publishing | Ask |
+| Deletion, sensitive files, links and outside paths | Ask |
+| Recognizable secrets in outbound requests | Block |
+
+For example, after reviewing a project's test scripts, find the `npm test` row in **Approval history**, choose **Save as rule**, select **Allow automatically** and confirm. This affects future calls. The same command in another project or shell needs its own rule. The other supported commands are `npm run test`, `npm run build` and `node --test`. A changed `package.json` requires a new confirmation. Changes to scripts or dependencies outside that file can also change what runs.
+
+You can save individual decisions for eligible files and commands only. **Block** for the whole category wins. Tests also require **Allow automatically** for the category. Remove individual rules under **Rules**. Protected paths and shell chains cannot gain automatic approval from a keyword match. Unmatched actions stay with Claude.
+
+**Disable** revokes this project's rules and removes the gateway's hook. Start a new Code session to unload the old hook. You can keep the rules for later or choose **Remove project** to discard them and the project's history. If history stays empty, verify the selected folder, Manual mode and local hook settings. Use **Refresh** and check the project status. Only use **Reinstall hook** when the gateway reports a missing hook.
+
 ### Read request statistics
 
 - **Free requests left today** shows the latest OpenRouter snapshot and its timestamp. In multi-provider mode the card is labeled **OpenRouter free requests left** and appears only when an OpenRouter key is configured. The countdown continues while history is paused. A failed refresh can leave an older reading on screen.
@@ -158,6 +183,7 @@ Request records have **no fixed expiration date**. The gateway reloads both log 
 | `logs/previous.jsonl` | One previous batch, up to 256 KiB. Before the next write would overflow the current file, the gateway replaces this batch with the current file and starts a new one. |
 | `logs/debug.jsonl` | Encrypted Debug summaries and bodies, up to 2 MiB. Created only when a capture is saved. |
 | `logs/debug.previous.jsonl` | Previous Debug batch, up to 2 MiB. A rotation replaces this file with the current one. |
+| `logs/approval-history.local.json` | Most recent 200 tool decisions across projects. Clear the selected project's entries under **Local approvals → Approval history**. |
 | `logs/free-quota.json` | Separate snapshot of the latest limit, usage, remaining count and timestamp. Each successful refresh replaces it. The gateway ignores stale snapshots from earlier UTC days. |
 
 The **512 KiB** cap covers the two request files together. It excludes the quota snapshot, Debug and any copies you make or capture from standard output. Debug uses its own **4 MiB** cap measured after compression and encryption. A capture that exceeds 2 MiB is marked partial and shows previews of long bodies. Restart the PowerShell viewer after rotation. Use the dashboard to clear Debug records. Stop the gateway before manually archiving or deleting logs.
@@ -165,6 +191,8 @@ The **512 KiB** cap covers the two request files together. It excludes the quota
 Records can include timestamps, request and generation IDs, route and model names, status, rate limit category, local rejection flag, token counts, costs and timing. They exclude API keys, prompts, replies and raw upstream error messages. See [security guidance](../SECURITY.md) before sharing logs.
 
 ## Stop, upgrade or roll back
+
+- Before moving an installation or changing its Node executable, disable approvals in each enabled project. The hook uses absolute paths. Re-enable in the destination installation after reviewing the rules. Keep `config/approvals.local.json` private and never copy the running gateway's `logs/approval-channel.local.json`.
 
 - Wait for chats to finish and choose **Stop gateway** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
@@ -177,7 +205,7 @@ Claude Desktop sends requests to the local HTTP loopback port. The gateway serve
 
 The free alias always routes to `openrouter/free`. Only manually added aliases can select other models. The gateway omits fallback lists. Transfer your private `config/models.local.json` for legacy mode or follow [multi-provider setup] for new installations, migration and rollback. Free quotas and availability can change. Check the [OpenRouter logs] and each direct provider's usage records for charges.
 
-Full MCP workflows, server-side tools, automatic review and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
+Full MCP workflows, server-side tools, native Auto mode and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
 
 [multi-provider setup]: multi-provider.md "Set up, migrate and recover a multi-provider gateway"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
@@ -189,3 +217,5 @@ Full MCP workflows, server-side tools, automatic review and token-counting endpo
 [S4]: https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features-resources "Microsoft Windows deprecated features and VBScript retirement"
 [S5]: https://claude.com/docs/third-party/claude-desktop/models "Claude Desktop models and effort levels"
 [S6]: https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings "Change Claude effort and thinking settings"
+[S7]: https://code.claude.com/docs/en/hooks#pretooluse-decision-control "Claude Code PreToolUse decisions"
+[S8]: https://code.claude.com/docs/en/permissions#precedence-among-rules-hooks-and-mods "Claude Code permission precedence"
