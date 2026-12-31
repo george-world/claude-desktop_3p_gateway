@@ -1,31 +1,38 @@
 # Security
 
-Run the gateway only on a trusted computer. It receives a bearer token from Claude Desktop and forwards it to OpenRouter over HTTPS. OpenRouter and upstream providers may process prompts, attachments and tool results.
+Run the gateway only on a trusted computer. In legacy mode the gateway forwards the OpenRouter bearer key supplied by Desktop to OpenRouter over HTTPS. In [multi-provider mode] it authenticates Desktop with a separate local token and selects one provider key from its startup environment for each binding. A direct provider never receives the local token or another provider's authorization header.
+
+The selected provider may receive system instructions, conversation history, tool definitions and results. OpenRouter may also pass data to upstream providers. Start a new conversation to isolate histories. Desktop can issue background requests and model-selection probes. API charges and provider retention policies still apply, including when the gateway sets OpenAI `store: false`. [[S2]]
 
 The gateway saves only the free limit, usage, remaining count and timestamp in `logs/free-quota.json`. It uses a process-specific keyed digest in memory to separate quota checks by credential. Request logs can include a rate limit category and a local rejection flag. They omit upstream error messages and provider metadata.
 
 The gateway logs timestamps, request and generation IDs, models, status, usage, cost and timing. It excludes headers, conversations and response bodies. The local `logs/` directory is excluded from Git and release archives. Redact identifiers before sharing logs.
 
-The local dashboard has no separate login. Other local users or processes may read statistics, change the allowed models, stop the gateway or restart it. Same-origin checks and the instance ID guard against cross-site requests and stale tabs. Local programs can supply these values. Never expose the port to the internet.
+Other local users and processes can read statistics, model names, local paths and configuration status. Legacy management is unauthenticated. Multi-provider mode requires a single-use pairing code for model edits, authenticated checks, port updates and process management. The dashboard keeps its 30-minute session in memory. Never enter a provider key or gateway token in the dashboard. Same-origin checks and the instance ID alone cannot authenticate a local program. Never expose the port to the internet.
 
-- Keep `config/models.local.json` private. It stores allowed model IDs. Public catalog and price lookups omit the API key. Price lookups send the requested model ID to OpenRouter.
+- Keep `config/models.local.json` and `config/routes.local.json` private. Public OpenRouter catalogs and price queries omit credentials. Direct catalog queries and OpenRouter account checks use the selected key.
+- Environment variables are readable by processes running as the same user and may pass to child processes. Use a trusted installation directory and a trusted Node.js on `PATH`. Restrict provider keys to the gateway process when possible. Protect the helper script and its parent folders from modification. [[S3]] [[S4]]
 - Use only keyless configuration templates. Keep personal Claude exports, request logs and credentials out of Git.
 - If the port is occupied, identify the listening process before sending credentials.
 - Keep TLS verification enabled. Model aliases cannot guarantee compatibility with every client feature.
-- If a key leaks, revoke and replace it immediately in OpenRouter and review recent usage.
+- If a key leaks, revoke it with its provider and review recent usage. Rotate a compromised local token as well. Stop the old process, launch the gateway from an updated environment and refresh Desktop's credentials. A dashboard restart inherits the existing environment.
 
 ## Local port synchronization
 
 Duplicate detection checks the local HTTP response without sending credentials. Another process can imitate that response. If the old port is occupied by another app, pause requests until the address matches.
 
-On Windows, startup and **Update address** check the applied **OpenRouter-Free** entry in a [recognized or manually selected library](docs/daily-use-and-upgrades.md#choose-the-configuration-folder). This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
+On Windows, startup and **Update address** check the applied **OpenRouter-Free** or **Claude-Gateway** entry for the current mode in a [recognized or manually selected library](docs/daily-use-and-upgrades.md#choose-the-configuration-folder). This integration depends on the observed file layout. Anthropic documents in-app configuration and explains how the saved key can be tied to the OS account. [[S1]]
 
 The Windows picker supplies the folder directly to the local gateway. The dashboard shows the full path of the verified folder for both automatic and manual selection. Redact it before sharing screenshots if it includes a username. The local preference file `config/desktop.local.json` contains only the chosen directory and is excluded from Git and the distribution. Multiple valid matches block automatic updates. An invalid saved directory blocks sync until you choose another folder or reset detection.
 
-The gateway accepts only a unique active static gateway profile on IPv4 loopback at 6868 or 38681–38780. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. Only the port digits change. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path or destination.
+The gateway accepts only a unique active gateway profile on IPv4 loopback at 6868 or 38681–38780. Both modes recognize static credentials. Multi-provider mode also recognizes helper scripts. It checks for Claude processes and rechecks the original files before replacing the profile via a temporary file in that directory. Keep Claude closed throughout. Only the port digits change. The key stays in its original representation and is never sent to the dashboard. A sync request cannot specify a path or destination.
 
 ## Private reports
 
 If private vulnerability reporting is enabled, select **Security → Report a vulnerability** on GitHub. Otherwise, use an existing private channel to contact the maintainer. Include the version, impact and sanitized reproduction steps. Keep credentials and exploit details out of public issues.
 
+[multi-provider mode]: docs/multi-provider.md "Gateway setup and recovery"
 [S1]: https://claude.com/docs/third-party/claude-desktop/in-app-configuration "Claude Desktop in-app configuration"
+[S2]: https://developers.openai.com/api/docs/guides/your-data "OpenAI data controls"
+[S3]: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables "Windows environment variables"
+[S4]: https://claude.com/docs/third-party/claude-desktop/credential-helper "Claude Desktop credential helper"

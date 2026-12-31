@@ -2,6 +2,8 @@
 
 [Set up Claude Desktop](setup-claude-desktop.md) · [Troubleshooting](troubleshooting.md) · [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md)
 
+For direct OpenAI and DeepSeek models or environment-based OpenRouter credentials, follow [multi-provider setup]. Keep the original profile for recovery.
+
 ## Platform requirements
 
 Use a supported Windows 11 release for the full workflow. Claude Desktop and Node.js 24 both list Windows 10 as the minimum Windows client version. Node.js excludes operating systems that have reached end of support. The gateway has no separate Windows build check. This project has not verified every Windows 10 edition or build. [[S2]] [[S3]]
@@ -32,7 +34,9 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **Gateway process**. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop models** to manage models. Statistics and request history remain visible on both tabs.
+The dashboard opens on **Gateway process**. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop models** to manage models. Statistics and request history remain visible on all tabs.
+
+Multi-provider mode adds **API providers**. Run `npm run pair` in the gateway folder to unlock management in one tab. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
@@ -42,7 +46,7 @@ The selector in the upper right starts in **Auto**. It follows the preferred lan
 
 The dashboard updates labels, messages and formatting immediately. It retains the active tab, filters and pause state. The browser saves your preference for this dashboard address when local storage is available. A new port or browser profile starts in Auto. The gateway keeps its UTC day boundary in both languages.
 
-The Windows folder picker uses the selected language for its title and confirmation button. Windows controls the standard navigation labels. Model names and IDs remain as supplied by OpenRouter.
+The Windows folder picker uses the selected language for its title and confirmation button. Windows controls the standard navigation labels. Model IDs retain their original spelling.
 
 ### Manage the gateway process
 
@@ -60,7 +64,7 @@ On Windows, look under **Gateway process → Connection settings → Claude sett
 - `%LOCALAPPDATA%` and `%APPDATA%`
 - The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
 
-Only one valid, active **OpenRouter-Free** profile may match. If multiple folders match, automatic sync pauses. Select **Scan again** to check again after moving or setting up a profile.
+Only one active gateway profile for the current mode may match. Legacy mode looks for **OpenRouter-Free** and multi-provider mode looks for **Claude-Gateway**. If multiple folders match, automatic sync pauses. Select **Scan again** to check again after moving or setting up a profile.
 
 1. Select **Choose folder…**. Browse to the folder containing `_meta.json` and the profile JSON files, or copy the full path first. In the folder picker, click the address bar (Ctrl+L), paste the path (Ctrl+V) and press Enter. Confirm with **Select folder**. A common example is `%LOCALAPPDATA%\Claude-3p\configLibrary`.
 2. Check for **Selected manually**. Canceling or choosing an invalid folder preserves the previous selection. The gateway remembers the folder in `config/desktop.local.json` for this installation. Keep that file private.
@@ -70,14 +74,14 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 ### Sync the Claude Desktop address
 
 1. Finish active work and quit Claude Desktop from the Windows system tray. To migrate from 6868, choose **Stop gateway** in the old dashboard and double-click the updated launcher.
-2. Each new gateway checks the applied **OpenRouter-Free** profile on Windows. If the address needs updating, quit Claude and select **Update address**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
+2. Each new gateway checks the applied profile for its mode on Windows. If the address needs updating, quit Claude and select **Update address**. The button is hidden when the address matches. Reopening the same dashboard reuses the existing process. A separate Claude CLI process can also block a write.
 3. After the address matches, the warning disappears and **Connection settings** collapses. Expand it to check the address before reopening Claude. If the previous port belongs to another application, sending requests to it could disclose the key or conversation.
-4. For unsupported layouts or an inactive profile, use **Copy address** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **Download setup template** for a new profile only. The download uses the actual listening port and contains no personal settings.
+4. For unsupported layouts or an inactive profile, use **Copy address** and change only **Gateway base URL** in Claude’s Setup window. Save and restart. Use **Download setup template** for a new profile only. The download includes the actual listening port and, for multi-provider installations, the absolute helper path. It contains no credentials.
 
 ### Manage models and prices
 
-- **Add a model.** Opening the picker or retrying loads the public OpenRouter catalog on demand. The gateway caches it for five minutes. The list shows input and output prices per million tokens. Added models inherit the catalog timestamp. If the catalog is unavailable, enter a full model ID manually.
-- **Refresh prices.** The gateway bypasses the catalog cache and looks up each added model, up to four at a time. It skips the free default and disables refresh when that is the only entry. Catalog and price requests use no API key and trigger no inference.
+- **Add a model.** Select a source in multi-provider mode. The gateway caches catalogs per provider for five minutes. OpenRouter offers manual IDs and prices per million tokens. Direct catalogs require a key and only allow supported IDs listed by the provider.
+- **Refresh prices.** The gateway looks up added OpenRouter models, up to four at a time. It skips the free default and direct models. Public price requests use no key. Catalog and price requests trigger no inference.
 - **Check timestamps.** Each row shows the local time of the last successful quote. The browser stores prices and timestamps. A failed lookup leaves the previous values intact and other rows can still update. Refresh after changing browsers or clearing site data. Price changes require no restart.
 - **Update the model picker.** After adding or removing models, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
 
@@ -92,7 +96,7 @@ Only one valid, active **OpenRouter-Free** profile may match. If multiple folder
 
 OpenRouter resets the daily free allowance at midnight UTC. The dashboard shows this time in your device’s time zone. The warning clears at reset and the count stays blank until the next successful lookup. Other apps can use the same allowance. The dashboard shows one recent snapshot across keys. [[S1]]
 
-The gateway checks OpenRouter’s `/api/v1/key` after forwarding inference requests. Concurrent completions can share a check. Paid requests can reuse a reading for the same key for up to 30 seconds within the same UTC day. Dashboard polling uses local data only. When the current key has zero free requests left, the gateway returns HTTP 429 with `Retry-After` for `openrouter/free` and model IDs ending in `:free`. A local rejection sends no inference request. Paid routes bypass this check and can still have their own limits. The gateway never retries automatically or switches to a paid model.
+The gateway checks OpenRouter’s `/api/v1/key` after forwarding OpenRouter inference requests. Concurrent completions can share a check. Paid OpenRouter requests can reuse a reading for the same key for up to 30 seconds within the same UTC day. Dashboard polling uses local data only. When the current key has zero free requests left, the gateway returns HTTP 429 with `Retry-After` for `openrouter/free` and model IDs ending in `:free`. A local rejection sends no inference request. Direct requests never trigger OpenRouter checks. The gateway never retries inference automatically or switches to a paid model.
 
 The next free request after five minutes rechecks a zero balance. A saved same-day zero also triggers a fresh lookup for an unfamiliar key or after restart. If the lookup fails or the counters are invalid, the gateway lets OpenRouter decide. The saved snapshot alone cannot block a request.
 
@@ -114,7 +118,8 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait |
 | --- | --- |
 | `time` | UTC request start time, converted to local time above. Concurrent requests may finish out of order. |
 | `route` | Model ID sent upstream. Cost comes from the upstream `cost` field or generation metadata. A dash means the cost is unknown. |
-| `model` | Actual model reported in the response. If only a route is returned, the gateway tries a generation ID lookup. This may delay logging without resending the conversation. Stopping or restarting cancels pending lookups and saves the request with the information available. |
+| `provider` | Billing channel. Older records with a route are shown under OpenRouter. |
+| `model` | Actual model reported in the response. OpenRouter generation ID lookups can supply missing model or cost metadata. They can delay logging without resending the conversation. Stopping or restarting cancels pending lookups. |
 | `unknown` / `not-sent` | The actual model could not be verified, or the gateway rejected the request locally, respectively. |
 | `generationId` / `requestId` | Match the generation ID and timestamp against the [OpenRouter logs]. The request ID identifies a local record only. |
 | `status` / `outcome` | Check both HTTP status and processing result. Streaming can fail after the response starts. |
@@ -138,16 +143,17 @@ Records can include timestamps, request and generation IDs, route and model name
 - Wait for chats to finish and choose **Stop gateway** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
 - To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
-- The gateway does not start at boot. Restart it after code changes. Manage credentials and other settings inside Claude Desktop.
+- The gateway does not start at boot. Restart it after code changes. After editing environment variables, stop it and launch from a fresh session. Dashboard restart inherits the original process environment.
 
 ## Data flow and charges
 
-Claude Desktop sends requests to the local HTTP loopback port. The gateway forwards messages over HTTPS to OpenRouter for the selected model. It serves `GET /v1/models` and `POST /v1/messages`. Claude Desktop manages credentials. The gateway keeps keys out of source files and omits request bodies from logs.
+Claude Desktop sends requests to the local HTTP loopback port. The gateway serves `GET /v1/models` and `POST /v1/messages` and forwards each message over HTTPS to its selected provider. Legacy mode uses the key supplied by Desktop. Multi-provider mode uses the gateway's environment. The gateway keeps keys out of source files and omits request bodies from logs.
 
-The free alias always routes to `openrouter/free`. Only manually added aliases can select other models. The gateway omits fallback lists. When upgrading to a new directory, transfer your private `config/models.local.json` or add the models again. Free quotas and availability can change. Check the [OpenRouter logs] for charges. Other applications using the same key operate independently.
+The free alias always routes to `openrouter/free`. Only manually added aliases can select other models. The gateway omits fallback lists. Transfer your private `config/models.local.json` for legacy mode or follow [multi-provider setup] for new installations, migration and rollback. Free quotas and availability can change. Check the [OpenRouter logs] and each direct provider's usage records for charges.
 
 Full MCP workflows, server-side tools, automatic review and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
 
+[multi-provider setup]: multi-provider.md "Set up, migrate and recover a multi-provider gateway"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"

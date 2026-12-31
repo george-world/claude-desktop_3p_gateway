@@ -1,6 +1,8 @@
-# Claude Desktop OpenRouter Gateway
+# Claude Desktop gateway for OpenRouter, OpenAI and DeepSeek
 
-Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). New chats start on `openrouter/free`. If a free request fails, the gateway never retries it on a paid model. You can add other models to the [dashboard] and select them in individual chats.
+Run a local gateway on loopback (default `127.0.0.1:38681`). Choose a model in each Claude Desktop chat. New chats start on `openrouter/free`. If that route fails, the gateway never retries it on a paid model.
+
+**For direct OpenAI or DeepSeek access**, follow the [multi-provider guide]. It covers environment variables, setup, dashboard pairing and the separate **Claude-Gateway** profile. You can keep the original OpenRouter profile for rollback. Direct routes are experimental.
 
 ## Requirements
 
@@ -8,7 +10,7 @@ For the full desktop workflow, use a supported Windows 11 release with Node.js 2
 
 Dashboard status, stop and restart use standard Node.js APIs. Automatic browser launch, Claude configuration detection, folder selection and address updates are Windows-only.
 
-## Quick start
+## Quick start for OpenRouter only
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
 2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The gateway runs in the background and opens the [dashboard] in your default browser. A second launch reopens the dashboard for the existing process. For a [shortcut without a console flash](docs/daily-use-and-upgrades.md#start-the-gateway), use the included Windows script.
@@ -17,7 +19,7 @@ Dashboard status, stop and restart use standard Node.js APIs. Automatic browser 
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 
-Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** profile. If it finds several matches or you use a custom location, use **Connection settings → Claude settings folder → Choose folder…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
+Windows checks local, roaming and packaged Claude data folders for the active **OpenRouter-Free** or **Claude-Gateway** profile according to the gateway mode. If it finds several matches or you use a custom location, use **Connection settings → Claude settings folder → Choose folder…** on the dashboard. See [folder selection](docs/daily-use-and-upgrades.md#choose-the-configuration-folder).
 
 Quit Claude Desktop before starting the gateway or select **Update address** after quitting. Wait for a matching address before sending requests. See [port synchronization](docs/daily-use-and-upgrades.md#sync-the-claude-desktop-address).
 
@@ -25,7 +27,9 @@ Quit Claude Desktop before starting the gateway or select **Update address** aft
 
 Use the language menu in the dashboard header to choose **Auto**, **English** or **Simplified Chinese**. Auto follows the browser’s primary language. Chinese variants use Simplified Chinese and other languages use English. Switching languages keeps the current tab and filters in place. See [dashboard language settings](docs/daily-use-and-upgrades.md#dashboard-language).
 
-Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Refreshing prices queries only the models you added. Each row has its own timestamp. Price changes require no restart.
+Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Select another listed model in the chat without restarting. A provider change can send the existing history to the new provider. Start a new conversation to keep the two histories separate.
+
+In multi-provider mode, **API providers** checks credentials or catalog access on demand and shows usage by provider. Direct routes use standard generation. Price refreshes apply to added OpenRouter models. A dash means the actual charge is unknown.
 
 The dashboard shows the next free quota reset in local time. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
 
@@ -49,7 +53,7 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 - Run `npm test` to check discovery, authentication, model changes, routing restrictions, per-model pricing, JSON and streaming on temporary ports. No API key is required.
 - Run `npm run package` with PowerShell 7 to test and build `dist/OpenRouter-Bridge.zip`. Preserve the directory structure when extracting it.
-- Use `GET /v1/models` to check the local service. To verify upstream availability and cost, send a harmless test message and check the [OpenRouter logs].
+- Use `GET /v1/models` to check the local service. To verify upstream availability and charges, check the [OpenRouter logs] or the corresponding direct provider's billing records. Desktop can send several requests per chat turn.
 
 GitHub Actions installs, tests, packages and checks the extracted archive on Windows and Linux without repository secrets. Keep real keys, personal configurations and generated ZIP files out of Git.
 
@@ -65,3 +69,4 @@ The project has no open-source license. Confirm permission before redistributing
 
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"
+[multi-provider guide]: docs/multi-provider.md "Configure direct providers and migrate the original gateway"

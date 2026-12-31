@@ -1,0 +1,83 @@
+# Use OpenAI, DeepSeek and OpenRouter from Claude Desktop
+
+[Home] · [Windows setup] · [Troubleshooting] · [Security]
+
+Choose a model next to the message box in Claude Desktop. Each request carries its own route. Two chats can use different providers at the same time. The dashboard manages the available models and shows usage. It has no global provider switch.
+
+For the original OpenRouter-only workflow, keep the **OpenRouter-Free** profile and skip initialization. Installing this version alone leaves that workflow in place.
+
+## 1. Configure the gateway
+
+Use a private, writable installation directory on Windows with Node.js 24 on `PATH`. Quit Claude from the tray and stop the previous gateway. Keep the previous installation and profile for recovery.
+
+Open **Edit environment variables for your account** in Windows. Create a user variable for each API you intend to use. Open a new terminal after changes. Keep credentials out of commands, shell history, chats, JSON and screenshots.
+
+| Variable | Used for |
+| --- | --- |
+| `OPENROUTER_API_KEY` | OpenRouter Free, explicitly added OpenRouter models and account checks |
+| `OPENAI_API_KEY` | OpenAI model discovery and Responses |
+| `DEEPSEEK_API_KEY` | DeepSeek model discovery and Messages |
+| `CLAUDE_GATEWAY_TOKEN` | Separate local credential shared by the gateway and the Desktop credential helper |
+
+In the gateway directory, run the following command once.
+
+```powershell
+npm run setup:multi
+```
+
+On Windows, setup creates a random local token in the current user's environment if none exists. It preserves an existing token. A manually supplied token must contain 32–128 letters, digits, underscores or hyphens. Use an independently generated random value. On other systems, supply the token before setup.
+
+Setup imports `config/models.local.json` into `config/routes.local.json` in order. The original stays intact. Running setup again preserves the new list. **Open a fresh terminal** after setup. If the token or configuration is invalid, inference stays locked. See [Recovery].
+
+Windows user variables can be read by other programs running as you. To limit exposure, supply provider keys only to the gateway process using your own secret manager. Desktop needs only the local token. The gateway reads credentials at startup. [[S1]]
+
+## 2. Add the models
+
+1. Start the gateway with the Windows launcher or `npm start`. Check the displayed address and PID. A second launch may reconnect to an older process.
+2. In a second fresh terminal in the same installation, run `npm run pair`. Enter the single-use code in **Pair dashboard**. Keep the code private. It lasts one to two minutes. The tab can manage this instance for 30 minutes. A reload or gateway restart requires a new code.
+3. Under **API providers**, use **Check access**. OpenRouter checks the key. OpenAI and DeepSeek check access to the model directory. Success does not guarantee inference permission or available funds. Dashboard polling makes no provider requests.
+4. Under **Claude Desktop models → Add model**, choose **Model source** and add a model. For direct providers, the list contains supported IDs returned by the account. Adding a model sends no inference. Direct requests may incur charges.
+
+| Source | Eligible models | Inference |
+| --- | --- | --- |
+| OpenRouter | `openrouter/free` first, followed by selected concrete IDs | OpenRouter Messages. [[S2]] |
+| OpenAI | `gpt-4.1-mini`, `gpt-4.1`, `gpt-4.1-nano` | OpenAI Responses with `store: false` and the supplied history. One-token text checks use Chat Completions with the same cap and storage setting. [[S3]] [[S8]] |
+| DeepSeek | `deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash` when listed | DeepSeek's Anthropic-compatible Messages endpoint, with thinking disabled. [[S4]] |
+
+## 3. Connect Claude Desktop
+
+1. Download **Gateway process → Connection settings → Download setup template**. The generated `Claude-Gateway.json` contains the current loopback address and an absolute helper path. Keep the installation in place. The bundled `OpenRouter-Free.json` is for the old workflow.
+2. Follow [Windows setup] to open **Configure Third-Party Inference**. Import the new file as **Claude-Gateway**. Keep the old profile. Check **Gateway**, **Helper script**, **bearer**, and the full local path to `scripts\gateway-token.cmd`. Use a trusted directory and verify the script before allowing it to run. The helper reads only `CLAUDE_GATEWAY_TOKEN` and prints it to Desktop. Never run the helper to inspect its output. [[S5]]
+3. Leave **Model discovery** on, **Model list** empty and **Always start with the default model** on. **Test model discovery** lists local route IDs. **Test connection** can send a real inference request to the first entry. Apply the changes and restart Claude Desktop. [[S6]] [[S7]]
+4. Check for **OpenRouter Free (non-Claude)** in a new chat. Look for labels such as **OpenAI · gpt-4.1-mini**, **DeepSeek · deepseek-flash** and **OpenRouter · openai/gpt-4.1-mini**. The two GPT routes use different billing channels. Verify the provider in the dashboard after a short test in a blank chat. If Desktop omits labels or shows indistinguishable names, stop before sending paid requests.
+
+If the helper cannot run, Desktop also accepts a static local gateway token. This stores another copy in Desktop. Use only the local token for that profile. Keep provider credentials in the gateway environment.
+
+## Daily use
+
+- **Switch in Desktop.** Select a listed model in a chat. Changing the selection needs no gateway restart. Start a fresh conversation to keep earlier messages and tool results with their original provider. Desktop can send a one-token check when switching, and a rejected check can leave the old model selected. Check the label before sending. One turn can also generate separate background requests on the selected or default route.
+- **Change the list.** After adding or removing entries in the dashboard, leave the gateway running, fully quit Claude from the tray and reopen it. Removal blocks the next request to that route. Re-adding the exact provider and model restores the same ID. Older OpenRouter chats keep their original bindings.
+- **Unavailable free route.** Without an OpenRouter key the free entry stays first and fails locally. Select an available direct model explicitly. Clients requiring a successful default-model probe may need an OpenRouter key. The gateway never promotes a paid model or retries on another provider.
+- **Usage.** Filter by provider and compare the requested and reported models. Provider totals cover retained requests for the current UTC day. A dash means the cost is unknown. Reported totals exclude unknown amounts. Consult the provider's billing records for actual charges. Free quota and price refreshes apply only to OpenRouter.
+- **Compatibility.** Treat direct routes as experimental. Desktop documents gateway support for Claude models. A route suffix identifies the local protocol convention and makes no promise of Claude features. Basic text, streaming and ordinary client function tools are the intended scope. Desktop 20.10192 sends a default thinking budget one token below the output cap even in ordinary streamed chats. Both direct adapters use standard generation for that default and withhold deferred tools. Explicit custom thinking budgets, thinking history, images, documents, server tools and deferred tool references are rejected locally. Code, Cowork, automatic review and full MCP workflows remain unverified. [[S6]]
+
+## Recovery
+
+- **Changed a key.** Stop the old gateway and launch from a fresh session. Dashboard restart inherits the previous environment. If the local token changed, also fully quit and reopen Desktop with the updated environment and pair again. The old token must fail. Restarting Windows or signing out and back in refreshes processes still using stale variables.
+- **Cannot pair.** Check the installation folder and saved port. After five failed attempts, wait a minute and generate a new code. If the gateway reports an invalid configuration, stop the foreground process with Ctrl+C or verify the PID and script path in Task Manager before ending the background process. Restore a valid route file or environment before restarting.
+- **Move or upgrade.** Stop the gateway first. Transfer the private `config/routes.local.json` to the new installation. Update the absolute helper path in Desktop and check the new port. Automatic port sync changes only the address of the matching applied profile while Desktop is closed.
+- **Roll back.** Stop the multi-provider process. Start the prior installation and reapply **OpenRouter-Free** with its original credential and address. To use this version in legacy mode, first back up and move `config/routes.local.json` outside the installation and remove `CLAUDE_GATEWAY_TOKEN` from the gateway's launch environment. Preserve the old `config/models.local.json`. A token without an initialized list, or an initialized list without its token, keeps inference locked.
+
+[Home]: ../README.md "Claude Desktop gateway"
+[Windows setup]: setup-claude-desktop.md#first-time-setup "Open the Claude Desktop setup window"
+[Troubleshooting]: troubleshooting.md "Troubleshoot the gateway"
+[Security]: ../SECURITY.md "Protect credentials and local settings"
+[Recovery]: #recovery "Refresh credentials or restore the old configuration"
+[S1]: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables "Windows environment variables"
+[S2]: https://openrouter.ai/docs/api/api-reference/anthropic-messages/create-messages "OpenRouter Messages"
+[S3]: https://developers.openai.com/api/docs/guides/migrate-to-responses "OpenAI Responses migration guide"
+[S4]: https://api-docs.deepseek.com/guides/anthropic_api/ "DeepSeek Anthropic API compatibility"
+[S5]: https://claude.com/docs/third-party/claude-desktop/credential-helper "Claude Desktop credential helper"
+[S6]: https://claude.com/docs/third-party/claude-desktop/gateway "Claude Desktop gateway requirements"
+[S7]: https://claude.com/docs/third-party/claude-desktop/models "Claude Desktop model discovery and selection"
+[S8]: https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create "OpenAI Chat Completions"

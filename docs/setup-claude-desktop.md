@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Daily use and upgrades](daily-use-and-upgrades.md) · [Troubleshooting](troubleshooting.md)
 
-Before installation, check the [Windows and Node.js requirements](daily-use-and-upgrades.md#platform-requirements).
+Before installation, check the [Windows and Node.js requirements](daily-use-and-upgrades.md#platform-requirements). This page describes the original **OpenRouter-Free** static key workflow. For **Claude-Gateway**, OpenAI, DeepSeek or provider keys in environment variables, use the [multi-provider guide]. The two profiles use different credentials.
 
 Complete setup once. If you already use an older gateway, start with the port change below. Otherwise, skip to [first-time setup](#first-time-setup).
 
@@ -54,6 +54,7 @@ The gateway lists the free route first. The template omits `inferenceModels` and
 3. Match the time in the [OpenRouter logs] and check **Model** and **Cost**. The local catalog confirms only that the gateway is running. Connection tests and chats can both consume quota.
 4. To restore a working configuration, select it in the **Setup** dropdown and apply it. Keep older configurations for recovery. To change sign-in modes, see [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md).
 
+[multi-provider guide]: multi-provider.md "Set up multiple providers"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter API Keys]: https://openrouter.ai/settings/keys "OpenRouter API Keys"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"

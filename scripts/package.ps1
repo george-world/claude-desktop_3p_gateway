@@ -14,6 +14,7 @@ $files = @(
   'src/providers/openai.mjs',
   'src/dashboard/providers.js',
   'test/management.test.mjs',
+  'docs/multi-provider.md',
   'test/gateway.test.mjs', 'test/monitor.test.mjs', 'src/monitor.mjs', 'config/OpenRouter-Free.json',
   'src/dashboard/index.html', 'src/dashboard/style.css', 'src/dashboard/app.js', 'src/dashboard/i18n.js',
   'src/dashboard/locales/en.json', 'src/dashboard/locales/zh-CN.json', 'test/dashboard.test.mjs',

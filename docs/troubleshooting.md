@@ -14,16 +14,22 @@ Get-NetTCPConnection -State Listen -LocalPort $port |
 (Invoke-RestMethod "http://127.0.0.1:$port/v1/models").data.display_name
 ```
 
-Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRouter Free (non-Claude)`. Then test the upstream connection in Claude Desktop under **Gateway → Setup → Connection → Test connection**.
+Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRouter Free (non-Claude)`. **Test connection** in Claude Desktop can send a real inference request. Use dashboard **Check access** to test multi-provider credentials or directory access without inference. See [multi-provider recovery].
 
 | Symptom | What to do |
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
+| Dashboard is read-only | Use `npm run pair` in the same installation. Enter only the short-lived pairing code. A new tab or restarted process needs a fresh code. |
+| Gateway setup incomplete | Check `CLAUDE_GATEWAY_TOKEN` and `config/routes.local.json`. Stop the old instance and use `npm run setup:multi` to initialize. A damaged file must be restored from backup. |
+| Helper fails | Check the absolute path to `scripts\gateway-token.cmd`, Node.js on `PATH` and the new Windows user environment. Use Desktop's **Test script**. Never paste the helper output into the dashboard. |
+| Direct model missing | Check **API providers**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
+| No OpenRouter key | The free default fails locally. Select an explicitly added direct model. A client that insists on a successful default probe may require an OpenRouter key. |
+| Model selection failed | A failed one-token probe can leave the previous billing channel selected. Check the label before sending. Use a new chat to avoid forwarding previous context. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If the WScript shortcut fails, use the CMD launcher. For startup diagnostics, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
 | Port mismatch | Stop sending requests. Quit Claude from the tray, then select **Update address**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
 | Still on 6868 | Quit Claude, stop the old gateway and run the new launcher. |
-| Several valid folders or a missing profile | Use [folder selection](daily-use-and-upgrades.md#choose-the-configuration-folder). Choose the folder containing `_meta.json`. Apply **OpenRouter-Free** in Claude before selecting it. |
+| Several valid folders or a missing profile | Use [folder selection](daily-use-and-upgrades.md#choose-the-configuration-folder). Choose the folder containing `_meta.json`. Apply **OpenRouter-Free** in legacy mode or **Claude-Gateway** in multi-provider mode. |
 | Folder picker fails or times out | Check Windows PowerShell and Windows Forms availability. The picker closes after two minutes. To use the address without automatic sync, copy it into Claude’s Setup window. |
 | EADDRINUSE | Check the PID and command line in Task Manager. Verify whether the listener is this project's `src/free-bridge.mjs`. |
 | Connection refused | Start the gateway. Check the address in Claude Desktop and remove any trailing `/v1`. |
@@ -33,13 +39,14 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 429 · Daily free limit | Wait for the displayed reset or select a paid model manually if you accept the cost. **Blocked locally** means the gateway skipped inference. |
 | 429 · Per-minute limit | Slow down and follow the upstream retry interval. |
 | 429 · Provider limit | Wait for provider capacity or manually select another model after checking its price. |
-| 429 · Cause unknown | Older logs and ambiguous responses may lack a reason. Check OpenRouter activity for that request. Restarting the gateway cannot reset account limits. |
+| 429 · Cause unknown | Older logs and ambiguous responses may lack a reason. Check the selected provider's usage page. Restarting the gateway cannot reset account limits. |
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running, enable discovery and clear the fixed list. Quit Claude from the system tray and reopen it. The gateway rejects removed models even if the menu still lists them. |
-| Price refresh disabled | Refresh is unnecessary with only the free route. Wait for catalog loading or list updates to finish. |
+| Price refresh disabled | Only added OpenRouter models support price refresh. Check pairing, then wait for catalog loading or list updates to finish. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
-| Catalog works but chat fails | The catalog is local. Check the inference test and OpenRouter request status, then compare a chat without tools. |
+| Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
 
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
+[multi-provider recovery]: multi-provider.md#recovery "Refresh credentials and restore a working profile"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
