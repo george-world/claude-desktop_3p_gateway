@@ -8,7 +8,7 @@ import {inspectAction, defaults} from '../src/approval-policy.mjs';
 async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'gateway-rules-'));
   t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3}));
-  const root=join(dir,'Example app');
+  const root=join(dir,'示例 Example app');
   await mkdir(join(root,'src'),{recursive:true});
   const file=join(root,'src','main.js');
   await writeFile(file,'// demo');
@@ -131,4 +131,114 @@ test('file exceptions are bound to the exact tool and file and never follow a re
   assert.equal(check('Read',{file_path:file}).decision,'deny');
   await rm(file);
   assert.equal(check('Read',{file_path:file}).decision,'ask');
+});
+
+import {projectHook,updateProjectHook,hookStatus} from '../src/approval-settings.mjs';
+import {randomUUID} from 'node:crypto';
+
+test('install is scoped to settings.local.json, idempotent, and only removes the owned hook',async t=>{
+  const {root,dir}=await fixture(t);
+  const folder=join(root,'.claude'),file=join(folder,'settings.local.json');
+  await mkdir(folder);
+  const before={permissions:{ask:['Edit']},hooks:{PreToolUse:[{matcher:'Edit',hooks:[{type:'command',command:'user-owned'}]}]}};
+  const original='\ufeff'+JSON.stringify(before,null,2).replaceAll('\n','\r\n')+'\r\n';
+  await writeFile(file,original);
+  const hook=projectHook(dir,randomUUID());
+  assert.equal(hookStatus(root,hook),'missing');
+  updateProjectHook(root,hook,true);
+  updateProjectHook(root,hook,true);
+  assert.equal(hookStatus(root,hook),'installed');
+  const read=async()=>JSON.parse((await readFile(file,'utf8')).replace(/^\ufeff/,''));
+  const active=await read();
+  assert.deepEqual(active.hooks.PreToolUse,[hook,...before.hooks.PreToolUse]);
+  assert.equal(hook.hooks[0].command,process.execPath);
+  assert.equal(hook.hooks[0].type,'command');
+  assert.ok(hook.hooks[0].args.includes(dir));
+  assert.ok(!JSON.stringify(hook).includes('TOKEN'));
+  updateProjectHook(root,hook,false);
+  assert.equal(await readFile(file,'utf8'),original);
+  updateProjectHook(root,hook,true);
+  const edited=await read();
+  edited.other='changed during use';
+  await writeFile(file,JSON.stringify(edited,null,4));
+  updateProjectHook(root,hook,false);
+  assert.deepEqual(await read(),{...before,other:edited.other});
+});
+
+test('enabling preserves unrelated settings and refuses invalid, disabled and linked project settings',async t=>{
+  const {dir,root}=await fixture(t);
+  const folder=join(root,'.claude'),file=join(folder,'settings.local.json');
+  const hook=projectHook(dir,randomUUID());
+  await mkdir(folder);
+  for(const raw of ['{','[]','{"hooks":{"PreToolUse":{}}}','{"disableAllHooks":true}','{"allowManagedHooksOnly":true}','{"hooks":42}']){
+    await writeFile(file,raw);
+    assert.throws(()=>updateProjectHook(root,hook,true));
+    assert.equal(await readFile(file,'utf8'),raw);
+  }
+  for(const raw of ['{}\n','{"large":9007199254740993,"custom":"old"}','{"hooks":{"PostToolUse":[]}}']){
+    await writeFile(file,raw);
+    updateProjectHook(root,hook,true);
+    updateProjectHook(root,hook,false);
+    assert.equal(await readFile(file,'utf8'),raw);
+  }
+  const target=join(dir,'external');
+  await mkdir(target);
+  await writeFile(join(target,'settings.local.json'),'{}');
+  await rm(folder,{recursive:true});
+  try{await symlink(target,folder,process.platform==='win32'?'junction':'dir')}
+  catch(e){if(!['EPERM','EACCES'].includes(e.code))throw e;t.diagnostic('Directory link unavailable');return}
+  assert.throws(()=>updateProjectHook(root,hook,true));
+  assert.equal(await readFile(join(target,'settings.local.json'),'utf8'),'{}');
+});
+
+import {execFile} from 'node:child_process';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {startChannel} from '../src/approval-channel.mjs';
+
+function runHook(hook,input){
+  const {command,args}=hook.hooks[0];
+  return new Promise((resolve,reject)=>{
+    const child=execFile(command,args,{timeout:12000,windowsHide:true},(error,stdout,stderr)=>{
+      if(error||stderr)return reject(error||Error(stderr));
+      try{resolve(JSON.parse(stdout))}catch(e){reject(e)}
+    });
+    child.stdin.end(JSON.stringify(input));
+  });
+}
+
+test('only a live authenticated gateway can decide a PreToolUse call, and a reply cannot be reused',async t=>{
+  const {dir,file,event}=await fixture(t);
+  const project=randomUUID(),hook=projectHook(dir,project);
+  const input=event('Write',{file_path:file,content:'not for the gateway'});
+  let channel,mode='normal',first;
+  const gateway=createServer(async(req,res)=>{
+    try{
+      let data='';
+      for await(const chunk of req)data+=chunk;
+      assert.ok(!data.includes(file));
+      const result=channel.handle(data);
+      assert.ok(result);
+      first??=result;
+      res.end(mode==='normal'?result:mode==='reuse'?first:'{"permissionDecision":"allow"}');
+    }catch{res.writeHead(400).end()}
+  });
+  gateway.listen(0,'127.0.0.1');
+  t.after(()=>gateway.close());
+  await once(gateway,'listening');
+  channel=startChannel(dir,gateway.address().port,(id,body)=>{
+    assert.equal(id,project);
+    assert.equal(body.tool_input.file_path,file);
+    assert.equal(body.tool_input.content,undefined);
+    return 'allow';
+  });
+  const decide=async()=> (await runHook(hook,input)).hookSpecificOutput?.permissionDecision;
+  assert.equal(await decide(),'allow');
+  mode='reuse';
+  assert.equal(await decide(),'ask');
+  mode='untrusted';
+  assert.equal(await decide(),'ask');
+  assert.deepEqual(await runHook(hook,{...input,permission_mode:'plan'}),{});
+  channel.close();
+  assert.equal(await decide(),'ask');
 });

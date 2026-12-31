@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { seal, unseal } from './seal.mjs';
 import { lstatSync, constants } from 'node:fs';
 import { open, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,23 +46,6 @@ function checkFile(path,max=Infinity) {
     if(!info.isFile()||info.nlink!==1||info.size>max)throw Error();
     return info.size;
   }catch(error){if(error.code==='ENOENT')return 0;throw error}
-}
-
-// Each JSONL row contains an encrypted summary and a separately authenticated
-// body. Listing needs only the summary. Bind the body to its request ID.
-function seal(key,scope,data) {
-  const iv=randomBytes(12);
-  const cipher=createCipheriv('aes-256-gcm',key,iv);
-  cipher.setAAD(Buffer.from(scope));
-  const encrypted=Buffer.concat([cipher.update(data),cipher.final()]);
-  return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64');
-}
-function unseal(key,scope,text) {
-  const data=Buffer.from(text,'base64');
-  const cipher=createDecipheriv('aes-256-gcm',key,data.subarray(0,12));
-  cipher.setAAD(Buffer.from(scope));
-  cipher.setAuthTag(data.subarray(12,28));
-  return Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]);
 }
 
 function blank(path) {
