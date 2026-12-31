@@ -43,14 +43,13 @@ const dialog=$('addDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
 const admin=management(()=>{
- const expired=dialog.open&&(admin.locked()||(editing&&!admin.authenticated));
+ const expired=dialog.open&&(admin.modelLocked()||(editing&&!admin.authenticated));
  if(expired)dialog.close();
  admin.render();
  debug.update(data.debug,true);
  showMenu(menu);
  if(data.service&&!operation&&!submitting&&!$('connection').hidden)showService(data.service);
  if(expired)feedback(t('pairAgain'));
- if(!admin.locked()&&$('debugPanel').hidden)tabs.find(tab=>tab.getAttribute('aria-selected')==='true').focus();
 });
 const debug=debugPanel(admin);
 const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
@@ -186,7 +185,7 @@ function showDefinition(provider,id){
 }
 async function editModel(item,pinned){
  const revision=menu.revision;
- if(!await admin.requireSession())return;
+ if(admin.modelLocked()||!await admin.requireSession())return;
  if(menu?.revision!==revision)return feedback(t('menuChanged'));
  editing={...item,pinned,revision,replace:false};
  $('definitionRoute').textContent=routeName(item);
@@ -214,13 +213,13 @@ $('replaceModel').onclick=()=>{
 function showMenu(value){
  menu=value;
  const settings=data.service?.providers;
- const blocked=!menu||admin.locked()||saving||loading||refreshing||admin.unlocking;
+ const busyMenu=!menu||saving||loading||refreshing;
+ const blocked=busyMenu||admin.modelLocked()||admin.unlocking;
  $('openAdd').disabled=blocked;
- $('openAdd').textContent=t(admin.unlocking?'checking':'add');
- $('openAdd').setAttribute('aria-busy',String(admin.unlocking));
  $('refreshPrices').textContent=refreshing?t('refreshing'):menu?.routes?t('routerPrices'):t('refreshPrices');
  $('refreshPrices').hidden=!menu?.ids.length;
- $('refreshPrices').disabled=blocked;
+ // Public price lookups never change the model list or use a provider key.
+ $('refreshPrices').disabled=busyMenu||!admin.available();
  // The free route is part of the displayed count even though it is
  // implicit in the saved menu. Only non-default rows can be reordered.
  const rows=menu?menuRows(menu):[];
@@ -357,7 +356,7 @@ function listModels(filter=$('model').value){
  if(provider&&menu)showDefinition(provider,id);
  if(keep){
   const unchanged=$('newDefinition').value===editing.definition&&(!$('effort').value||$('effort').value===editing.effort);
-  $('apply').disabled=!menu||stale||saving||admin.locked()||unchanged;
+  $('apply').disabled=!menu||stale||saving||admin.modelLocked()||unchanged;
   return;
  }
  $('sourceField').hidden=!menu?.routes;
@@ -388,11 +387,11 @@ function listModels(filter=$('model').value){
  $('directNotice').hidden=router||!model;
  $('retry').hidden=!provider||loading||(router&&!catalogFailed);
  $('retry').disabled=saving;
- $('apply').disabled=!menu||!provider||stale||saving||loading||admin.locked()||duplicate||(router?!id.includes('/'):!model);
+ $('apply').disabled=!menu||!provider||stale||saving||loading||admin.modelLocked()||duplicate||(router?!id.includes('/'):!model);
 }
 let catalogFailed=false;
 async function loadModels(refresh=false){
- if(loading||admin.locked())return;
+ if(loading||admin.modelLocked())return;
  const provider=source();
  catalog=[];catalogFailed=false;feedback('');
  if(!provider){listModels();return}
@@ -415,7 +414,7 @@ async function loadModels(refresh=false){
  finally{loading=false;showMenu(menu)}
 }
 $('refreshPrices').onclick=async()=>{
- if(refreshing||admin.locked()||!menu?.ids.length)return;
+ if(refreshing||!admin.available()||!menu?.ids.length)return;
  refreshing=true;feedback('');
  // Freeze the batch at click time. Workers recheck membership before each lookup
  // because another tab can remove a model while its request is queued.
@@ -426,7 +425,7 @@ $('refreshPrices').onclick=async()=>{
  async function worker(){
   while(queue.length){
    const id=queue.shift();
-   if(admin.locked()||!menu?.ids.includes(id))continue;
+   if(!admin.available()||!menu?.ids.includes(id))continue;
    try{
     const res=await fetch('/dashboard/price?model='+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(12000)});
     if(!res.ok)throw Error();
@@ -440,7 +439,7 @@ $('refreshPrices').onclick=async()=>{
  finally{refreshing=false;$('refreshPrices').textContent=t('refreshPrices');showMenu(menu)}
 };
 $('openAdd').onclick=()=>{
- if(admin.locked()||!menu)return;
+ if(admin.modelLocked()||!menu)return;
  editing=undefined;
  definitionOptions();
  $('model').value='';$('source').value='';feedback('');
@@ -456,7 +455,7 @@ $('model').oninput=()=>{feedback('');listModels()};
 $('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels('')};
 // Submit the displayed revision. A conflicting edit requires a fresh menu.
 async function changeModel(model,action,provider=source(),definition){
- if(!menu||saving||admin.locked())return;
+ if(!menu||saving||admin.modelLocked())return;
  const replace=action==='replace';
  const revision=action==='definition'||replace?editing.revision:menu.revision;
  if((replace||['default','definition'].includes(action))&&!await admin.requireSession())return feedback(t('unlockFailed'));
@@ -694,17 +693,17 @@ function showDesktop(info){
  $('desktopState').classList.toggle('warn',Boolean(issue));
  $('syncDesktop').hidden=!['pending','ready','changed'].includes(state?.status);
  $('syncDesktop').textContent=t(models&&models!=='custom'?'syncProfile':'updateAddress');
- $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting||admin.locked();
+ $('syncDesktop').disabled=!state||state.status==='unsupported'||submitting||!admin.available()||admin.unlocking;
  $('library').hidden=!state?.mode;
  $('libraryMode').textContent=state?.mode==='custom'?t('customFolder'):t('autoFolder');
  const path=state?.library||'';
  if($('libraryPath').textContent!==path)$('libraryPath').textContent=path;
  $('autoLibrary').textContent=state?.mode==='custom'?t('resetFolder'):t('rescan');
- $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting||admin.locked();
+ $('chooseLibrary').disabled=$('autoLibrary').disabled=submitting||!admin.available()||admin.unlocking;
 }
 // The native picker owns the filesystem path. Allow extra time for user input.
 async function desktopAction(action){
- if(admin.locked()||submitting)return;
+ if(!admin.available()||admin.unlocking||submitting)return;
  const models=data.service.desktop.models;
  if(action==='sync'&&!confirm(profileText(t(models&&models!=='custom'?'syncProfileConfirm':'syncConfirm',{url:location.origin}))))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
@@ -713,6 +712,7 @@ async function desktopAction(action){
  submitting=true;
  serviceState(action==='sync'?t('updating'):action==='choose'?t('choosing'):t('searching'));
  try{
+  if(!await admin.authorizeService())return;
   const res=await admin.post('service',{action,instance:data.service.instance,confirmed:true,language:locale},action==='choose'?130000:35000);
   if(res.status===409){note.textContent=t('busy');return}
   if(!res.ok)throw Error();
@@ -732,7 +732,7 @@ $('autoLibrary').onclick=()=>desktopAction('auto');
 function serviceState(label,online=false){
  $('serviceState').textContent=label;
  $('serviceState').classList.toggle('ok',online);
- $('restartGateway').disabled=$('stopGateway').disabled=!online||admin.locked();
+ $('restartGateway').disabled=$('stopGateway').disabled=!online||!admin.available()||admin.unlocking;
  if(!online)$('syncDesktop').disabled=$('chooseLibrary').disabled=$('autoLibrary').disabled=true;
 }
 function showService(info){
@@ -755,7 +755,7 @@ function showService(info){
 }
 // HTTP 202 acknowledges the command. Later polls determine the service state.
 async function control(action){
- if(admin.locked()||submitting)return;
+ if(!admin.available()||admin.unlocking||submitting)return;
  const {instance,pid}=data.service;
  const restart=action==='restart';
  const hint=restart?t('restartHintProcess'):t('stopHint');
@@ -764,6 +764,7 @@ async function control(action){
  serviceState(t('submitting'));
  $('serviceNote').textContent='';
  try{
+  if(!await admin.authorizeService())return;
   const res=await admin.post('service',{instance,action,confirmed:true});
   if(res.status!==202){
    $('serviceNote').textContent=res.status===409?t('serviceBusy'):t('denied');
@@ -797,7 +798,7 @@ async function refresh(){
    data=snapshot;
    admin.update(data.service);
    debug.update(data.debug);
-   if(dialog.open&&(admin.locked()||restarted)){
+   if(dialog.open&&(admin.modelLocked()||restarted)){
     dialog.close();
     feedback(t('pairAgain'));
    }

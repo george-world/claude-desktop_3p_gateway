@@ -19,7 +19,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Symptom | What to do |
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
-| Dashboard is read-only | On Windows, click **Unlock controls** in the browser session that started the gateway. If verification fails, check that both run under the same Windows account and sign-in session. Reload after an upgrade. |
+| Model settings are locked | On Windows, click **Models → Unlock model settings** in the browser session that started the gateway. If verification fails, check that both run under the same Windows account and sign-in session. Reload after an upgrade. |
 | Gateway setup incomplete | Check `CLAUDE_GATEWAY_TOKEN` and `config/routes.local.json`. Stop the old instance and use `npm run setup:multi` to initialize. A damaged file must be restored from backup. |
 | Helper fails | Check the absolute path to `scripts\gateway-token.cmd`, Node.js on `PATH` and the new Windows user environment. Use Desktop's **Test script**. Never paste the helper output into the dashboard. |
 | Direct model missing | Check **Providers & costs**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
@@ -45,7 +45,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running. For **Claude-Gateway**, quit Claude and wait for **Models synced** before reopening. Check for a custom list warning. Legacy **OpenRouter-Free** uses discovery with an empty list. Removed models cannot receive requests. |
 | Missing Effort in Code | Select a compatible model such as Sol, click its name again and choose **Effort**. Free with Sonnet 4.5 has no effort levels in Code. In **Models → Edit**, choose **Follow Claude Desktop** to pass that selection through. See [Desktop settings]. |
-| Price refresh disabled | Only added OpenRouter models support price refresh. Unlock controls, then wait for catalog loading or list updates to finish. |
+| Price refresh disabled | Only added OpenRouter models support price refresh. Wait for catalog loading or list updates to finish. Price refresh works with model settings locked. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
 | Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
 

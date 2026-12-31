@@ -289,7 +289,7 @@ Use the actual `http://127.0.0.1:<port>` shown in the dashboard. The following p
 | GET | `/dashboard/config` | Download a keyless template for this listener |
 | GET | `/dashboard/identity` | Identify the gateway and port for duplicate launch detection |
 
-Multi-provider tabs start read-only. Unlock explicitly before management actions. A poll carrying an invalid session receives `X-Pair-Required: 1` even on a 304 response. Management writes require same-origin JSON. The tab sends its session in `X-Gateway-Session` for protected operations. Debug and changes to defaults, profiles or bindings require a session in both modes. A stale revision, changed instance or conflicting operation can return 409. Reload current state before resubmitting. Only the service endpoint accepts process commands.
+Multi-provider tabs start with model editing locked. The dashboard requests a management session on demand for protected service, provider and Debug operations. Only the model unlock button enables editing in the tab. A poll carrying an invalid session receives `X-Pair-Required: 1` even on a 304 response. Management writes require same-origin JSON. The tab sends its session in `X-Gateway-Session` for protected operations. Debug and changes to defaults, profiles or bindings require a session in both modes. A stale revision, changed instance or conflicting operation can return 409. Reload current state before resubmitting. Only the service endpoint accepts process commands.
 
 ### OpenRouter HTTPS
 

@@ -167,7 +167,7 @@ export function debugPanel(admin){
   function draw(){
     const enabled=state.enabled;
     const saved=!!state.bytes||state.warning;
-    const blocked=busy||admin.unlocking||admin.locked()||!state.cap;
+    const blocked=busy||admin.unlocking||!admin.available()||!state.cap;
     $('debugSwitch').disabled=blocked;
     $('debugSwitch').classList.toggle('remove',!!enabled);
     $('debugSwitch').classList.toggle('primary',!enabled);
@@ -340,7 +340,7 @@ export function debugPanel(admin){
     load();
   }
   async function control(action){
-    if(busy||admin.locked()||!state.cap)return;
+    if(busy||admin.unlocking||!admin.available()||!state.cap)return;
     if(action==='start'&&!confirm(t('debugConfirm')))return;
     if(action==='clear'&&!confirm(t('debugClearConfirm')))return;
     busy=true;
