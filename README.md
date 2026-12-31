@@ -43,7 +43,7 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 [Switch between a Claude subscription and OpenRouter](docs/switch-between-claude-and-openrouter.md) · [Daily use and upgrades](docs/daily-use-and-upgrades.md) · [Troubleshooting](docs/troubleshooting.md)
 
-**Local approvals** can handle common tool permissions for a trusted local project in Claude Desktop Code. Open [Local approvals] in the dashboard, add a folder, review the rules and enable them. Start a new session in that folder using **Manual**. The checks run locally and leave your model selection, order, reasoning and billing route unchanged.
+Open [Local approvals] in the dashboard to manage tool permissions for a trusted project. **Development** is the default for new folders. Choose **Cautious** for more review or **Autonomous** for broader project access. Review and enable the mode, then start a new local Code session in that folder using **Manual**. Decisions run locally and leave model selection, order, reasoning and billing routes unchanged.
 
 ## Development and verification
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added optional per-project tool approvals for local Claude Code sessions in Manual mode. The dashboard manages the project hook, six rules, individual permissions and a separate history of recent decisions. Approval checks make no provider calls.
+- Added optional project approvals in Manual mode. New projects default to Development. Existing projects keep their permission scope in Cautious. The dashboard offers Autonomous mode, daily totals, approval history, advanced rules and a trust manager with one-use, session, 24-hour and permanent decisions. Local checks make no provider calls.
 
 ## 0.2.1
 

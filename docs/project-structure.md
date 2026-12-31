@@ -57,6 +57,7 @@ claude-desktop_3p_gateway/
 │   ├── free-bridge.mjs                   HTTP entry point and model routing
 │   ├── approvals.mjs                     Approval management and history
 │   ├── approval-policy.mjs               Project scope and tool decisions
+│   ├── approval-commands.mjs             Literal commands and Git recovery checks
 │   ├── approval-settings.mjs             Install and remove the project hook
 │   ├── approval-channel.mjs              Authenticated loopback messages
 │   ├── approval-hook.mjs                 PreToolUse process entry point
@@ -169,6 +170,7 @@ flowchart TD
 | [credentials.mjs] | `credentials` | Select authentication mode and manage control sessions. |
 | [approvals.mjs] | `createApprovals` | Manage per-project rules, optimistic revisions, authenticated decisions and history. |
 | [approval-policy.mjs] | `inspectAction`, `taskFingerprint` | Check the working directory, paths, individual rules and manifest changes. |
+| [approval-commands.mjs] | `words`, `localCommand` | Check literal command forms. Use read-only Git queries to verify ignored build output and unchanged tracked files. |
 | [approval-settings.mjs] | `projectHook`, `updateProjectHook` | Merge one command hook into the project's local settings and remove only the owned entry. |
 | [approval-hook.mjs] and [approval-channel.mjs] | `consult`, `startChannel` | Connect a local tool event to the running gateway. [seal.mjs] also supplies the authenticated encryption used for Debug. |
 | [debug.mjs] and [debug-log.mjs] | `createDebug`, `debugLog` | Control capture, mask bodies and rotate encrypted records. |
@@ -186,6 +188,8 @@ The [approval panel] opens a verified management session on demand. Adding a fol
 The first active project starts an authenticated channel on the existing listener. Each launch generates a separate key and records the current port in `logs/approval-channel.local.json`. A reply is bound to the request nonce. The local hook asks for confirmation if the gateway is unreachable or the reply cannot be authenticated. Unmatched actions defer to Claude. These calls bypass inference, usage accounting, request history and Debug. Stopping the last project revokes the channel before detaching the hook.
 
 Project rules and pinned manifest fingerprints live in `config/approvals.local.json`. The public dashboard snapshot includes a change counter. Only authenticated requests receive projects, rules and approval history. Policy changes require the current revision, while history updates preserve drafts. The history stores the tool, timestamp, category, decision, reason, project identifier and eligible target metadata. Sensitive paths, general shell text, URLs, file contents and transcripts are excluded.
+
+Version 2 of the approval settings stores a mode and persistent grants. Existing entries without a mode use `cautious`. The `rules` command accepts `mode` with `cautious`, `development` or `autonomous`. The `remember` command supports scopes `once`, `session`, `day` and `project`. The first two are memory only, and `day` stores a fixed expiration. The gateway retains Code session IDs in memory and omits them from UI responses and disk. Category and target blocks take precedence. Other matching decisions use the shortest applicable duration. Expired grants, consumed one-use grants and the local date rollover update the snapshot.
 
 ## Dashboard
 
@@ -434,7 +438,7 @@ These values describe the current implementation. Update this table when changin
 | Local identity probe timeout | 600 ms | [ports.mjs] |
 | Messages body / dashboard write body | 16 MiB / 1 KiB, or 8 KiB for approval management | [free-bridge.mjs] |
 | Hook input / protected envelope / timeouts | 16,777,216 UTF-16 code units / 256 KiB / 3.5 s HTTP, 8 s hook | [approval-hook.mjs], [approval-channel.mjs], [approval-settings.mjs] |
-| Approval storage | 1 MiB settings file, 100 individual rules per project, 200 recent decisions across projects | [approvals.mjs] |
+| Approval storage | 1 MiB settings file, 100 active individual rules per project, 200 summaries across projects plus local daily totals | [approvals.mjs] |
 | Upstream inference timeout | 300 seconds | [free-bridge.mjs] |
 | Catalog lifetime / catalog or price lookup timeout | 5 minutes / 10 seconds | [free-bridge.mjs] |
 | Quota lookup timeout | 5 seconds | [monitor.mjs] |
@@ -504,6 +508,7 @@ These values describe the current implementation. Update this table when changin
 [debug.js]: ../src/dashboard/debug.js "Debug viewer"
 [approvals.mjs]: ../src/approvals.mjs "Approval service"
 [approval-policy.mjs]: ../src/approval-policy.mjs "Approval rules"
+[approval-commands.mjs]: ../src/approval-commands.mjs "Local command checks"
 [approval-settings.mjs]: ../src/approval-settings.mjs "Claude Code project settings"
 [approval-hook.mjs]: ../src/approval-hook.mjs "PreToolUse entry point"
 [approval-channel.mjs]: ../src/approval-channel.mjs "Authenticated hook transport"

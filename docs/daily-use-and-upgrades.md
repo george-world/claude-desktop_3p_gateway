@@ -100,28 +100,40 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Local approvals
 
-Use this optional feature for trusted local projects in the **Code** tab. Leave Claude's permission mode on **Manual**. The gateway checks tools locally, without a second model or additional approval API calls. Regular chat requests still use your selected model. Claude's native Auto mode works separately.
+For a trusted project, open **Local approvals** in the dashboard. Select **Choose folder…** or paste the full project path and click **Add project**. New projects start with **Development** selected and approvals off. Projects saved before modes were available start in **Cautious** and keep their settings.
 
-1. In the dashboard, open **Local approvals**. Windows verifies your local account when needed. Model editing stays locked.
-2. Click **Choose folder…** or paste the full path of the project you open in Code. Select **Add project**. This saves the path with approvals off.
-3. Review **Rules**. To change a setting, choose a decision, click **Save changes** and check the folder and the changes in the confirmation.
-4. Click **Enable approvals**. This adds a `PreToolUse` hook to that project's `.claude/settings.local.json`. In Code, open a new local Manual session at the same folder. Review any trust or hook prompts from Claude yourself. [[S7]]
-5. Check **Approval history** after a tool runs. It shows the gateway's recommendation. Claude can still apply stricter permissions. [[S8]]
+1. Select a mode and review the folder and permission changes. **Advanced rules** lets you override categories. Choose **Follow mode** for the normal behavior, or **Ask me** to require confirmation for that category.
+2. Click **Enable approvals**. This adds a `PreToolUse` hook to the project's `.claude/settings.local.json`. Start a new local Claude Desktop **Code** session in that folder and choose **Manual**. Review Claude's own trust or hook prompts yourself. [[S7]]
+3. **Approval history** shows decisions before execution. Claude can apply stricter rules. [[S8]] The daily totals count allowed, asked and blocked actions using the gateway's local date, including rows that have rolled out of history.
 
-| Action | Default |
+| Action | Cautious | Development | Autonomous |
+| --- | --- | --- | --- |
+| Ordinary source files and Markdown | Allow | Allow | Allow |
+| Ordinary project data, configuration and script files | Ask | Allow | Allow |
+| Supported searches, directory creation and moves without overwriting | Claude decides | Allow | Allow |
+| Local Git inspection, staging named ordinary files and a simple commit with a message | Claude decides | Allow | Allow |
+| Recognized project tasks | Confirm exact command | Confirm task | Allow |
+| Searches and public HTTPS pages through web tools | Ask | Allow | Allow |
+| Recognized local dependency installs | Ask | Ask | Allow |
+| Clean ignored build output | Ask | Allow | Allow |
+| Remove up to three recoverable Git files | Ask | Ask | Allow |
+| Push, bulk deletion, sensitive files and outside paths | Ask | Ask | Ask |
+| Clear signs of outgoing credentials | Block | Block | Block |
+
+**Save a decision.** After reviewing the scripts behind `npm test`, find its row in **Approval history**, click **Save as rule**, choose the decision and duration, then confirm. The rule applies to future matches. An open prompt still needs your answer in Code. Use **Trust manager** to check the scope, view expiry or revoke a rule.
+
+| Duration | Scope |
 | --- | --- |
-| Read ordinary source files and Markdown | Allow |
-| Create or edit ordinary source files and Markdown | Allow |
-| Tests and builds | Ask until you save the exact command for that tool and project |
-| Web access, package installs and publishing | Ask |
-| Deletion, sensitive files, links and outside paths | Ask |
-| Recognizable secrets in outbound requests | Block |
+| Next matching action only | Used once for the same project, tool and target. Bound to the originating Code session when available. |
+| This Code session | Limited to the conversation that produced the record. Available only when the session is known. |
+| 24 hours | All sessions of this project until the displayed time, including across restarts. |
+| Until revoked in this project | Stays with this project until removed. |
 
-For example, after reviewing a project's test scripts, find the `npm test` row in **Approval history**, choose **Save as rule**, select **Allow automatically** and confirm. This affects future calls. The same command in another project or shell needs its own rule. The other supported commands are `npm run test`, `npm run build` and `node --test`. A changed `package.json` requires a new confirmation. Changes to scripts or dependencies outside that file can also change what runs.
+A file rule covers one tool and relative path. A task rule covers one project and shell. In Development and Autonomous, `npm test` and `npm run test` share a rule and accept literal file arguments such as `npm test -- test/example.test.mjs`. The gateway also recognizes `npm run build`, `npm run lint`, `npm run format` and `node --test`. Changing a relevant script, its pre/post scripts or dependency declarations invalidates saved trust. Changing the package version alone keeps it. Cautious pins the full manifest and limits commands to the original exact test and build forms. Review changes to scripts and installed code independently.
 
-You can save individual decisions for eligible files and commands only. **Block** for the whole category wins. Tests also require **Allow automatically** for the category. Remove individual rules under **Rules**. Protected paths and shell chains cannot gain automatic approval from a keyword match. Unmatched actions stay with Claude.
+**Limits.** A matching block takes priority. The gateway checks literal commands, rejects chains for automatic approval and leaves unknown operations to Claude. Generated cleanup is limited to Git-ignored `dist`, `build`, `coverage` or `out` directories with no tracked entries and additional file checks. Small deletions require a byte-for-byte match to the Git index. A missing Git check means manual review. The gateway uses local checks without a second model. Your normal requests keep using the model you chose. Native Auto mode operates separately.
 
-**Disable** revokes this project's rules and removes the gateway's hook. Start a new Code session to unload the old hook. You can keep the rules for later or choose **Remove project** to discard them and the project's history. If history stays empty, verify the selected folder, Manual mode and local hook settings. Use **Refresh** and check the project status. Only use **Reinstall hook** when the gateway reports a missing hook.
+**Disable** removes the local hook and clears one-time and session rules. Restarting the gateway also clears those temporary rules. Start a new Code session after changing the hook. **Remove project** discards the saved settings and history for a disabled project. To update an older hook to include native Grep and Glob checks, disable and enable approvals once. If history stays empty, check the exact folder, Manual mode and the hook status under **Refresh**.
 
 ### Read request statistics
 

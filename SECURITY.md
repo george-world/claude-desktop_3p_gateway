@@ -35,6 +35,10 @@ Protect the gateway, Node executable, project, `config/approvals.local.json` and
 
 Use **Disable** before moving or deleting the gateway. A running hook that cannot verify a reply asks for confirmation. If the hook cannot start or Claude skips hooks, Claude's own permission handling applies.
 
+Development can run local Git commits and their hooks. Autonomous can run project tasks and dependency installers without a separate prompt. Only grant these permissions to code and collaborators you trust. An ignored output directory can contain manually created files. Keep originals outside build folders. An unchanged tracked file means its bytes match the Git index at review time. Remote pushes and bulk source deletions remain subject to review.
+
+One-time and session grants expire on gateway restart or project disable. The 24-hour and project scopes apply across Code sessions for the same project. A saved rule cannot approve the prompt currently displayed in Code. Check individual grants in **Trust manager** before switching projects or sharing a machine. The approval service retains Code session IDs in process memory only.
+
 ## Local port synchronization
 
 Duplicate detection checks the local HTTP response without sending credentials. Another process can imitate that response. If the old port is occupied by another app, pause requests until the address matches.
