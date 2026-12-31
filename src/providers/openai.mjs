@@ -1,4 +1,4 @@
-import { Unsupported, messageStream, textContent } from './messages.mjs';
+import { Unsupported, checkedMessage, messageStream, textContent } from './messages.mjs';
 
 const endpoint = 'https://api.openai.com/v1/responses';
 export const models = 'https://api.openai.com/v1/models';
@@ -191,7 +191,7 @@ async function* convert(events) {
   }
 }
 
-async function adapt(response, stream) {
-  if (stream) return messageStream(response.body,convert);
-  return Response.json(message(await response.json()));
+async function adapt(response, request) {
+  if (request.stream) return messageStream(response.body,convert,request);
+  return checkedMessage(message(await response.json()),request);
 }

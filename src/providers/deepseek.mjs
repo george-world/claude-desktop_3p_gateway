@@ -1,4 +1,4 @@
-import { Unsupported, messageStream, messagesBody } from './messages.mjs';
+import { Unsupported, checkedMessage, messageStream, messagesBody } from './messages.mjs';
 
 export const endpoint = 'https://api.deepseek.com/anthropic/v1/messages';
 export const models = 'https://api.deepseek.com/models';
@@ -11,9 +11,7 @@ export function prepare(input,model) {
   return {...messagesBody(input,model),thinking:{type:'disabled'}};
 }
 
-export async function adapt(response, stream) {
-  if (stream) return messageStream(response.body, events=>events);
-  const result = await response.json();
-  if (result?.type!=='message' || !Array.isArray(result.content)) throw Error();
-  return Response.json(result);
+export async function adapt(response, request) {
+  if (request.stream) return messageStream(response.body, events=>events,request);
+  return checkedMessage(await response.json(),request);
 }

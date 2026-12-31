@@ -104,8 +104,29 @@ async function* events(body) {
   }
 }
 
+// Validate against this request's visible tools before handing a call to the client.
+function blockCheck({tools=[],tool_choice:choice}) {
+  const names = new Set(tools.map(tool=>tool.name));
+  const ids = new Set();
+  return block=>{
+    if (block?.type==='text' && typeof block.text==='string') return;
+    if (block?.type!=='tool_use' || !validId(block.id) || ids.has(block.id) || !object(block.input) ||
+        !names.has(block.name) || choice?.type==='none' ||
+        (choice?.type==='tool' && choice.name!==block.name)) throw Error();
+    ids.add(block.id);
+  };
+}
+
+export function checkedMessage(message,request) {
+  if (message?.type!=='message' || !Array.isArray(message.content)) throw Error();
+  message.content.forEach(blockCheck(request));
+  if (message.content.some(block=>block.type==='tool_use') && message.stop_reason!=='tool_use') throw Error();
+  return Response.json(message);
+}
+
 // A pull-based stream keeps backpressure and cancellation across protocol conversion.
-export function messageStream(body, convert) {
+export function messageStream(body, convert, request) {
+  const check = request && blockCheck(request);
   const frame = event => Buffer.from('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
   async function* encode() {
     let started = false, open = false, finished = false, index = 0;
@@ -120,6 +141,7 @@ export function messageStream(body, convert) {
             break;
           case 'content_block_start':
             if (finished || open || event.index!==index) throw Error();
+            check?.(event.content_block);
             open = true;
             break;
           case 'content_block_delta':

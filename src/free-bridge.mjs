@@ -274,7 +274,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       const provider = route.provider==='openai' ? openai.operation(input) : providers[route.provider];
       const router = route.provider === 'openrouter';
       if (!provider) return fail(400,'Provider not supported');
-      const body = provider.prepare(router ? input : directInput(input),selected);
+      const request = router ? input : directInput(input);
+      const body = provider.prepare(request,selected);
       // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
       if(monitor && router && freeRoute(selected)){
         const reset=await monitor.freeReset(auth,send);
@@ -302,7 +303,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (router && response.status===429) row.rateLimit = await openrouter.rateLimit(response,selected);
         else await response.body?.cancel();
         response = failure(response.status,response.headers.get('retry-after'));
-      } else if (!router) response = await provider.adapt(response,input.stream);
+      } else if (!router) response = await provider.adapt(response,request);
       else if (access.multi && /^text\/event-stream/i.test(response.headers.get('content-type')))
         response = messageStream(response.body,events=>events);
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.

@@ -473,6 +473,42 @@ test('OpenAI incomplete, failed, malformed and disconnected SSE streams cannot e
 });
 
 for (const route of [ai,deep]) {
+  test(route.provider+' supports a full client tool round trip and rejects unavailable tools',async t=>{
+    const requests=[];
+    const aiRoute=route===ai;
+    const {post}=await fixture(t,async (url,opts)=>{
+      requests.push(JSON.parse(opts.body));
+      if (requests.length===2) return Response.json(aiRoute ? {...base,output:[outputText('done')]} :
+        {type:'message',model:deep.modelId,role:'assistant',content:[{type:'text',text:'done'}],stop_reason:'end_turn'});
+      const call={type:'tool_use',name:'greet',id:'call_1',input:{n:1}};
+      if (requests.at(-1).stream) return streamResponse(aiRoute ?
+        [started,done([functionCall(1,'{"n":1}')])] : [events[0],
+          {...events[1],content_block:{...call,input:{}}},
+          {...events[2],delta:{type:'input_json_delta',partial_json:'{"n":1}'}},
+          events[3],{...events[4],delta:{stop_reason:'tool_use'}},events[5]]);
+      return Response.json(aiRoute ? {...base,output:[functionCall(1,'{"n":1}')]} :
+        {type:'message',model:deep.modelId,role:'assistant',content:[call],stop_reason:'tool_use'});
+    },[route]);
+    const input={...ask,model:route.alias,tools:[tool]};
+    const first=await readEvents(await post({...input,stream:true}));
+    assert.equal(first.at(-2).delta.stop_reason,'tool_use');
+    const call=first[1].content_block;
+    assert.equal(call.name,'greet');
+    call.input=JSON.parse(first[2].delta.partial_json);
+    const history=[...input.messages,{role:'assistant',content:[call]},
+      {role:'user',content:[{type:'tool_result',tool_use_id:call.id,content:'client result'}]}];
+    const second=await (await post({...input,messages:history})).json();
+    assert.equal(second.content[0].text,'done');
+    if (aiRoute) assert.deepEqual(requests[1].input.at(-1),{type:'function_call_output',call_id:call.id,output:'client result'});
+    else assert.deepEqual(requests[1].messages,history);
+    const hidden={...input,tools:[{...tool,defer_loading:true}]};
+    assert.equal((await post(hidden)).status,502);
+    const blocked=await readEvents(await post({...hidden,stream:true}));
+    assert.equal(blocked.at(-1).type,'error');
+    assert.ok(!blocked.some(event=>event.content_block?.type==='tool_use'));
+    assert.equal(requests.length,4);
+  });
+
   test(route.provider+' preserves HTTP failures without retry, body leakage or account crossover',async t=>{
     let attempts=0;
     const queue = [401,403,429,500,503,0];
