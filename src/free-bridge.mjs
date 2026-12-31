@@ -99,7 +99,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   }
 
   const routes = () => entries(picker);
-  const debug=createDebug(access);
+  const debug=createDebug(access,{dir:monitor?.directory});
   const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
   const menu = () => ({ revision, ids:routerIds(), definitions, items:desktopItems(routes(),picker), ...(access.multi ? {routes:routes()} : {}) });
   // Only the model picker loads the public catalog. Keep discovery local.
@@ -167,7 +167,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return fail(403,'Pair dashboard first');
         }
         if (path === '/dashboard/debug') {
-          const [status,value]=debug.command(selection??{},session);
+          // An old tab still promises memory-only capture. Require the new
+          // confirmation before it can authorize writing conversations to disk.
+          if(selection?.action==='start'&&selection.persist!==true)return fail(400,'Reload Dashboard before recording');
+          const [status,value]=await debug.command(selection??{},session);
           return value?json(status,value):fail(status,'Debug request unavailable');
         }
         if (path === '/dashboard/catalog') {
@@ -188,13 +191,13 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           // be interrupted safely once the response has been forwarded.
           if (messages) return fail(409,'Gateway busy');
           closing = true;
-          debug.stop();
+          const debugDrained=debug.shutdown();
           // Register before draining in case the browser closes the tab mid-stop.
           res.once('close', () => server.closeAllConnections());
           shutdown.abort();
           monitor.cancelRefresh();
           await Promise.allSettled(background);
-          await monitor.drain();
+          await Promise.all([monitor.drain(),debugDrained]);
           res.setHeader('Connection','close');
           // Incomplete HTTP headers can delay shutdown. Flush the acknowledgement before closing sockets.
           server.close(() => {
@@ -470,7 +473,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       }
     }
   });
-  server.once('close',debug.stop);
+  server.once('close',debug.shutdown);
   server.once('close',()=>clearTimeout(retry));
   if(sync)server.once('gatewayReady',updateDesktop);
   else service.desktop={status:'unsupported'};

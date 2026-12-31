@@ -58,6 +58,8 @@ export function credentials(picker, env) {
     authorize:header=>!error && matches(header,'Bearer '+token),
     authorization:provider=>error ? undefined : keys.get(provider),
     challenge:()=>challenge,
+    // Domain-separated from pairing. Never use a provider key to store chats.
+    debugKey:()=>createHmac('sha256',token).update('claude-gateway/debug-log/v1').digest(),
     openSession:()=>error?undefined:openSession(),hasSession,expires,
     mask(text){
       for(const value of [token,...keys.values()].map(v=>v?.replace(/^Bearer /,''))){

@@ -214,6 +214,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
   // responses until the final records have been published.
   const etag = (revision = '') => active.size ? null : '"' + epoch + '-' + version + '-' + revision + '"';
   return {
+    directory:dir,
     start: row => active.set(row.requestId, row),
     finish, refresh, afterRequest, freeReset, snapshot, etag,
     cancelRefresh: () => shutdown.abort(),

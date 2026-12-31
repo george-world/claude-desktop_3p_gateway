@@ -1,68 +1,118 @@
-// Bodies never enter the monitor, request log, public dashboard or disk.
-// One management session owns a capture. Clearing invalidates in-flight taps.
-export function createDebug(access, {limit=64*1024*1024, maxEntries=20, ttl=15*60000}={}) {
-  const records=new Map();
-  let owner, expiresAt, timer, used=0, version=0;
+import { debugLog } from './debug-log.mjs';
 
-  function discard(record){
+// Only in-flight captures live here. Completed, masked bodies have a separate
+// encrypted log. Never attach them to the public request rows or snapshots.
+export function createDebug(access, {dir,fileLimit,limit=64*1024*1024,maxEntries=20,ttl=15*60000}={}) {
+  const log=dir&&debugLog(dir,access.debugKey,fileLimit);
+  const records=new Map();
+  let owner, expiresAt, timer, used=0, version=0, warning=false, closed=false;
+  let pending=Promise.resolve(), stopVersion=0;
+  function queue(task){
+    pending=pending.then(task).catch(()=>{
+      // Neither a storage failure nor a diagnostic may reach inference or stdout.
+      warning=true;
+      version++;
+      return [500];
+    });
+    return pending;
+  }
+  function release(record){
     used-=record.size;
     record.parts.clear();
-    records.delete(record.id);
   }
-  function clear(){
-    for(const record of records.values())discard(record);
-    version++;
+  function discard(record){
+    records.delete(record.id);
+    release(record);
   }
   function stop(){
     clearTimeout(timer);
+    stopVersion++;
     owner=expiresAt=undefined;
-    clear();
+    // Keep the complete request but never collect a reply after Stop.
+    for(const record of records.values())finish(record,true);
+    version++;
   }
   function active(){
     if(owner&&(Date.now()>=expiresAt||!access.hasSession(owner)))stop();
     return !!owner;
   }
   function state(){
-    return {enabled:active(),version,expiresAt};
+    const stats=log?.stats();
+    return {enabled:active(),version,expiresAt,...stats,warning:warning||!!stats?.warning};
   }
   function summary(record){
-    const {time,provider,route,status,duration}=record.row;
-    return {id:record.id,time,provider,route,status,duration,finished:record.finished,
+    const {time,provider,route,status,duration,effort}=record.row;
+    const item={id:record.id,time,provider,route,effort,status,duration,finished:record.finished,
       truncated:record.truncated,upstreamStatus:record.upstreamStatus,endpoint:record.endpoint};
+    return Object.fromEntries(Object.entries(item).filter(([,value])=>value!==undefined));
   }
-  function read(record){
-    const detail=summary(record);
+  function bodies(record){
+    const result={};
     for(const [name,chunks] of record.parts){
-      // Do not return an in-flight response ending halfway through a secret.
-      if(!record.finished&&(name==='response'||name==='upstreamResponse'))continue;
+      // Do not persist or show a response ending halfway through a secret.
+      if((!record.finished||record.truncated)&&(name==='response'||name==='upstreamResponse'))continue;
       // Redact after reassembly: secrets and UTF-8 characters can span frames.
       let text=Buffer.concat(chunks).toString();
       if(access.mask)text=access.mask(text);
-      detail[name]=text.replace(/\bsk-[\w-]{8,}/gi,'[redacted]')
+      result[name]=text.replace(/\bsk-[\w-]{8,}/gi,'[redacted]')
         .replace(/\bBearer [\w.~-]+/gi,'Bearer [redacted]')
         .replace(/("(?:authorization|x-api-key|api[_-]?key|password|access_token|refresh_token|cookie)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,'$1"[redacted]"');
     }
-    return detail;
+    return result;
+  }
+  function finish(record,partial){
+    if(records.get(record.id)!==record)return;
+    records.delete(record.id);
+    if(partial)record.truncated=true;
+    record.finished=true;
+    const item=summary(record);
+    queue(async()=>{
+      try{await log.append(item,bodies(record))}
+      finally{release(record);version++}
+    });
   }
   function command({action,id,confirmed},session){
-    if(!access.hasSession(session))return [403];
-    if(action==='stop'){stop();return [200,state()]}
-    if(action==='start'){
-      if(confirmed!==true)return [400];
-      if(active())return [409];
-      owner=session;
-      expiresAt=Math.min(Date.now()+ttl,access.expires(session));
-      timer=setTimeout(stop,expiresAt-Date.now()).unref();
-      version++;
-      return [200,state()];
+    if(!log||!access.hasSession(session))return [403];
+    if((action==='start'||action==='clear')&&confirmed!==true)return [400];
+    if(active()&&action!=='stop'&&session!==owner)return [action==='start'?409:403];
+    const startedBefore=stopVersion;
+    if(action==='stop'||action==='release')stop();
+    if(action==='clear'){
+      for(const record of records.values())discard(record);
     }
-    if(!active())return [404];
-    if(session!==owner)return [403];
-    if(action==='release'){stop();return [200,state()]}
-    if(action==='clear'){clear();return [200,state()]}
-    if(action==='list')return [200,{...state(),items:[...records.values()].reverse().map(summary)}];
-    if(action==='read')return records.has(id)?[200,read(records.get(id))]:[404];
-    return [400];
+    return queue(async()=>{
+      if(closed||!access.hasSession(session))return [403];
+      if(action==='stop'||action==='release')return [200,state()];
+      // A different tab can finish opening the archive while this waits.
+      if(active()&&session!==owner)return [action==='start'?409:403];
+      if(action==='clear'){
+        await log.clear();
+        warning=false;
+        version++;
+        return [200,state()];
+      }
+      if(!['start','list','read'].includes(action))return [400];
+      await log.prepare();
+      if(closed||!access.hasSession(session))return [403];
+      if(action==='start'){
+        // Closing a tab during key retrieval must cancel its pending start.
+        if(active()||startedBefore!==stopVersion)return [409];
+        owner=session;
+        expiresAt=Math.min(Date.now()+ttl,access.expires(session));
+        timer=setTimeout(stop,expiresAt-Date.now()).unref();
+        version++;
+        return [200,state()];
+      }
+      if(action==='list'){
+        const items=[...records.values()].reverse().map(summary).concat(log.list());
+        items.sort((a,b)=>String(b.time??'').localeCompare(String(a.time??'')));
+        return [200,{...state(),items}];
+      }
+      const record=records.get(id);
+      const detail=record?{...summary(record),...bodies(record)}:await log.read(id);
+      if(!access.hasSession(session))return [403];
+      return detail?[200,detail]:[404];
+    });
   }
 
   function begin(row){
@@ -72,7 +122,7 @@ export function createDebug(access, {limit=64*1024*1024, maxEntries=20, ttl=15*6
     records.set(record.id,record);
     version++;
     function append(name,chunk){
-      if(!records.has(record.id)||record.truncated)return;
+      if(records.get(record.id)!==record||record.truncated)return;
       const size=Buffer.byteLength(chunk)+96;
       while(used+size>limit){
         const oldest=records.values().next().value;
@@ -87,14 +137,14 @@ export function createDebug(access, {limit=64*1024*1024, maxEntries=20, ttl=15*6
     function observe(name,response){
       if(name==='upstreamResponse')record.upstreamStatus=response.status;
       if(!response.body||!records.has(record.id))return response;
-      pending++;
+      pendingStreams++;
       const body=response.body.pipeThrough(new TransformStream({
         transform(chunk,controller){append(name,chunk);controller.enqueue(chunk)},
-        flush(){pending--}
+        flush(){pendingStreams--}
       }));
       return new Response(body,{status:response.status,headers:response.headers});
     }
-    let pending=0;
+    let pendingStreams=0;
     return {append,observe,
       async drainError(response){
         if(!response.body)return;
@@ -109,13 +159,13 @@ export function createDebug(access, {limit=64*1024*1024, maxEntries=20, ttl=15*6
         finally {clearTimeout(timeout)}
       },
       upstream(url,body){record.endpoint=url;append('upstreamRequest',body)},
-      finish(){
-        if(!records.has(record.id))return;
-        if(pending||row.outcome==='interrupted'||row.status===413)record.truncated=true;
-        record.finished=true;
-        version++;
-      }
+      finish(){finish(record,pendingStreams||row.outcome==='interrupted'||row.status===413)}
     };
   }
-  return {begin,command,state,stop};
+  function shutdown(){
+    closed=true;
+    stop();
+    return pending;
+  }
+  return {begin,command,state,shutdown};
 }

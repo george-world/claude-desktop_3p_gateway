@@ -1,6 +1,7 @@
 import { locale, t } from './i18n.js';
 
 export const providers = {openrouter:'OpenRouter',openai:'OpenAI',deepseek:'DeepSeek'};
+export const effortLabel=level=>level?t(`effort_${level}`):'—';
 const $ = id=>document.getElementById(id);
 
 export function menuRows(menu) {

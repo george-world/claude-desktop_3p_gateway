@@ -105,12 +105,13 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Inspect request and response bodies
 
-1. Choose **Debug** beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. Earlier requests have no saved bodies.
-2. Reproduce the issue. Select a request by time, provider and model. Switch between **Desktop and gateway** and **Gateway and provider** to compare the original request, the translated request and the two responses. Local rejections have no provider side.
+1. Choose **Debug** beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
+2. Reproduce the issue. Select a request by date, time, provider, model and effort. Switch between **Desktop and gateway** and **Gateway and provider** to compare the original request, the translated request and the two responses. Local rejections have no provider side.
 3. Read the conversation, inspect formatted JSON or view raw text, including streamed events. Responses appear after completion. Large or interrupted records can be partial. Redaction applies to all views. Treat captured text, files and tool output as private.
-4. Select **Clear records** to keep recording with an empty list, or **Stop and clear** to finish. Pausing statistics leaves Debug running. Only the initiating management session can read the bodies. Other authorized tabs can stop capture.
+4. Select **Stop recording** to finish. Your current selection stays visible. After reloading the page or restarting the gateway, choose **Debug → View saved records** and unlock management access. While recording, only the tab that started it can view records. Other authorized tabs can stop capture.
+5. **Clear records** removes all saved Debug records and discards unfinished captures. If recording is on, it continues with new requests. The ordinary request log is unaffected.
 
-Debug keeps at most 20 records in memory with a shared 64 MiB budget. Older records can be evicted. It clears the session after 15 minutes at most, when management access expires, or on gateway shutdown. Leaving the page also requests a stop. Use **Stop and clear** before leaving to verify cleanup. See the [security guide](../SECURITY.md) before sharing anything.
+Recording ends after 15 minutes at most, when management access expires or on gateway shutdown. Leaving the page also requests a stop. Pausing statistics leaves Debug running. The time limit applies to recording only. The encrypted files rotate by size and can survive many sessions. If you replace the local gateway token, previously saved Debug records can become unreadable. See the [security guide](../SECURITY.md) before sharing anything.
 
 ### Quota and rate limits
 
@@ -139,6 +140,7 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait |
 | `time` | UTC request start time, converted to local time above. Concurrent requests may finish out of order. |
 | `route` | Model ID sent upstream. Cost comes from the upstream `cost` field or generation metadata. A dash means the cost is unknown. |
 | `provider` | Billing channel. Older records with a route are shown under OpenRouter. |
+| `effort` | The effective reasoning level sent upstream after applying the route setting and any Desktop override. **Provider default** means no explicit level was sent. **Off** requests disabled reasoning. A dash indicates an older record or a request that stayed local. The level does not measure reasoning tokens. |
 | `model` | Actual model reported in the response. OpenRouter generation ID lookups can supply missing model or cost metadata. They can delay logging without resending the conversation. Stopping or restarting cancels pending lookups. |
 | `unknown` / `not-sent` | The actual model could not be verified, or the gateway rejected the request locally, respectively. |
 | `generationId` / `requestId` | Match the generation ID and timestamp against the [OpenRouter logs]. The request ID identifies a local record only. |
@@ -152,9 +154,11 @@ Request records have **no fixed expiration date**. The gateway reloads both log 
 | --- | --- |
 | `logs/requests.jsonl` | Current requests, up to 256 KiB. |
 | `logs/previous.jsonl` | One previous batch, up to 256 KiB. Before the next write would overflow the current file, the gateway replaces this batch with the current file and starts a new one. |
+| `logs/debug.jsonl` | Encrypted Debug summaries and bodies, up to 2 MiB. Created only when a capture is saved. |
+| `logs/debug.previous.jsonl` | Previous Debug batch, up to 2 MiB. A rotation replaces this file with the current one. |
 | `logs/free-quota.json` | Separate snapshot of the latest limit, usage, remaining count and timestamp. Each successful refresh replaces it. The gateway ignores stale snapshots from earlier UTC days. |
 
-The **512 KiB** cap covers the two request files together. It excludes the quota snapshot and any copies you make or capture from standard output. Restart the PowerShell viewer after rotation. Stop the gateway before archiving or deleting logs.
+The **512 KiB** cap covers the two request files together. It excludes the quota snapshot, Debug and any copies you make or capture from standard output. Debug uses its own **4 MiB** cap measured after compression and encryption. A capture that exceeds 2 MiB is marked partial and shows previews of long bodies. Restart the PowerShell viewer after rotation. Use the dashboard to clear Debug records. Stop the gateway before manually archiving or deleting logs.
 
 Records can include timestamps, request and generation IDs, route and model names, status, rate limit category, local rejection flag, token counts, costs and timing. They exclude API keys, prompts, replies and raw upstream error messages. See [security guidance](../SECURITY.md) before sharing logs.
 

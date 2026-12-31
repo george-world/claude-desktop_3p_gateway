@@ -339,7 +339,7 @@ test('debug preserves split SSE frames and separates upstream errors from saniti
   const {post,unlock,manage}=await fixture(t,async()=>fail?
     Response.json({error:{message:'private upstream reason',api_key:'private'}},{status:403}):streamResponse(events,1),[deep]);
   await unlock();
-  const debug=async(action,id)=>(await manage('debug',{action,id,confirmed:true})).json();
+  const debug=async(action,id)=>(await manage('debug',{action,id,confirmed:true,persist:true})).json();
   await debug('start');
   assert.deepEqual(await readEvents(await post({...prompt,stream:true})),events);
   const detail=await debug('read',(await debug('list')).items[0].id);
@@ -653,7 +653,8 @@ test('debug is opt-in and isolates both message pairs from logs and other sessio
   await unlock();
   await (await post(ask)).text();
   assert.equal((await debug('start')).status,400);
-  assert.equal((await debug('start',{confirmed:true})).status,200);
+  assert.equal((await debug('start',{confirmed:true})).status,400);
+  assert.equal((await debug('start',{confirmed:true,persist:true})).status,200);
   const list=async()=> (await (await debug('list')).json()).items;
   assert.deepEqual(await list(),[]);
   const input={...ask,messages:[{role:'user',content:'private question '+env.OPENAI_API_KEY}]};
@@ -675,14 +676,17 @@ test('debug is opt-in and isolates both message pairs from logs and other sessio
   assert.ok(log.includes(row.id));
   assert.doesNotMatch(log,/private answer|private question/);
   for(const key of Object.values(env))assert.ok(!log.includes(key));
-  assert.equal((await debug('clear')).status,200);
+  assert.equal((await debug('clear')).status,400);
+  assert.equal((await debug('clear',{confirmed:true})).status,200);
   assert.deepEqual(await list(),[]);
   await (await post(ask)).text();
   const [next]=await list();
   await unlock();
   assert.equal((await debug('read',{id:next.id})).status,403);
-  assert.equal((await debug('start',{confirmed:true})).status,409);
+  assert.equal((await debug('start',{confirmed:true,persist:true})).status,409);
   assert.equal((await debug('stop')).status,200);
+  assert.equal((await debug('read',{id:next.id})).status,200);
+  assert.equal((await debug('clear',{confirmed:true})).status,200);
   assert.equal((await debug('read',{id:next.id})).status,404);
 });
 

@@ -1,7 +1,7 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
 import {debugPanel} from './debug.js';
 
-import {desktopDefinition, desktopWindow, management, menuRows, profileAdvice, providers, requestGroup, requestSummary} from './providers.js';
+import {desktopDefinition, desktopWindow, effortLabel, management, menuRows, profileAdvice, providers, requestGroup, requestSummary} from './providers.js';
 
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
@@ -135,7 +135,6 @@ function showPrice(id){
   }
 }
 const routeName=r=>providers[r.provider]+' · '+r.modelId;
-const effortLabel=level=>t(`effort_${level}`);
 let editing;
 const keepingModel=()=>editing&&!editing.replace;
 function definitionOptions(value){
@@ -566,7 +565,7 @@ function render(data=displayed){
  $('parts').textContent=t('parts',{input:fmt(input),output:fmt(output)});
  $('latency').textContent=ms(mean('duration'));
  $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
- $('storage').textContent=t('storage',{size:decimal(data.bytes/1024,1),limit:fmt(data.cap/1024)});
+ $('storage').textContent=t('storage',{size:decimal(data.bytes/1024,1),limit:fmt(data.cap/1024),perFile:fmt(data.cap/2048)});
  $('filterBar').hidden=$('filters').hidden=$('historyList').hidden=!data.rows.length;
  $('emptyHistory').hidden=!!data.rows.length;
  $('firstRequest').textContent=t(data.service?.providers?.configured.openrouter===false?'directFirst':'firstRequest');
@@ -594,7 +593,7 @@ function render(data=displayed){
   const model=({unknown:t('unconfirmed'), 'not-sent':t('notSent')})[r.model]||r.model||r.route||t('routing');
   const date=new Date(r.time);
   const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,
-   providers[r.provider]||'—',names()[r.outcome]||t('unknown'),r.effort?effortLabel(r.effort):'—',
+   providers[r.provider]||'—',names()[r.outcome]||t('unknown'),effortLabel(r.effort),
    Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):t('unknown'),
    fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
   fields.forEach((value,i)=>{

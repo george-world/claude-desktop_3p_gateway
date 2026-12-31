@@ -12,7 +12,7 @@ $files = @(
   'src/credentials.mjs', 'scripts/manage.mjs', 'test/setup.test.mjs', 'test/providers.test.mjs',
   'src/providers/openrouter.mjs', 'src/providers/messages.mjs', 'src/providers/deepseek.mjs', 'src/providers/catalog.mjs',
   'src/providers/openai.mjs', 'src/effort.mjs',
-  'src/dashboard/providers.js', 'src/dashboard/debug.js', 'src/debug.mjs',
+  'src/dashboard/providers.js', 'src/dashboard/debug.js', 'src/debug.mjs', 'src/debug-log.mjs',
   'test/management.test.mjs',
   'docs/multi-provider.md',
   'scripts/check-providers.mjs', 'test/live-check.test.mjs',

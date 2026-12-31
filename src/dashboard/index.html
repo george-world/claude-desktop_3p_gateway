@@ -162,6 +162,7 @@
 </div>
 <div id="requestsPanel" role="tabpanel" aria-labelledby="historyTitle">
 <div class="flex head" id="filterBar" hidden>
+<small id="storage"></small>
 <div class="flex right" id="filters" hidden>
 <input type="search" id="search" data-placeholder="search" placeholder="Search actual model" data-aria-label="search" aria-label="Search actual model">
 <select id="providerFilter" hidden data-aria-label="filterProvider"><option value="" data-i18n="allProviders">All providers</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option></select>
@@ -194,10 +195,15 @@
 <div id="debugPanel" role="tabpanel" aria-labelledby="debugTab" hidden>
  <div class="flex">
   <strong id="debugStatus" role="status"></strong>
-  <button class="right" id="debugClear" data-i18n="debugClear" hidden></button>
-  <button id="debugSwitch" class="primary right" disabled data-i18n="debugStart"></button>
+  <small id="debugStorage"></small>
+  <div class="flex right">
+   <button id="debugView" data-i18n="debugView" hidden></button>
+   <button id="debugClear" data-i18n="debugClear" hidden></button>
+   <button id="debugSwitch" class="primary" disabled data-i18n="debugStart"></button>
+  </div>
  </div>
- <p id="debugHelp" data-i18n="debugHelp"></p>
+ <p id="debugHelp"></p>
+ <p id="debugStorageWarning" class="priceError" role="alert" data-i18n="debugStorageWarning" hidden></p>
  <p id="debugError" class="priceError" role="alert" hidden></p>
  <p id="debugEmpty" hidden></p>
  <div id="debugPicker" hidden>
@@ -226,7 +232,7 @@
 </section>
 <details id="metrics"><summary data-i18n="metrics"></summary>
  <p data-i18n="statsHint"></p><p data-i18n="metricsHint"></p>
- <p data-i18n="probeHint"></p><small id="storage"></small>
+ <p data-i18n="probeHint"></p>
 </details>
 </main>
 <!-- Use an external module because the gateway content security policy blocks inline scripts. -->

@@ -33,9 +33,9 @@ In multi-provider mode, select **Unlock controls** in the dashboard on Windows. 
 
 The dashboard shows the next free quota reset in local time. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
 
-The dashboard checks for changes every two seconds. Filter requests by model, status or time. [Request history](docs/daily-use-and-upgrades.md#request-log-retention) survives restarts and rotates by size, with a total limit of 512 KiB across two files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
+The dashboard checks for changes every two seconds. Filter requests by model, status or time. **Effort** shows the reasoning level the gateway sent to the provider. [Request history](docs/daily-use-and-upgrades.md#request-log-retention) survives restarts and rotates by size, with a total limit of 512 KiB across two files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
 
-Use [Debug](docs/daily-use-and-upgrades.md#inspect-request-and-response-bodies) beside **Request history** to inspect new request and response bodies on both sides of the gateway. Capture is off by default. It can contain private data and uses temporary memory only.
+Use [Debug](docs/daily-use-and-upgrades.md#inspect-request-and-response-bodies) beside **Request history** to inspect new requests and replies on both sides of the gateway. Recording is off by default. **Stop recording** keeps encrypted records locally across restarts. Choose **View saved records** to reopen them or **Clear records** to remove them. Two 2 MiB files rotate independently of request history. Treat these files as private.
 
 ```powershell
 Get-Content .\logs\requests.jsonl -Tail 10 -Wait

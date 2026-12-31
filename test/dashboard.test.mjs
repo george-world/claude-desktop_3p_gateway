@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, appendFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { createDebug } from '../src/debug.mjs';
 import { parseBody, streamBlocks } from '../src/dashboard/debug.js';
@@ -58,52 +61,225 @@ test('readable debug view joins streamed text and parallel tool arguments withou
   assert.equal(parseBody('data: broken'),'data: broken');
 });
 
-test('debug stops at expiry, limits memory and cannot resurrect cleared recordings',t=>{
+async function debugFixture(t,options={}) {
+  const dir=await mkdtemp(join(tmpdir(),'gateway-debug-'));
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:4}));
+  const access={hasSession:id=>id==='owner'||id==='other',expires:()=>Date.now()+1800000,
+    debugKey:()=>Buffer.alloc(32,7)};
+  const open=(override={})=>createDebug({...access,...override},{dir,...options});
+  const run=(debug,action,id,session='owner')=>debug.command({action,id,confirmed:true},session);
+  const debug=open();
+  return {dir,debug,open,run,command:(action,id)=>run(debug,action,id)};
+}
+
+test('debug stops at expiry, limits memory and cannot resurrect cleared recordings',async t=>{
+  const {open,run}=await debugFixture(t,{limit:330,maxEntries:2,ttl:500});
   t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
-  const access={hasSession:id=>id==='owner'||id==='other',expires:()=>1300};
-  const debug=createDebug(access,{limit:330,maxEntries:2,ttl:500});
-  const command=(action,id)=>debug.command({action,id,confirmed:true},'owner');
+  const debug=open({expires:()=>1300});
+  const command=(action,id)=>run(debug,action,id);
   assert.equal(debug.begin({requestId:'before'}),undefined);
-  assert.equal(command('start')[1].expiresAt,1300);
+  assert.equal((await command('start'))[1].expiresAt,1300);
   const first=debug.begin({requestId:'a'});
   first.append('request','first');
-  debug.begin({requestId:'b'}).finish();
+  debug.begin({requestId:'b'});
   const current=debug.begin({requestId:'c'});
-  assert.equal(command('read','a')[0],404);
+  assert.equal((await command('read','a'))[0],404);
   current.append('request','hello');
   current.append('response','x'.repeat(500));
   current.finish();
-  assert.equal(command('read','c')[1].truncated,true);
-  assert.equal(command('read','c')[1].request,'hello');
+  assert.equal((await command('read','c'))[1].truncated,true);
+  assert.equal((await command('read','c'))[1].request,'hello');
   const pending=debug.begin({requestId:'d'});
-  command('clear');
+  await command('clear');
   pending.append('response','late');
   pending.finish();
-  assert.deepEqual(command('list')[1].items,[]);
+  assert.deepEqual((await command('list'))[1].items,[]);
   debug.begin({requestId:'e'}).finish();
-  assert.equal(debug.command({action:'release'},'other')[0],403);
+  assert.equal((await run(debug,'release',undefined,'other'))[0],403);
   assert.equal(debug.state().enabled,true);
   t.mock.timers.tick(300);
   assert.equal(debug.state().enabled,false);
-  assert.equal(command('read','e')[0],404);
+  assert.equal((await command('read','e'))[0],200);
 });
 
-test('debug withholds partial replies, redacts across chunks and releases on page exit',()=>{
-  const access={hasSession:()=>true,expires:()=>Date.now()+10000};
-  const debug=createDebug(access);
-  const run=action=>debug.command({action,id:'id',confirmed:true},'owner');
-  run('start');
+test('debug withholds partial replies, redacts across chunks and releases on page exit',async t=>{
+  const {debug,command}=await debugFixture(t);
+  const run=action=>command(action,'id');
+  await run('start');
   const trace=debug.begin({requestId:'id'});
   trace.append('request','{"password":"sensitive"}');
   trace.append('response','Bearer split');
-  assert.equal(run('read')[1].response,undefined);
+  assert.equal((await run('read'))[1].response,undefined);
   trace.append('response','-value');
   trace.finish();
-  const record=run('read')[1];
+  const record=(await run('read'))[1];
   assert.equal(record.response,'Bearer [redacted]');
   assert.equal(JSON.parse(record.request).password,'[redacted]');
-  assert.equal(run('release')[1].enabled,false);
-  assert.equal(run('read')[0],404);
+  assert.equal((await run('release'))[1].enabled,false);
+  assert.deepEqual((await run('read'))[1],record);
+});
+
+test('stopping Debug keeps encrypted captures across restarts, with no record-count cutoff',async t=>{
+  const {debug,command,dir,open,run}=await debugFixture(t);
+  assert.equal((await command('start'))[0],200);
+  for(let i=0;i<28;i++){
+    const row={requestId:'msg-'+i,time:new Date(1000*i).toISOString(),provider:'openai',effort:'high'};
+    const trace=debug.begin(row);
+    trace.append('request','private prompt '+i);
+    trace.append('response','私密回答 '+i);
+    trace.finish();
+  }
+  const [code,stopped]=await command('stop');
+  assert.equal(code,200);
+  assert.equal(stopped.enabled,false);
+  assert.equal(stopped.cap,4*1024*1024);
+  assert.ok(stopped.bytes>0);
+  assert.equal(debug.begin({requestId:'off'}),undefined);
+  const items=(await command('list'))[1].items;
+  assert.equal(items.length,28);
+  assert.equal(items[0].effort,'high');
+  assert.equal(items.at(-1).id,'msg-0');
+  const files=await readdir(dir);
+  assert.deepEqual(files,['debug.jsonl']);
+  const disk=await readFile(join(dir,files[0]),'utf8');
+  assert.doesNotMatch(disk,/private prompt|私密回答/);
+  assert.equal(Buffer.byteLength(disk),stopped.bytes);
+  const restored=open();
+  assert.equal(restored.state().enabled,false);
+  assert.equal(restored.state().bytes,stopped.bytes);
+  assert.equal((await run(restored,'list',undefined,'unpaired'))[0],403);
+  assert.deepEqual((await run(restored,'list'))[1].items,items);
+  assert.equal((await run(restored,'read','msg-0'))[1].response,'私密回答 0');
+  await run(restored,'start');
+  const interrupted=restored.begin({requestId:'partial'});
+  interrupted.append('request','Started');
+  interrupted.append('response','Bearer unfinished');
+  await run(restored,'stop');
+  interrupted.append('response','sent after stop');
+  interrupted.finish();
+  const partial=(await run(restored,'read','partial'))[1];
+  assert.equal(partial.request,'Started');
+  assert.equal(partial.truncated,true);
+  assert.equal(partial.response,undefined);
+  assert.equal((await run(restored,'list'))[1].items.length,29);
+  assert.equal((await run(restored,'clear'))[1].bytes,0);
+  assert.deepEqual(await readdir(dir),[]);
+  assert.deepEqual((await run(open(),'list'))[1].items,[]);
+});
+
+test('the default Debug limit is 2 MiB per file including encryption and line breaks',async t=>{
+  const {debug,command,dir,open,run}=await debugFixture(t);
+  const limit=2*1024*1024;
+  await command('start');
+  const text=randomBytes(850*1024).toString('base64');
+  for(let i=0;i<3;i++){
+    const trace=debug.begin({requestId:'r'+i});
+    trace.append('request',text);
+    trace.finish();
+  }
+  const [,saved]=await command('stop');
+  const files=await readdir(dir);
+  assert.deepEqual(files.sort(),['debug.jsonl','debug.previous.jsonl']);
+  let bytes=0;
+  for(const name of files){
+    const fileSize=(await stat(join(dir,name))).size;
+    assert.ok(fileSize>limit/2&&fileSize<=limit);
+    bytes+=fileSize;
+  }
+  assert.equal(saved.bytes,bytes);
+  assert.equal(saved.cap,2*limit);
+  const restored=open();
+  assert.deepEqual((await run(restored,'list'))[1].items.map(r=>r.id),['r2','r1']);
+  assert.ok((await run(restored,'read','r1'))[1].request===text);
+  await run(restored,'start');
+  const large=restored.begin({requestId:'oversize'});
+  large.append('request',text+text);
+  large.append('response','Short complete answer');
+  large.finish();
+  const [,partial]=await run(restored,'read','oversize');
+  assert.equal(partial.truncated,true);
+  assert.ok(partial.request.length>0&&(text+text).startsWith(partial.request));
+  assert.equal(partial.response,'Short complete answer');
+  await run(restored,'stop');
+  assert.ok((await stat(join(dir,'debug.jsonl'))).size<=limit);
+});
+
+test('Debug rotates two bounded files by stored bytes and never restores discarded or cleared rows',async t=>{
+  const fileLimit=1024;
+  const {debug,command,dir,open,run}=await debugFixture(t,{fileLimit});
+  await command('start');
+  for(let i=0;i<8;i++){
+    const trace=debug.begin({requestId:String(i)});
+    trace.append('request',randomBytes(375).toString('hex'));
+    trace.finish();
+  }
+  const [,result]=await command('list');
+  assert.deepEqual(result.items.map(r=>r.id),['7','6']);
+  assert.equal(result.cap,fileLimit*2);
+  let total=0;
+  for(const file of ['debug.jsonl','debug.previous.jsonl']){
+    const {size}=await stat(join(dir,file));
+    assert.ok(size>0&&size<=fileLimit);
+    total+=size;
+  }
+  assert.equal(total,result.bytes);
+  const restored=open();
+  assert.deepEqual((await run(restored,'list'))[1].items,result.items);
+  assert.equal((await run(restored,'read','6'))[1].request.length,750);
+  assert.equal((await command('read','5'))[0],404);
+  const huge=debug.begin({requestId:'large'});
+  huge.append('request',randomBytes(4096).toString('hex'));
+  huge.finish();
+  assert.equal((await command('read','large'))[1].truncated,true);
+  const late=debug.begin({requestId:'late'});
+  late.finish();
+  await command('clear');
+  assert.equal(debug.state().enabled,true);
+  await command('stop');
+  assert.deepEqual(await readdir(dir),[]);
+});
+
+test('closing a tab cancels a delayed Debug start and shutdown drains queued writes',async t=>{
+  const {open,run}=await debugFixture(t);
+  const {promise,resolve}=Promise.withResolvers();
+  const ready=Promise.withResolvers();
+  const debug=open({debugKey:async()=>{ready.resolve();return promise}});
+  const start=run(debug,'start');
+  await ready.promise;
+  const leaving=run(debug,'release');
+  resolve(Buffer.alloc(32,7));
+  assert.equal((await start)[0],409);
+  assert.equal((await leaving)[1].enabled,false);
+  assert.equal(debug.begin({requestId:'after close'}),undefined);
+  assert.equal((await run(debug,'start'))[0],200);
+  const row=debug.begin({requestId:'last'});
+  row.append('request','complete before closing');
+  row.finish();
+  await debug.shutdown();
+  assert.equal((await run(open(),'read','last'))[1].request,'complete before closing');
+});
+
+test('Debug skips damaged lines, rejects another key and keeps later records readable',async t=>{
+  const {debug,dir,open,command,run}=await debugFixture(t);
+  await command('start');
+  debug.begin({requestId:'ok'}).finish();
+  await command('stop');
+  const path=join(dir,'debug.jsonl');
+  await appendFile(path,'partial line');
+  const other=open({debugKey:()=>Buffer.alloc(32,3)});
+  assert.notEqual((await run(other,'read','ok'))[0],200);
+  const restored=open();
+  const [,data]=await run(restored,'list');
+  assert.equal(data.warning,true);
+  assert.equal(data.items[0].id,'ok');
+  await run(restored,'start');
+  restored.begin({requestId:'again'}).finish();
+  await run(restored,'stop');
+  assert.deepEqual((await run(open(),'list'))[1].items.map(r=>r.id),['again','ok']);
+  await writeFile(path,'garbage');
+  const broken=open();
+  assert.equal((await run(broken,'list'))[1].warning,true);
+  assert.equal((await run(broken,'clear'))[1].warning,false);
 });
 
 test('Luna limit checks have a separate filter and never inflate success or latency statistics',()=>{
