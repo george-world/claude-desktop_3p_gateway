@@ -123,16 +123,14 @@ test('sync refuses ambiguous, inactive, malformed, nonlocal and concurrently edi
   assert.equal(await readFile(file,'utf8'),raw+' ');
 });
 
-// Test the real CMD to WScript to Node launch path without opening a browser or using the live port.
+// Exercise the real CMD launcher without WScript, a browser or the live port.
 test('Windows launcher passes the dashboard flag and system CA option from a spaced path',
   {skip:process.platform!=='win32'}, async t => {
     const dir=await mkdtemp(join(tmpdir(),'Gateway (test) '));
     t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5}));
     const launcher='Start-Claude-Gateway(OpenRouter-Free).cmd';
-    for(const name of ['scripts','src'])await mkdir(join(dir,name));
-    for(const file of [launcher,'scripts/start-gateway.vbs']){
-      await copyFile(new URL('../'+file,import.meta.url),join(dir,file));
-    }
+    await mkdir(join(dir,'src'));
+    await copyFile(new URL('../'+launcher,import.meta.url),join(dir,launcher));
     await writeFile(join(dir,'src/free-bridge.mjs'),`
       import {writeFileSync} from 'node:fs';
       writeFileSync(new URL('../result.json',import.meta.url),
@@ -140,7 +138,7 @@ test('Windows launcher passes the dashboard flag and system CA option from a spa
     `);
     execFileSync(process.env.ComSpec,['/d','/c','call "'+join(dir,launcher)+'"'],
       {windowsVerbatimArguments:true,windowsHide:true,stdio:'ignore',timeout:10000});
-    // The CMD launcher returns before WScript finishes. Poll for the fake entry point's
+    // The CMD launcher returns before Node finishes. Poll for the fake entry point's
     // result instead of assuming a fixed Windows startup delay.
     for(let i=0;i<100;i++){
       try {

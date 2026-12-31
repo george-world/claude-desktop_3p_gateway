@@ -4,7 +4,7 @@ Run a local gateway for Claude Desktop on loopback (default `127.0.0.1:38681`). 
 
 ## Requirements
 
-For the full desktop workflow, use a supported Windows 11 release with Node.js 24 on `PATH`. The gateway requires Node.js 24 or later. The Windows launcher also needs Windows Script Host and VBScript. See [platform requirements](docs/daily-use-and-upgrades.md#platform-requirements) for Windows 10 compatibility, optional components and other operating systems.
+For the full desktop workflow, use a supported Windows 11 release with Node.js 24 on `PATH`. The gateway requires Node.js 24 or later. Only the optional console-free shortcut needs Windows Script Host and VBScript. See [platform requirements](docs/daily-use-and-upgrades.md#platform-requirements) for Windows 10 compatibility, optional components and other operating systems.
 
 Dashboard status, stop and restart use standard Node.js APIs. Automatic browser launch, Claude configuration detection, folder selection and address updates are Windows-only.
 

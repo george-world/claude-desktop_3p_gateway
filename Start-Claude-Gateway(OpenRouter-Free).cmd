@@ -1,7 +1,9 @@
 @echo off
-rem Explorer may briefly show cmd.exe. The desktop shortcut can invoke WScript directly.
-rem Hand off immediately so the gateway never depends on this console.
-rem START treats the first quoted argument as its title. Keep it empty.
-rem Use the launcher directory even when a shortcut starts in another folder.
-rem Keep Node arguments in the VBS script so shortcuts and this launcher stay in sync.
-start "" "%SystemRoot%\System32\wscript.exe" //nologo "%~dp0scripts\start-gateway.vbs"
+setlocal DisableDelayedExpansion
+rem Start without Windows Script Host. Keep the path out of the JavaScript source.
+rem Detach from this console and keep the flags in sync with the optional VBS shortcut.
+node.exe -e "require('node:child_process').spawn(process.execPath, ['--use-system-ca', process.argv[1], '--open-dashboard'], {detached:true, windowsHide:true, stdio:'ignore'}).unref()" "%~dp0src\free-bridge.mjs"
+if errorlevel 1 (
+  echo Cannot launch Claude Gateway. Check Node.js 24 on PATH and run npm start for details.
+  exit /b 1
+)

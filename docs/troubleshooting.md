@@ -19,7 +19,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Symptom | What to do |
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
-| No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If Windows Script Host or VBScript is unavailable, run `npm start` in the project root and keep that terminal open. |
+| No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If the WScript shortcut fails, use the CMD launcher. For startup diagnostics, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
 | Port mismatch | Stop sending requests. Quit Claude from the tray, then select **Update address**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
 | Still on 6868 | Quit Claude, stop the old gateway and run the new launcher. |

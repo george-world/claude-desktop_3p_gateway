@@ -11,7 +11,7 @@ Install Node.js 24 or later on `PATH` and use a writable project directory. CI t
 | Feature | Requirements |
 | --- | --- |
 | Dashboard, model list, history, PID, uptime, stop and restart | Node.js and a modern browser. These controls work through the local gateway API. Restart requires permission to launch a detached Node.js process. |
-| Double-click launch and automatic browser opening | Windows with a default browser. The bundled launcher calls Windows Script Host (`wscript.exe`) and requires VBScript. Microsoft is retiring VBScript, so check availability if the launcher fails. [[S4]] |
+| Double-click launch and automatic browser opening | Windows with a default browser and Node.js on `PATH`. Only the optional WScript shortcut requires VBScript, which Microsoft is retiring. [[S4]] |
 | Claude folder detection and address updates | Native Windows Node.js, a recognized local profile and access to its files. The gateway uses `tasklist.exe` to check that Claude has exited before writing. |
 | **Choose folder** | An interactive Windows desktop with Windows PowerShell (`powershell.exe`), Windows Forms and permission to run `Add-Type` for the native folder dialog. PowerShell 7 is only needed for the release packaging script. |
 
@@ -24,7 +24,7 @@ On macOS, Linux or Windows without the launcher, run `npm start` from the projec
 3. Wait for the dashboard to open in your default browser. Check **Gateway process → Running**. Open Claude Desktop separately.
 4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
 
-The launcher runs Node.js in the background through Windows Script Host. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
+The launcher starts a detached Node.js process directly. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash on a system with Windows Script Host, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
 
 The launcher tries the last port in `config/port.local.json`, then 38681 through 38780. It binds directly and skips occupied or reserved ports. Launching again reopens the detected gateway. During an upgrade, an existing gateway on 6868 is reused until stopped. A restart keeps the current port if possible and opens a new dashboard if the port changes. If the range is exhausted, check the listeners before retrying.
 
