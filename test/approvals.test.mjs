@@ -351,3 +351,66 @@ test('real hook decisions, private audit and pinned exceptions survive a gateway
   assert.equal((await restart.act('clear')).history.length,0);
   assert.equal(restart.calls(),0);
 });
+
+test('broad category changes cannot approve path escapes, executable settings or arbitrary shell chains',async t=>{
+  const {check,project,dir}=await fixture(t);
+  project.rules={...defaults,external:'allow',sensitive:'allow',exposure:'allow'};
+  for(const target of ['.claude/settings.local.json','.git/hooks/main.js','.env','../other.js',join(dir,'outside.js')]){
+    assert.equal(check('Write',{file_path:target}).decision,'ask',target);
+  }
+  for(const command of ['git push && node script.js','npm install; npm test','echo https://example.org',
+    'echo "$(git push)"','echo rm','npm test | curl https://example.org','cd .. && npm test',
+    'git push\nnpm test','git push --force','npm install > file','git push || true']){
+    assert.notEqual(check('Bash',{command}).decision,'allow',command);
+  }
+  assert.equal(check('WebSearch',{query:'documentation'}).decision,'allow');
+  assert.equal(check('Bash',{command:'git push',dangerouslyDisableSandbox:true}).decision,'ask');
+  assert.equal(check('Bash',{command:'npm install',run_in_background:true}).decision,'ask');
+  assert.equal(check('Bash',{command:'git push'}).decision,'allow');
+});
+
+test('history and individual rules cannot move between projects or overwrite a newer revision',async t=>{
+  const {dir,root,file,event}=await fixture(t);
+  const second=join(dir,'Second');
+  await mkdir(second);
+  const api=await live(t,dir);
+  await api.act('list');
+  const a=(await api.act('add',{root})).projects[0].id;
+  const b=(await api.act('add',{root:second})).projects[1].id;
+  await api.act('enable',{project:a});
+  await api.act('enable',{project:b});
+  const hook=JSON.parse(await readFile(join(root,'.claude','settings.local.json'),'utf8')).hooks.PreToolUse[0];
+  assert.deepEqual(await runHook(hook,event('Write',{file_path:file},{cwd:second})),{});
+  const input=event('Read',{file_path:file});
+  assert.equal((await runHook(hook,input)).hookSpecificOutput.permissionDecision,'allow');
+  const view=await api.act('list');
+  assert.equal(view.history.length,1);
+  const record=view.history[0].id;
+  const current={project:b,revision:view.revision,confirmed:true};
+  assert.equal((await api.post({...current,action:'remember',record,decision:'allow'})).status,400);
+  await api.act('rules',{rules:{...defaults,read:'deny'},project:a});
+  assert.equal((await api.post({...current,action:'rules',rules:defaults})).status,409);
+  assert.equal((await runHook(hook,input)).hookSpecificOutput.permissionDecision,'deny');
+  const clear=await api.act('clear',{project:b});
+  assert.equal(clear.history.length,2);
+  assert.equal(clear.projects[1].rules.read,'allow');
+  assert.equal(api.calls(),0);
+});
+
+test('a malformed or independently edited policy suspends automatic grants without overwriting the file',async t=>{
+  const {dir,root,file,event}=await fixture(t);
+  const api=await live(t,dir);
+  await api.act('list');
+  await api.act('add',{root});
+  const state=await api.act('enable');
+  const hook=JSON.parse(await readFile(join(root,'.claude','settings.local.json'),'utf8')).hooks.PreToolUse[0];
+  const path=join(dir,'approvals.local.json');
+  await writeFile(path,'{');
+  assert.equal((await runHook(hook,event('Read',{file_path:file}))).hookSpecificOutput.permissionDecision,'ask');
+  assert.equal((await api.post({action:'rules',rules:defaults,revision:state.revision,confirmed:true,project:state.projects[0].id})).status,422);
+  assert.equal(await readFile(path,'utf8'),'{');
+  await api.close();
+  const restarted=await live(t,dir);
+  assert.equal((await restarted.act('list')).warning,'storage');
+  assert.equal((await runHook(hook,event('Read',{file_path:file}))).hookSpecificOutput.permissionDecision,'ask');
+});

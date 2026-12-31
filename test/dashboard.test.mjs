@@ -411,7 +411,7 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.ok(en['rule_'+category]&&en['hint_'+category]);
   }
   for(const [prefix,values] of Object.entries({
-    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed'],
+    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed','guarded'],
     approvalDialog:['enable','disable','remove','rules','remember','forget','clear']
   }))for(const value of values)assert.ok(en[prefix+'_'+value]);
   const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'))+(await source('debug.js'))+(await source('approvals.js'));
