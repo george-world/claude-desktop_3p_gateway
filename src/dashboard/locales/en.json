@@ -29,7 +29,7 @@
   "filterProvider": "Filter by provider",
   "allProviders": "All providers",
   "directSearch": "Search supported models",
-  "directNotice": "Direct API usage can incur charges. Changing providers within a chat can send prior messages and tool results to the new provider.",
+  "directNotice": "Direct API usage can incur charges. These routes use standard generation without extended thinking or deferred tools. Switching providers in a chat can send past messages and tool results to the new provider.",
   "directEmpty": "No supported models were returned for this account.",
   "directFee": "Billed by provider",
   "directFailed": "Cannot load models. Check pairing and provider access.",

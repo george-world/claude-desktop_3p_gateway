@@ -29,7 +29,7 @@
   "filterProvider": "按服务商筛选",
   "allProviders": "全部服务商",
   "directSearch": "搜索支持的模型",
-  "directNotice": "直连 API 可能产生费用。在同一对话中更换服务商可能将历史消息和工具结果发送给新的服务商。",
+  "directNotice": "直连 API 可能产生费用。直连模型使用普通生成模式，不启用深度思考或延迟加载的工具。在同一对话中更换服务商可能将历史消息和工具结果发送给新的服务商。",
   "directEmpty": "当前账户未返回支持的模型。",
   "directFee": "服务商直接计费",
   "directFailed": "无法加载模型，请检查配对和服务商权限。",

@@ -18,7 +18,7 @@ import * as openrouter from './providers/openrouter.mjs';
 import * as deepseek from './providers/deepseek.mjs';
 import * as openai from './providers/openai.mjs';
 import { catalogs } from './providers/catalog.mjs';
-import { validateDirect, failure, messageStream, Unsupported } from './providers/messages.mjs';
+import { directInput, failure, messageStream, Unsupported } from './providers/messages.mjs';
 
 const providers = {openrouter,deepseek,openai};
 // Only serve known dashboard files. Never resolve arbitrary request paths.
@@ -274,8 +274,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       const provider = providers[route.provider];
       const router = route.provider === 'openrouter';
       if (!provider) return fail(400,'Provider not supported');
-      if (!router) validateDirect(input);
-      const body = provider.prepare(input,selected);
+      const body = provider.prepare(router ? input : directInput(input),selected);
       // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
       if(monitor && router && freeRoute(selected)){
         const reset=await monitor.freeReset(auth,send);

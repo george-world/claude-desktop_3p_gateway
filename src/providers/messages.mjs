@@ -22,7 +22,7 @@ export function textContent(value) {
 const object = value => value && typeof value==='object' && !Array.isArray(value);
 const validId = id => typeof id==='string' && /^[\w-]{1,128}$/.test(id);
 
-export function validateDirect(input) {
+export function directInput(input) {
   requireValid(input.messages.length>0 && (input.stream===undefined || typeof input.stream==='boolean') &&
     (input.max_tokens===undefined || (Number.isSafeInteger(input.max_tokens) && input.max_tokens>0)),
     'Invalid Messages parameters');
@@ -31,7 +31,17 @@ export function validateDirect(input) {
     input.top_k===undefined, 'Unsupported sampling parameters');
   requireValid(input.output_config?.format===undefined && input.output_format===undefined &&
     input.mcp_servers===undefined, 'Structured output and server tools are not supported on this route');
-  requireValid(!input.thinking || input.thinking.type==='disabled','Extended thinking is not available on this route');
+  // Desktop 20.10192 sets this budget on ordinary Chat turns, including requests
+  // with no tools. Direct routes are offered as standard generation only.
+  const desktopDefault = input.stream && input.thinking?.type==='enabled' &&
+    input.max_tokens>1 && input.thinking.budget_tokens===input.max_tokens-1;
+  requireValid(!input.thinking || input.thinking.type==='disabled' || desktopDefault,
+    'Extended thinking is not available on this route');
+  // A deferred tool is not available to the model yet. Never turn it into an
+  // immediately callable tool. A forced choice must name a visible tool below.
+  if (input.tools?.some(tool=>tool.defer_loading===true)) {
+    input = {...input,tools:input.tools.filter(tool=>tool.defer_loading!==true)};
+  }
   if (input.system!==undefined) textContent(input.system);
   const names = new Set();
   for (const tool of input.tools ?? []) {
@@ -68,6 +78,7 @@ export function validateDirect(input) {
     requireValid(!results || !pending.size, 'Missing tool result');
   }
   requireValid(!pending.size,'Missing final tool result');
+  return input;
 }
 
 export function failure(status, retry) {

@@ -258,6 +258,37 @@ test('truncated and failed direct streams end with a sanitized error instead of 
 
 const ai = bind('openai','gpt-4.1-mini');
 const ask = {...prompt,model:ai.alias};
+test('Desktop streaming defaults use standard generation and keep deferred tools private', async t => {
+  const captured = [];
+  const {post} = await fixture(t,async (url,opts)=>{
+    captured.push(JSON.parse(opts.body));
+    return url.includes('openai.com') ? streamResponse([started,done([outputText('ok')])]) : streamResponse(events);
+  },[ai,deep]);
+  const input={
+    messages:[{role:'user',content:[{type:'text',text:'Local QA'}]}],
+    stream:true,max_tokens:32000,thinking:{type:'enabled',budget_tokens:31999},
+    system:[{type:'text',text:'Do not run tools'}],
+    tools:[tool,{...tool,name:'private_deferred',defer_loading:true}],metadata:{user_id:'private'}
+  };
+  for(const route of [ai,deep]){
+    const result=await readEvents(await post({...input,model:route.alias}));
+    assert.equal(result.at(-1).type,'message_stop');
+    const body=captured.at(-1);
+    assert.equal(body.tools.length,1);
+    assert.equal(body.tools[0].name,'greet');
+    assert.doesNotMatch(JSON.stringify(body),/private|31999/);
+    assert.deepEqual(body.thinking,route===ai ? undefined : {type:'disabled'});
+    assert.equal(body.max_tokens ?? body.max_output_tokens,32000);
+    for (const override of [
+      {thinking:{type:'enabled',budget_tokens:2048}}, {thinking:{type:'adaptive'}},
+      {tool_choice:{type:'tool',name:'private_deferred'}},
+      {messages:[{role:'assistant',content:[{type:'thinking',thinking:'private'}]}]},
+      {messages:[{role:'user',content:[{type:'tool_reference',tool_name:'private_deferred'}]}]}
+    ]) assert.equal((await post({...input,model:route.alias,...override})).status,400);
+  }
+  assert.equal(captured.length,2);
+});
+
 const base = {id:'resp_123',model:'gpt-4.1-mini-2025-04-14',status:'completed',usage:{input_tokens:23,output_tokens:8}};
 const outputText = text => ({type:'message',role:'assistant',content:[{type:'output_text',text}]});
 const functionCall = (id,args) => ({type:'function_call',id:'fc_'+id,call_id:'call_'+id,name:'greet',arguments:args});
