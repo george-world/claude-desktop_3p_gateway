@@ -7,14 +7,19 @@ import { randomUUID } from 'node:crypto';
 import { defaultPort, startGateway } from './ports.mjs';
 import { desktopManager } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
-import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
-import { createMonitor, freeRoute, resetAt } from './monitor.mjs';
+import { generationId, observeResponse } from './request-log.mjs';
+import { createMonitor, freeRoute } from './monitor.mjs';
 import { readFile } from 'node:fs/promises';
 import { credentials, childEnvironment } from './credentials.mjs';
 
-import { alias, bind, concreteModel, discovery, entries, free, loadRoutes, resolveRoute, saveRoutes } from './routes.mjs';
+import { alias, bind, concreteModel, discovery, entries, loadRoutes, resolveRoute, saveRoutes } from './routes.mjs';
 export { alias, loadPicker } from './routes.mjs';
-const upstream = 'https://openrouter.ai/api/v1/messages';
+import * as openrouter from './providers/openrouter.mjs';
+import * as deepseek from './providers/deepseek.mjs';
+import { catalogs } from './providers/catalog.mjs';
+import { validateDirect, failure, Unsupported } from './providers/messages.mjs';
+
+const providers = {openrouter,deepseek};
 // Only serve known dashboard files. Never resolve arbitrary request paths.
 const assets = new Map([
   ['/dashboard', ['index.html','text/html']],
@@ -36,6 +41,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   // Once the response ends, only optional accounting remains. A restart can
   // cancel those lookups but must wait for the final JSONL writes to finish.
   const shutdown = new AbortController();
+  const directories = catalogs(send,providers,access,shutdown.signal);
   const background = new Set();
   // A quota read can outlive the row that scheduled it. Track both lifetimes
   // so a new process cannot race an older snapshot write.
@@ -60,19 +66,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   // Duration and HTTP status are frozen before this step. Metadata enrichment
   // must never add time to the reported inference latency or resend the prompt.
   async function finalize(row, sent, auth) {
-    if (sent && row.provider === 'openrouter' && monitor){
-      const refresh = track(monitor.afterRequest(auth,send,freeRoute(row.route)));
-      // The response has already been forwarded. Only an ambiguous free 429 needs confirmation.
-      if(row.status===429&&freeRoute(row.route)&&row.rateLimit==='unknown'){
-        // Keep classification and persistence in the same shutdown barrier.
-        const daily=await refresh;
-        if(daily?.remaining===0 && daily.at<resetAt(Date.parse(row.time)))row.rateLimit='daily';
-      }
-    }
-    if (sent && row.provider === 'openrouter' && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
-      try { await lookupGeneration(row, auth, send, shutdown.signal); }
-      catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
-    }
+    if (sent && row.provider==='openrouter')
+      await openrouter.account(row,auth,send,monitor,track,shutdown.signal);
     row.model ??= sent ? 'unknown' : 'not-sent';
     try { await (monitor ? monitor.finish(row) : log(row)); }
     catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
@@ -83,22 +78,6 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   const menu = () => ({ revision, ids:routerIds(), ...(access.multi ? {routes:routes()} : {}) });
   // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
   let catalog, pendingCatalog;
-  // Exclude models that explicitly lack text output. Older records may omit
-  // modality information, so absence alone is insufficient to exclude an ID.
-  async function loadCatalog() {
-    const response = await send('https://openrouter.ai/api/v1/models', {
-      redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000)
-    });
-    if (!response.ok) { await response.body?.cancel(); throw Error(); }
-    const {data} = await response.json();
-    const models = data.filter(m => concreteModel(m?.id) &&
-      (!m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map(m => ({id:m.id, name:typeof m.name === 'string' ? m.name : m.id,
-        input:m.pricing?.prompt, output:m.pricing?.completion}))
-      .sort((a,b)=>a.id.localeCompare(b.id));
-    if (!models.length) throw Error();
-    return {models, updatedAt:Date.now()};
-  }
   const server = createServer(async (req, res) => {
     const start = performance.now();
     // Disable caching and use the Messages error format for local responses.
@@ -117,7 +96,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Match paths independently of queries. Validate price IDs separately and never forward raw queries.
       const path = req.url.split('?')[0];
       if (closing) return fail(503,'Gateway shutting down');
-      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair'].includes(path) && req.method === 'POST') {
+      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair','/dashboard/catalog'].includes(path) && req.method === 'POST') {
         if (req.headers.origin !== 'http://' + req.headers.host ||
             (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
             req.headers['content-type'] !== 'application/json') return fail(403,'Dashboard only');
@@ -137,6 +116,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return session ? json(200,{session}) : fail(403,'Invalid or expired pairing code');
         }
         if (!access.manages(req.headers['x-gateway-session'])) return fail(403,'Pair dashboard first');
+        if (path === '/dashboard/catalog') {
+          const result = await directories.check(selection?.provider,selection?.refresh===true);
+          return result.status===200 ? json(200,result) : fail(result.status,'Catalog check failed');
+        }
         if (path === '/dashboard/service') {
           const action = selection?.action;
           if (!['stop','restart','sync','choose','auto'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
@@ -167,11 +150,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         }
         const id = selection?.model;
         const provider = access.multi ? selection?.provider : 'openrouter';
-        if (provider !== 'openrouter' || !concreteModel(id) || !['add','remove'].includes(selection.action))
-          return fail(400,'Invalid model');
+        if (!selection || !['add','remove'].includes(selection.action) ||
+            (!access.multi && selection.provider && selection.provider!=='openrouter')) return fail(400,'Invalid model');
         const add = selection.action === 'add';
         if (add && selection.confirmed !== true) return fail(400,'Confirmation required');
-        const route = bind(provider,id);
+        let route;
+        try { route=bind(provider,id); } catch { return fail(400,'Invalid model'); }
+        if (add && provider!=='openrouter' && !directories.listed(provider,id))
+          return fail(400,'Check the provider catalog first');
         const current = routes();
         if (writing || selection.revision !== revision || !!resolveRoute(current,route.alias) === add)
           return fail(409,'Menu changed');
@@ -210,22 +196,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           if (!concreteModel(id) || !routerIds().includes(id)) return fail(400,'Model not in menu');
           // Fetch one public price without credentials or a full catalog fallback.
           try {
-            const response = await send('https://openrouter.ai/api/v1/model/'+id, {
-              redirect:'error', cache:'no-store', signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])
-            });
-            if (!response.ok) { await response.body?.cancel(); throw Error(); }
-            const {data} = await response.json();
-            const {prompt:input,completion:output} = data?.pricing || {};
-            const valid = n => (typeof n==='string' || typeof n==='number') && String(n).trim()!=='' && Number.isFinite(Number(n)) && Number(n)>=0;
-            if (data?.id!==id || !valid(input) || !valid(output)) throw Error();
-            return json(200,{id,input,output,at:Date.now()});
+            return json(200,await openrouter.price(send,id,abort.signal));
           } catch { return fail(502,'Model price unavailable'); }
         }
         if (path === '/dashboard/models') {
           // Prevent old dashboards from forcing full catalog refreshes.
           if (req.url.includes('?')) return fail(400,'Reload dashboard');
           if (!catalog || Date.now()-catalog.updatedAt >= 300000) {
-            pendingCatalog ??= loadCatalog().finally(()=>{ pendingCatalog = null; });
+            pendingCatalog ??= openrouter.catalog(send).finally(()=>{ pendingCatalog = null; });
             try { catalog = await pendingCatalog; }
             catch { return fail(502,'Model catalog unavailable'); }
           }
@@ -288,9 +266,13 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       row.route = selected;
       auth = access.authorization(route.provider,req.headers.authorization);
       if (!auth) return fail(503,'No API key configured for '+route.provider);
-      if (route.provider !== 'openrouter') return fail(400,'Provider not supported');
+      const provider = providers[route.provider];
+      const router = route.provider === 'openrouter';
+      if (!provider) return fail(400,'Provider not supported');
+      if (!router) validateDirect(input);
+      const body = provider.prepare(input,selected);
       // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
-      if(monitor && freeRoute(selected)){
+      if(monitor && router && freeRoute(selected)){
         const reset=await monitor.freeReset(auth,send);
         if(reset){
           row.rateLimit='daily';
@@ -302,27 +284,26 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         // The client may have disconnected while this request waited for a quota read.
         if(res.destroyed)return;
       }
-      const body = {model:row.route};
-      // Copy only allowed own properties, including explicit zero and false values.
-      for (const key of ['messages','system','max_tokens','stream','temperature','top_p','stop_sequences','tools','tool_choice']) {
-        if (Object.hasOwn(input,key)) body[key] = input[key];
-      }
       // Reject redirects and cancel on disconnect or after five minutes.
       sent = true;
       monitor?.start(row);
-      const response = await send(upstream, {
+      let response = await send(provider.endpoint, {
         method:'POST', redirect:'error', signal: AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),
         // Rebuild minimal headers to exclude cookies, local hosts and arbitrary client headers.
         headers:{authorization:auth,'content-type':'application/json','anthropic-version':'2023-06-01'},
         body: JSON.stringify(body)
       });
+      if (!router && !response.ok) {
+        await response.body?.cancel();
+        response = failure(response.status,response.headers.get('retry-after'));
+      } else if (!router) response = await provider.adapt(response,input.stream);
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.
       row.outcome = response.ok ? 'ok' : 'error';
       if(response.status===429){
         row.status=429;
         row.rateLimit='unknown';
       }
-      row.generationId = generationId(response.headers.get('x-generation-id'));
+      if (router) row.generationId = generationId(response.headers.get('x-generation-id'));
       const headers = {'content-type':response.headers.get('content-type') || 'application/json','cache-control':'no-store'};
       // Let the client decide when to retry to avoid spending extra quota.
       if (response.headers.has('retry-after')) headers['retry-after']=response.headers.get('retry-after');
@@ -332,13 +313,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Use the actual response type. A streaming request can receive a JSON error.
       const streaming = /^text\/event-stream/i.test(headers['content-type']);
       row.stream = streaming;
-      await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start, freeRoute(selected)), res);
-    } catch {
+      await pipeline(Readable.fromWeb(response.body), observeResponse(row, streaming, start, router && freeRoute(selected)), res);
+    } catch (error) {
+      if (!sent && error instanceof Unsupported) return fail(400,error.message);
       if (row) row.outcome = res.destroyed ? 'interrupted' : 'error';
       // Once streaming starts, terminate failed responses without appending an error object.
       // Hide upstream error details when headers have not been sent.
       if (res.headersSent) res.destroy();
-      else if (!res.destroyed) fail(502,'OpenRouter connection failed or timed out');
+      else if (!res.destroyed) fail(502,'Provider connection failed or timed out');
     } finally {
       if (row) messages--;
       if (row && (log || monitor)) {

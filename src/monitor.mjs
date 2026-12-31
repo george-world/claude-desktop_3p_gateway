@@ -203,6 +203,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
     const rows = [...active.values(), ...current.rows, ...older.rows].map(row => ({
       time: row.time, model: row.model, status: row.status, input: row.input, output: row.output,
       outcome: active.has(row.requestId) && row.duration == null ? 'running' : row.outcome, duration: row.duration,
+      provider:row.provider ?? (row.route ? 'openrouter' : undefined),
       first: row.first, stream: row.stream, cost: row.cost, route: row.route,
       rateLimit: row.rateLimit, local: row.local
     })).sort((a,b) => b.time.localeCompare(a.time));

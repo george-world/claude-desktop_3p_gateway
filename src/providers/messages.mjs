@@ -1,0 +1,110 @@
+export function messagesBody(input, model) {
+  const body = {model};
+  for (const key of ['messages','system','max_tokens','stream','temperature','top_p','stop_sequences','tools','tool_choice']) {
+    if (Object.hasOwn(input,key)) body[key] = input[key];
+  }
+  return body;
+}
+
+// Direct providers share a deliberately small text and client-tool contract.
+export class Unsupported extends Error {}
+function requireValid(ok, message) {
+  if (!ok) throw new Unsupported(message);
+}
+
+export function textContent(value) {
+  if (typeof value === 'string') return value;
+  requireValid(Array.isArray(value) && value.every(b => b?.type==='text' && typeof b.text==='string'),
+    'Only text content is supported on this route');
+  return value.map(b=>b.text).join('\n');
+}
+
+const object = value => value && typeof value==='object' && !Array.isArray(value);
+const validId = id => typeof id==='string' && /^[\w-]{1,128}$/.test(id);
+
+export function validateDirect(input) {
+  requireValid(input.messages.length>0 && (input.stream===undefined || typeof input.stream==='boolean') &&
+    (input.max_tokens===undefined || (Number.isSafeInteger(input.max_tokens) && input.max_tokens>0)),
+    'Invalid Messages parameters');
+  requireValid(!input.thinking || input.thinking.type==='disabled','Extended thinking is not available on this route');
+  if (input.system!==undefined) textContent(input.system);
+  const names = new Set();
+  for (const tool of input.tools ?? []) {
+    requireValid(validId(tool.name) && !names.has(tool.name) && object(tool.input_schema) &&
+      tool.input_schema.type==='object' && !tool.defer_loading, 'Invalid client tool schema');
+    names.add(tool.name);
+  }
+  const choice = input.tool_choice;
+  if (choice) requireValid(['none','auto'].includes(choice.type) || (names.size && (choice.type==='any' ||
+    (choice.type==='tool' && names.has(choice.name)))), 'Unsupported tool choice');
+
+  const pending = new Set();
+  const calls = new Set();
+  for (const message of input.messages) {
+    const role = message?.role;
+    requireValid(role==='assistant' || role==='user','Unsupported message role');
+    const results = pending.size>0;
+    const content = typeof message.content==='string' ? [{type:'text',text:message.content}] : message.content;
+    requireValid(Array.isArray(content) && content.length>0,'Empty or invalid content');
+    for (const block of content) {
+      if (block?.type==='tool_result') {
+        requireValid(role==='user' && pending.delete(block.tool_use_id),'Unexpected tool result');
+        textContent(block.content ?? '');
+      } else if (block?.type==='tool_use') {
+        requireValid(role==='assistant' && !results && validId(block.id) && !calls.has(block.id) &&
+          validId(block.name) && object(block.input),'Invalid tool call');
+        pending.add(block.id);
+        calls.add(block.id);
+      } else {
+        requireValid(!results || !pending.size,'Tool results must precede new text');
+        textContent([block]);
+      }
+    }
+    requireValid(!results || !pending.size, 'Missing tool result');
+  }
+  requireValid(!pending.size,'Missing final tool result');
+}
+
+export function failure(status, retry) {
+  const type = ({400:'invalid_request_error',401:'authentication_error',403:'permission_error',
+    404:'not_found_error',413:'request_too_large',429:'rate_limit_error',529:'overloaded_error'})[status] ?? 'api_error';
+  const headers = retry && /^\d+$/.test(retry) ? {'retry-after':retry} : {};
+  return Response.json({type:'error',error:{type,message:'Provider request failed (HTTP '+status+')'}},{status,headers});
+}
+
+// Decode before framing: a split can occur inside a code point or the CRLF delimiter.
+async function* events(body) {
+  let pending = '';
+  const limit = 4 * 1024 * 1024;
+  for await (const text of body.pipeThrough(new TextDecoderStream('utf-8',{fatal:true}))) {
+    const blocks = (pending+text).split(/\r?\n\r?\n/);
+    pending = blocks.pop();
+    if (pending.length>limit) throw Error();
+    for (const block of blocks) {
+      if (block.length>limit) throw Error();
+      const payload = block.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
+      if (payload && payload!=='[DONE]') yield JSON.parse(payload);
+    }
+  }
+}
+
+// A pull-based stream keeps backpressure and cancellation across protocol conversion.
+export function messageStream(body, convert) {
+  const frame = event => Buffer.from('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
+  async function* encode() {
+    let started = false;
+    try {
+      for await (const event of convert(events(body))) {
+        if (event.type==='ping') { yield frame({type:'ping'}); continue; }
+        if (!['message_start','content_block_start','content_block_delta','content_block_stop','message_delta','message_stop'].includes(event.type))
+          throw Error();
+        if ((event.type==='message_start') === started) throw Error();
+        started = true;
+        yield frame(event);
+        if (event.type==='message_stop') return;
+      }
+    } catch { /* Never include the upstream error, request, or credentials. */ }
+    yield frame({type:'error',error:{type:'api_error',message:'Provider stream failed or ended early'}});
+  }
+  return new Response(ReadableStream.from(encode()),{headers:{'content-type':'text/event-stream'}});
+}

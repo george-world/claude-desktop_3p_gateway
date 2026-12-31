@@ -92,8 +92,14 @@ export function observeResponse(row, streaming, start = performance.now(), free 
       if (streaming && event?.type !== 'message_start') return;
       const message = streaming ? event.message : event;
       usage(row, message?.usage);
-      row.generationId ??= generationId(message?.id);
-      row.model ??= modelName(message?.model);
+      if (row.provider && row.provider!=='openrouter') {
+        const id = message?.model;
+        if (typeof id==='string' && /^(gpt-|deepseek-)[a-z0-9.-]{1,100}$/i.test(id) && !/sk-/i.test(id))
+          row.model ??= id;
+      } else {
+        row.generationId ??= generationId(message?.id);
+        row.model ??= modelName(message?.model);
+      }
     } catch {
       // Ignore heartbeat, end markers and nonstandard frames without disrupting forwarding.
     }

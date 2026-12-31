@@ -10,6 +10,7 @@ $files = @(
   'src/free-bridge.mjs', 'src/request-log.mjs', 'test/bridge.test.mjs', 'test/config.test.mjs',
   'src/routes.mjs', 'test/routes.test.mjs', 'scripts/gateway-token.cmd',
   'src/credentials.mjs', 'scripts/manage.mjs', 'test/setup.test.mjs', 'test/providers.test.mjs',
+  'src/providers/openrouter.mjs', 'src/providers/messages.mjs', 'src/providers/deepseek.mjs', 'src/providers/catalog.mjs',
   'test/gateway.test.mjs', 'test/monitor.test.mjs', 'src/monitor.mjs', 'config/OpenRouter-Free.json',
   'src/dashboard/index.html', 'src/dashboard/style.css', 'src/dashboard/app.js', 'src/dashboard/i18n.js',
   'src/dashboard/locales/en.json', 'src/dashboard/locales/zh-CN.json', 'test/dashboard.test.mjs',
