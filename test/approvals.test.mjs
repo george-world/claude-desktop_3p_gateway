@@ -414,3 +414,46 @@ test('a malformed or independently edited policy suspends automatic grants witho
   assert.equal((await restarted.act('list')).warning,'storage');
   assert.equal((await runHook(hook,event('Read',{file_path:file}))).hookSpecificOutput.permissionDecision,'ask');
 });
+
+test('disabling after a restart preserves empty hook containers and unrelated numeric literals',async t=>{
+  const {dir,root}=await fixture(t);
+  const folder=join(root,'.claude'),path=join(folder,'settings.local.json');
+  await mkdir(folder);
+  for(const hooks of ['{}','{"PreToolUse":[]}']){
+    const original='{"serial":9007199254740993,"hooks":'+hooks+'}\n';
+    await writeFile(path,original);
+    const api=await live(t,dir);
+    if(!(await api.act('list')).projects.length)await api.act('add',{root});
+    await api.act('enable');
+    await api.close();
+    const again=await live(t,dir);
+    await again.act('list');
+    await again.act('disable');
+    assert.equal(await readFile(path,'utf8'),original);
+    await again.act('enable');
+    const edited=(await readFile(path,'utf8')).replace('"matcher":','"matcher":  ').replace('{"serial"','{"added":true,"serial"');
+    await writeFile(path,edited);
+    await again.act('disable');
+    const after=await readFile(path,'utf8');
+    assert.match(after,/9007199254740993/);
+    assert.equal(JSON.parse(after).added,true);
+    assert.deepEqual(JSON.parse(after).hooks,JSON.parse(hooks));
+    await again.close();
+  }
+});
+
+test('an unavailable hook channel does not prevent the owner from disabling approvals',async t=>{
+  const {dir,root}=await fixture(t);
+  const api=await live(t,dir);
+  await api.act('list');
+  await api.act('add',{root});
+  await api.act('enable');
+  await api.close();
+  await mkdir(join(dir,'approval-channel.local.json'));
+  const again=await live(t,dir);
+  assert.equal((await again.act('list')).warning,'channel');
+  const disabled=await again.act('disable');
+  assert.equal(disabled.projects[0].enabled,false);
+  assert.equal(disabled.projects[0].hook,'missing');
+  assert.equal(disabled.warning,undefined);
+});

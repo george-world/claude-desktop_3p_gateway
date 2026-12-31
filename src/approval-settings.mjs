@@ -64,14 +64,17 @@ function insert(text,pattern,fragment,nonempty) {
   return text.slice(0,at)+fragment+(nonempty?',':'')+text.slice(at);
 }
 
-export function updateProjectHook(root,hook,enable) {
+export function updateProjectHook(root,hook,enable,retain) {
   const {folder,file,raw,text,data,entries}=settings(root);
   const matches=e=>isDeepStrictEqual(e,hook);
   if(enable&&(data.disableAllHooks||data.allowManagedHooksOnly))throw Error('blocked');
-  if(entries.some(matches)===enable)return;
+  if(entries.some(matches)===enable)return retain;
   const encoded=JSON.stringify(hook);
   let next;
   if(enable){
+    // Remember only which empty containers belonged to the user. Never copy
+    // the contents of a project's settings into gateway storage.
+    retain=data.hooks?.PreToolUse?'entries':data.hooks?'hooks':undefined;
     if(!data.hooks)next=insert(text,/^\s*\{/g,'"hooks":{"PreToolUse":['+encoded+']}',Object.keys(data).length);
     else if(!data.hooks.PreToolUse)next=insert(text,/"hooks"\s*:\s*\{/g,'"PreToolUse":['+encoded+']',Object.keys(data.hooks).length);
     else next=insert(text,/"PreToolUse"\s*:\s*\[/g,encoded,entries.length);
@@ -80,21 +83,29 @@ export function updateProjectHook(root,hook,enable) {
   }else{
     data.hooks.PreToolUse=entries.filter(e=>!matches(e));
     next=text.replace(encoded+(entries.length>1?',':''),'');
-    if(!data.hooks.PreToolUse.length){
+    if(!data.hooks.PreToolUse.length&&retain!=='entries'){
       delete data.hooks.PreToolUse;
       next=next.replace('"PreToolUse":[]'+(Object.keys(data.hooks).length?',':''),'');
-      if(!Object.keys(data.hooks).length){
+      if(!Object.keys(data.hooks).length&&retain!=='hooks'){
         delete data.hooks;
         next=next.replace('"hooks":{}'+(Object.keys(data).length?',':''),'');
       }
     }
     // A user or another tool may have reformatted the settings while active.
-    if(!equivalent(next,data))next=JSON.stringify(data,null,2)+'\n';
+    if(!equivalent(next,data)){
+      const original=JSON.parse(text.replace(/^\ufeff/,''),(_,value,context)=>
+        typeof value==='number'?JSON.rawJSON(context.source):value);
+      if(!data.hooks)delete original.hooks;
+      else if(!data.hooks.PreToolUse)delete original.hooks.PreToolUse;
+      else original.hooks.PreToolUse=original.hooks.PreToolUse.filter((_,i)=>!matches(entries[i]));
+      next=(text.startsWith('\ufeff')?'\ufeff':'')+JSON.stringify(original,null,2)+'\n';
+    }
   }
   if(!equivalent(next,data)||Buffer.byteLength(next)>1024*1024)throw Error('format');
   if(!lstatSync(folder,{throwIfNoEntry:false}))mkdirSync(folder,{mode:0o700});
   if(projectRoot(folder)!==folder)throw Error('folder');
   publish(file,next,raw);
+  return retain;
 }
 
 function equivalent(text,expected) {

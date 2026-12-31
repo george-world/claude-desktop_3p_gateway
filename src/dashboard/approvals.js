@@ -112,7 +112,15 @@ export function approvalPanel(admin){
       (state.notice==='detach'?'approvalDetach':state.historyWarning?'approvalAuditError':null);
     $('Warning').hidden=!warn;
     $('Warning').textContent=warn?t(warn):'';
-    editor.hidden=!!state.warning;
+    const unavailable=state.warning==='channel';
+    editor.hidden=state.warning==='storage';
+    $('New').hidden=$('Tabs').hidden=unavailable;
+    if(unavailable){
+      $('Add').hidden=$('History').hidden=$('Rules').hidden=true;
+    }else{
+      $('Rules').hidden=$('RulesTab').getAttribute('aria-selected')!=='true';
+      $('History').hidden=!$('Rules').hidden;
+    }
     $('Browse').hidden=!state.folderPicker;
     $('Cancel').hidden=!p;
     $('Select').hidden=$('Detail').hidden=!p||!$('Add').hidden;
@@ -121,16 +129,16 @@ export function approvalPanel(admin){
     $('Project').value=p.id;
     $('FullPath').textContent=$('Project').title=p.root;
     const installed=p.hook==='installed',broken=['blocked','invalid'].includes(p.hook);
-    const good=p.enabled&&installed,needsHelp=broken||p.enabled!==installed;
+    const good=p.enabled&&installed,needsHelp=unavailable||broken||p.enabled!==installed;
     $('State').className='badge '+(needsHelp?'decision-ask':good?'ok':'decision-inherit');
     $('State').textContent=t(needsHelp?'approvalCheck':good?'approvalActive':'approvalInactive');
-    $('Hint').textContent=t(broken?'approvalInvalid':good?'approvalOnHint':
+    $('Hint').textContent=unavailable?'':t(broken?'approvalInvalid':good?'approvalOnHint':
       p.enabled?'approvalMissing':installed?'approvalDetach':'approvalOffHint');
-    $('Enable').hidden=good||broken;
+    $('Enable').hidden=unavailable||good||broken;
     $('Enable').className='primary';
     $('Enable').textContent=t(p.enabled?'approvalRepair':'approvalEnable');
     $('Disable').hidden=!p.enabled&&!installed;
-    $('Remove').hidden=p.enabled||installed;
+    $('Remove').hidden=unavailable||p.enabled||installed;
     options($('Filter'),['',...decisions,'inherit'],$('Filter').value);
     draft??={...p.rules};
     renderRules(p);

@@ -85,7 +85,7 @@ export function createApprovals(directory,config=directory){
   }
   function command(body){
     if(body.action==='list')return snapshot();
-    if(warning)return [503];
+    if(warning&&!(warning==='channel'&&body.action==='disable'))return [503];
     if(body.confirmed!==true)return [400];
     if(body.revision!==revision)return [409];
     const p=projects.find(item=>item.id===body.project);
@@ -104,11 +104,12 @@ export function createApprovals(directory,config=directory){
         case 'enable':{
           const installed=status(p)==='installed';
           channel??=startChannel(directory,port,review);
+          let retain=p.retain;
           try{
-            updateProjectHook(p.root,hook(p),true);
-            replace({...p,enabled:true});
+            retain=updateProjectHook(p.root,hook(p),true,retain);
+            replace({...p,enabled:true,retain});
           }catch(e){
-            if(!installed)try{updateProjectHook(p.root,hook(p),false)}catch{}
+            if(!installed)try{updateProjectHook(p.root,hook(p),false,retain)}catch{}
             if(!projects.some(item=>item.enabled))close();
             throw e;
           }
@@ -117,8 +118,11 @@ export function createApprovals(directory,config=directory){
         case 'disable':
           // Revoke the grant before touching a file another program can change.
           replace({...p,enabled:false});
-          if(!projects.some(item=>item.enabled))close();
-          try{updateProjectHook(p.root,hook(p),false)}catch{return snapshot('detach')}
+          if(!projects.some(item=>item.enabled)){
+            close();
+            warning=undefined;
+          }
+          try{updateProjectHook(p.root,hook(p),false,p.retain)}catch{return snapshot('detach')}
           break;
         case 'remove':
           if(p.enabled||status(p)==='installed')return [409];
