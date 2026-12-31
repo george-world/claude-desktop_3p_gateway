@@ -89,6 +89,12 @@ Only one active gateway profile for the current mode may match. Legacy mode look
 - **Check timestamps.** Each row shows the local time of the last successful quote. The browser stores prices and timestamps. A failed lookup leaves the previous values intact and other rows can still update. Refresh after changing browsers or clearing site data. Price changes require no restart.
 - **Update the model picker.** After changing the model list, order, default or profiles, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
 
+### Set reasoning effort
+
+Open **Models → Edit → Reasoning effort**. Select a fixed level for that route or **Follow Claude Desktop** to read the Effort choice sent with each request. Save the change. The next request uses it without restarting the gateway or Desktop. Choosing a different Desktop profile also changes the model ID, so relaunch Desktop for that part of the edit.
+
+With **Follow Claude Desktop**, select the model beside the send button and look for **Effort**. Profiles such as Sonnet 5.6 or Haiku 5.5 can expose this control. A 4.5 profile may have no selector. If the request supplies no level, the gateway uses the original setting for that provider and model. See the [provider settings](multi-provider.md#reasoning-and-context) for the choices. Higher effort can increase latency and usage. [[S5]] [[S6]]
+
 ### Read request statistics
 
 - **Free requests left today** shows the latest account snapshot and its timestamp. The countdown continues while history is paused. A failed refresh can leave an older reading on screen.
@@ -175,3 +181,4 @@ Full MCP workflows, server-side tools, automatic review and token-counting endpo
 [S3]: https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list "Node.js 24 supported platforms"
 [S4]: https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features-resources "Microsoft Windows deprecated features and VBScript retirement"
 [S5]: https://claude.com/docs/third-party/claude-desktop/models "Claude Desktop models and effort levels"
+[S6]: https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings "Change Claude effort and thinking settings"

@@ -73,16 +73,14 @@ function* history(messages) {
   }
 }
 
-function prepare(input,model) {
+function prepare(input,model,effort) {
   if (input.stop_sequences != null && (!Array.isArray(input.stop_sequences) || input.stop_sequences.length))
     throw new Unsupported('OpenAI Responses does not support stop sequences');
   const body = {model,store:false,input:[...history(input.messages)]};
-  // Luna defaults to medium reasoning. Desktop supplies only the visible
-  // messages and tool results, so keep these routes stateless and text-only.
-  if (isLuna(model)) body.reasoning = {effort:'none'};
+  if (effort!=='default') body.reasoning = {effort};
   if (input.system !== undefined) body.instructions = textContent(input.system);
   if (input.max_tokens !== undefined) body.max_output_tokens = input.max_tokens;
-  Object.assign(body,sampling(input,model));
+  if (effort==='none'||effort==='default') Object.assign(body,sampling(input,model));
   if (input.stream!==undefined) body.stream=input.stream;
   if (input.tools?.length) {
     body.tools = input.tools.map(tool=>({

@@ -55,7 +55,7 @@ test('dashboard unlock verifies the live connection before granting tab access',
 test('CLI migrates a disposable installation and pairs its own listener without printing or saving keys',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'gateway cli '));
   t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:4}));
-  for (const file of ['scripts/manage.mjs','src/routes.mjs','src/ports.mjs','src/credentials.mjs']) {
+  for (const file of ['scripts/manage.mjs','src/routes.mjs','src/effort.mjs','src/ports.mjs','src/credentials.mjs']) {
     await cp(new URL('../'+file,import.meta.url),join(dir,file));
   }
   const config=join(dir,'config');

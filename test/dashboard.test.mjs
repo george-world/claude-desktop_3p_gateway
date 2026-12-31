@@ -175,6 +175,8 @@ test('both languages cover dashboard keys and preserve interpolation variables',
     assert.ok(en[key].trim()&&zh[key].trim(),key);
     assert.deepEqual(variables(en[key]),variables(zh[key]),key);
   }
+  for(const level of ['default','none','desktop','low','medium','high','xhigh','max'])
+    assert.ok(en['effort_'+level]);
   const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'))+(await source('debug.js'));
   // Cover both static HTML bindings and translation calls with literal JS keys.
   for(const [,key] of html.matchAll(/data-(?:i18n|title|aria-label|placeholder)="([^"]+)"/g))

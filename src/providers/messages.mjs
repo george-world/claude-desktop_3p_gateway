@@ -22,7 +22,7 @@ export function textContent(value) {
 const object = value => value && typeof value==='object' && !Array.isArray(value);
 const validId = id => typeof id==='string' && /^[\w-]{1,128}$/.test(id);
 
-export function directInput(input) {
+export function directInput(input,{adaptive=false,deepThinking=false}={}) {
   requireValid(input.messages.length>0 && (input.stream===undefined || typeof input.stream==='boolean') &&
     (input.max_tokens===undefined || (Number.isSafeInteger(input.max_tokens) && input.max_tokens>0)),
     'Invalid Messages parameters');
@@ -31,11 +31,12 @@ export function directInput(input) {
     input.top_k===undefined, 'Unsupported sampling parameters');
   requireValid(input.output_config?.format===undefined && input.output_format===undefined &&
     input.mcp_servers===undefined, 'Structured output and server tools are not supported on this route');
-  // Desktop 20.10192 sets this budget on ordinary Chat turns, including requests
-  // with no tools. Direct routes are offered as standard generation only.
+  // Desktop sends an automatic budget on ordinary Chat turns. Newer profiles
+  // can request adaptive thinking. Never forward arbitrary custom budgets.
   const desktopDefault = input.stream && input.thinking?.type==='enabled' &&
     input.max_tokens>1 && input.thinking.budget_tokens===input.max_tokens-1;
-  requireValid(!input.thinking || input.thinking.type==='disabled' || desktopDefault,
+  const adaptiveDefault=adaptive&&input.thinking?.type==='adaptive'&&input.thinking.budget_tokens===undefined;
+  requireValid(!input.thinking || input.thinking.type==='disabled' || desktopDefault || adaptiveDefault,
     'Extended thinking is not available on this route');
   // A deferred tool is not available to the model yet. Never turn it into an
   // immediately callable tool. A forced choice must name a visible tool below.
@@ -62,7 +63,10 @@ export function directInput(input) {
     const content = typeof message.content==='string' ? [{type:'text',text:message.content}] : message.content;
     requireValid(Array.isArray(content) && content.length>0,'Empty or invalid content');
     for (const block of content) {
-      if (block?.type==='tool_result') {
+      if(deepThinking&&block?.type==='thinking'){
+        requireValid(role==='assistant'&&!results&&typeof block.thinking==='string'&&
+          (block.signature===undefined||typeof block.signature==='string'),'Invalid DeepSeek thinking block');
+      } else if (block?.type==='tool_result') {
         requireValid(role==='user' && pending.delete(block.tool_use_id),'Unexpected tool result');
         textContent(block.content ?? '');
       } else if (block?.type==='tool_use') {
@@ -120,11 +124,12 @@ async function* events(body) {
 }
 
 // Validate against this request's visible tools before handing a call to the client.
-function blockCheck({tools=[],tool_choice:choice}) {
+function blockCheck({tools=[],tool_choice:choice},thinking) {
   const names = new Set(tools.map(tool=>tool.name));
   const ids = new Set();
   return block=>{
     if (block?.type==='text' && typeof block.text==='string') return;
+    if (thinking && block?.type==='thinking' && typeof block.thinking==='string') return;
     if (block?.type!=='tool_use' || !validId(block.id) || ids.has(block.id) || !object(block.input) ||
         !names.has(block.name) || choice?.type==='none' ||
         (choice?.type==='tool' && choice.name!==block.name)) throw Error();
@@ -132,16 +137,16 @@ function blockCheck({tools=[],tool_choice:choice}) {
   };
 }
 
-export function checkedMessage(message,request) {
+export function checkedMessage(message,request,thinking=false) {
   if (message?.type!=='message' || !Array.isArray(message.content)) throw Error();
-  message.content.forEach(blockCheck(request));
+  message.content.forEach(blockCheck(request,thinking));
   if (message.content.some(block=>block.type==='tool_use') && message.stop_reason!=='tool_use') throw Error();
   return Response.json(message);
 }
 
 // A pull-based stream keeps backpressure and cancellation across protocol conversion.
-export function messageStream(body, convert, request) {
-  const check = request && blockCheck(request);
+export function messageStream(body, convert, request,thinking=false) {
+  const check = request && blockCheck(request,thinking);
   const frame = event => Buffer.from('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
   async function* encode() {
     let started = false, open = false, finished = false, index = 0;

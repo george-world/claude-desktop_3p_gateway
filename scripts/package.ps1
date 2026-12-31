@@ -11,7 +11,7 @@ $files = @(
   'src/routes.mjs', 'test/routes.test.mjs', 'scripts/gateway-token.cmd',
   'src/credentials.mjs', 'scripts/manage.mjs', 'test/setup.test.mjs', 'test/providers.test.mjs',
   'src/providers/openrouter.mjs', 'src/providers/messages.mjs', 'src/providers/deepseek.mjs', 'src/providers/catalog.mjs',
-  'src/providers/openai.mjs',
+  'src/providers/openai.mjs', 'src/effort.mjs',
   'src/dashboard/providers.js', 'src/dashboard/debug.js', 'src/debug.mjs',
   'test/management.test.mjs',
   'docs/multi-provider.md',

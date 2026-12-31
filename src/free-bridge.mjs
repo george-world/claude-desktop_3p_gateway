@@ -12,6 +12,7 @@ import { createMonitor, freeRoute } from './monitor.mjs';
 import { readFile } from 'node:fs/promises';
 import { credentials, childEnvironment } from './credentials.mjs';
 import { createDebug } from './debug.mjs';
+import { effortOptions, requestEffort } from './effort.mjs';
 
 import { alias, bind, concreteModel, definitions, desktopItems, discovery, editOrder, entries, loadRoutes, ordered, resolveRoute, saveRoutes } from './routes.mjs';
 export { alias, loadPicker } from './routes.mjs';
@@ -196,6 +197,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (writing || selection.revision !== revision) return fail(409,'Menu changed');
         const current = ordered(routes(),picker.freeIndex);
         const profiles={...picker.profiles};
+        const efforts={...picker.efforts};
         const target=current.find(r=>r.modelId===id&&r.provider===provider);
         let next,route;
         if(add||replace){
@@ -211,23 +213,37 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
             if(index===0&&selection.confirmDefault!==true)return fail(400,'Default change requires confirmation');
             next=current.with(index,route);
             delete profiles[current[index].alias];
+            delete efforts[current[index].alias];
           }else next=[...current,route];
         }else if(define&&target){
           next=current;
         }else{
           next=editOrder(current,selection.action,provider,id);
           if(!next)return fail(400,'Invalid model change');
-          if(selection.action==='remove')delete profiles[target.alias];
+          if(selection.action==='remove'){
+            delete profiles[target.alias];
+            delete efforts[target.alias];
+          }
         }
         if(define||replace||(add&&selection.definition!==undefined)){
           const definition=selection.definition;
           if(!definitions.includes(definition))return fail(400,'Invalid Desktop definition');
           const key=(route??target).alias;
-          profiles[key]=[definition,...(profiles[key]||[]).filter(old=>old!==definition)];
+          if(definition!==(profiles[key]?.[0]??definitions[0])){
+            profiles[key]=[definition,...(profiles[key]||[]).filter(old=>old!==definition)];
+          }
+        }
+        if(selection.effort!==undefined){
+          if(!define&&!add&&!replace)return fail(400,'Invalid effort action');
+          const selected=route??target;
+          const options=effortOptions(selected);
+          if(!options.includes(selection.effort))return fail(400,'Invalid reasoning effort');
+          if(selection.effort===options[0])delete efforts[selected.alias];
+          else efforts[selected.alias]=selection.effort;
         }
         writing = true;
         try {
-          await saveRoutes(picker,next.filter(r=>r.alias!==alias),next.findIndex(r=>r.alias===alias),profiles);
+          await saveRoutes(picker,next.filter(r=>r.alias!==alias),next.findIndex(r=>r.alias===alias),profiles,efforts);
           revision = randomUUID();
           return json(200,menu());
         } catch { return fail(500,'Cannot save model list'); }
@@ -337,8 +353,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       const provider = route.provider==='openai' ? openai.operation(input) : providers[route.provider];
       const router = route.provider === 'openrouter';
       if (!provider) return fail(400,'Provider not supported');
-      const request = router ? input : directInput(input);
-      const body = provider.prepare(request,selected);
+      const setting=picker.efforts?.[route.alias];
+      const effort=requestEffort(route,setting,input);
+      if(!effort)throw new Unsupported('Unsupported reasoning effort');
+      const request = router ? input : directInput(input,{
+        adaptive:!!setting||/\/claude-\w+-5(?:-|$)/.test(input.model),
+        deepThinking:route.provider==='deepseek'&&effort!=='none'
+      });
+      const body = provider.prepare(request,selected,effort);
       // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
       if(monitor && router && freeRoute(selected)){
         const reset=await monitor.freeReset(auth,send);
@@ -378,7 +400,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           else await response.body?.cancel();
         }
         response = truncated ?? failure(response.status,response.headers.get('retry-after'));
-      } else if (!router) response = await provider.adapt(response,request);
+      } else if (!router) response = await provider.adapt(response,request,effort);
       else if (access.multi && /^text\/event-stream/i.test(response.headers.get('content-type')))
         response = messageStream(response.body,events=>events);
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.

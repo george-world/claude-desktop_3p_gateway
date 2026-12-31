@@ -57,9 +57,10 @@ const debug=debugPanel(admin);
 const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
 await initLanguage(redraw);
 // The modal makes the page behind it inert. Keep errors inside the active dialog.
-function feedback(message){
+function feedback(message,saved=false){
  const el=$(dialog.open?'dialogError':'feedback');
  el.textContent=message;
+ el.classList.toggle('saved',saved);
  el.hidden=!message;
 }
 // Persist actions and IDs so each tab can translate the reminder independently.
@@ -131,18 +132,45 @@ function showPrice(id){
   }
 }
 const routeName=r=>providers[r.provider]+' · '+r.modelId;
+const effortLabel=level=>t(`effort_${level}`);
 let editing;
 const keepingModel=()=>editing&&!editing.replace;
 function definitionOptions(value){
  const select=$('newDefinition');
+ $('effort').replaceChildren();
+ $('idPreview').open=false;
  select.replaceChildren(...menu.definitions.map(id=>new Option(desktopDefinition(id)+' · '+desktopWindow(id),id)));
  if(value)select.value=value;
+}
+function effortField(provider,id){
+ const existing=keepingModel();
+ const info=existing?editing:provider==='openrouter'?
+   menu.items.find(item=>item.modelId==='openrouter/free'):catalog.find(item=>item.id===id);
+ const options=info?.effortOptions??[];
+ const select=$('effort');
+ $('effortField').hidden=!options.length;
+ if(!options.length){select.replaceChildren();return}
+ // Never carry a paid reasoning choice to a newly selected model.
+ const key=provider+':'+id;
+ const value=select.dataset.model===key&&select.value?select.value:existing?editing.effort:options[0];
+ select.dataset.model=key;
+ select.replaceChildren(...options.map(level=>new Option(effortLabel(level),level)));
+ select.value=value;
+ select.disabled=saving||options.length===1;
+ const note=options.length===1?t('effortUnsupported'):value==='desktop'?
+   t('effortFollow',{fallback:effortLabel(options[0])}):t('effortFixed');
+ const rule=provider==='openrouter'?t('effortRouter'):provider==='deepseek'?t('effortDeep'):
+   id==='gpt-6.2-sol'?t('effortSol'):'';
+ const unavailable=value==='desktop'&&$('newDefinition').value.endsWith('-4-5');
+ $('effortHelp').textContent=[unavailable?t('effortProfileHint'):'',note,rule].filter(Boolean).join(' ');
+ $('effortHelp').classList.toggle('priceError',unavailable);
 }
 function showDefinition(provider,id){
  const definition=$('newDefinition').value;
  const shared=menuRows(menu).filter(r=>r.definition===definition&&r.alias!==editing?.alias);
  $('newShared').textContent=shared.length?t('shared',{models:shared.map(routeName).join(', ')}):t('notShared');
  $('newDefinition').disabled=saving;
+ effortField(provider,id);
  const advice=profileAdvice(provider,id);
  $('advice').hidden=!advice;
  if(advice){
@@ -170,6 +198,7 @@ async function editModel(item,pinned){
  $('newDefinition').focus();
 }
 $('newDefinition').onchange=()=>listModels();
+$('effort').onchange=()=>listModels();
 $('replaceModel').onclick=()=>{
  editing.replace=!editing.replace;
  $('model').value='';
@@ -214,6 +243,11 @@ function showMenu(value){
   title.textContent=free?'OpenRouter Free':router?id.split('/')[1]:id;
   detail.textContent=menu.routes?providers[provider]+(router?' · '+id:''):id;
   info.append(title,detail);
+  if(item.effort){
+   const effort=document.createElement('small');
+   effort.textContent=t('currentEffort',{value:effortLabel(item.effort)});
+   info.append(effort);
+  }
   const fee=document.createElement('div');
   if(missing){fee.className='priceError';fee.textContent=t('unavailable')}
   else if(router){feeCells.set(id,fee);showPrice(id)}
@@ -294,7 +328,8 @@ function listModels(filter=$('model').value){
  }
  if(provider&&menu)showDefinition(provider,id);
  if(keep){
-  $('apply').disabled=!menu||stale||saving||$('newDefinition').value===editing.definition;
+  const unchanged=$('newDefinition').value===editing.definition&&(!$('effort').value||$('effort').value===editing.effort);
+  $('apply').disabled=!menu||stale||saving||unchanged;
   return;
  }
  $('sourceField').hidden=!menu?.routes;
@@ -404,9 +439,11 @@ async function changeModel(model,action,provider=source(),definition){
  if(action==='remove'&&!confirm(t('removeConfirm',{model:name})))return;
  if(action==='default'&&!confirm(t(model==='openrouter/free'?'confirmFree':'confirmDefault',{model:name})))return;
  if(replace&&!confirm(t(editing.pinned?'replaceDefaultConfirm':'replaceConfirm',{old:routeName(editing),model:name})))return;
+ const effort=definition?$('effort').value||undefined:undefined;
+ const onlyEffort=action==='definition'&&definition===editing.definition;
  saving=true;$('cancel').disabled=true;$('model').disabled=true;showMenu(menu);feedback('');
  try{
-  const res=await admin.post('model',{provider,model,revision,action,confirmed:true,definition,
+  const res=await admin.post('model',{provider,model,revision,action,confirmed:true,definition,effort,
     ...(replace?{previous:editing.alias,confirmDefault:editing.pinned}:{})});
   if(!res.ok)throw Error(res.status);
   menu=await res.json();
@@ -416,6 +453,11 @@ async function changeModel(model,action,provider=source(),definition){
    if(provider==='openrouter'&&selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
   }
   if(add||replace||action==='definition')dialog.close();
+  if(onlyEffort){
+   feedback(t('effortSaved',{model:name,value:effortLabel(effort)}),true);
+   $('feedback').scrollIntoView({block:'nearest'});
+   return;
+  }
   const message=JSON.stringify({action,model:name});
   notice(message);
   try{localStorage.setItem(restartKey,message)}catch{}

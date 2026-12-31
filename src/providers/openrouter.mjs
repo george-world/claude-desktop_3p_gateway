@@ -1,11 +1,16 @@
 import { concreteModel } from '../routes.mjs';
 import { classify429, lookupGeneration } from '../request-log.mjs';
 import { freeRoute, resetAt } from '../monitor.mjs';
-import { readDiagnostic } from './messages.mjs';
+import { messagesBody, readDiagnostic } from './messages.mjs';
 
 export const endpoint = 'https://openrouter.ai/api/v1/messages';
 
-export { messagesBody as prepare } from './messages.mjs';
+export function prepare(input,model,effort) {
+  const body=messagesBody(input,model);
+  if(effort==='none')body.thinking={type:'disabled'};
+  else if(effort&&effort!=='default')body.output_config={effort};
+  return body;
+}
 
 // Keep only the quota category. Embedded diagnostics may echo the upstream credential.
 export async function rateLimit(response, route) {

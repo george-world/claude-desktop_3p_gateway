@@ -1,4 +1,5 @@
 import { directModel } from '../routes.mjs';
+import { effortOptions } from '../effort.mjs';
 
 // A catalog check only establishes that the key can read that endpoint.
 // Do not infer permissions to run a model and never return account metadata.
@@ -24,7 +25,7 @@ export function catalogs(send, providers, access, signal) {
     // Retired GPT-4.1 routes remain readable in existing installations.
     const models = router ? [] : [...new Set(data.map(item=>item?.id))]
       .filter(id=>directModel(provider,id) && !/^gpt-4\.1(?:-|$)/.test(id))
-      .map(id=>({id,name:id}));
+      .map(id=>({id,name:id,effortOptions:effortOptions({provider,modelId:id})}));
     return {status:200,models,updatedAt:Date.now()};
   }
   return {

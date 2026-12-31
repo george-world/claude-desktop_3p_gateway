@@ -167,6 +167,11 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #advice strong{color:#07594f;font-size:14px}
 #useProfile{min-height:32px;padding:4px 9px;color:#006e66}
 #profileFields small{line-height:1.6}
+#effortHelp{display:block;margin-top:6px}
+#effortHelp.priceError{color:#914618}
+#idPreview{margin-top:12px}
+#idPreview summary{color:#006e66;cursor:pointer;font-size:13px}
+#idPreview code{display:block;margin-top:6px}
 @media(max-width:980px){
  .modelRow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 16px}
  .modelActions{grid-column:1/-1;justify-content:flex-start}
@@ -191,6 +196,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #filters{gap:8px}
 .priceError{color:#9b371f}
 #feedback{color:#9b371f;padding:0 20px 14px}
+#feedback.saved{color:#006e66}
 dialog{width:min(640px,94vw);border:0;border-radius:16px;padding:24px;color:inherit;box-shadow:0 24px 72px #0b243333}
 dialog::backdrop{background:#12273580}
 dialog label{display:block;font-weight:600;margin:16px 0 6px}

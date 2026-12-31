@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { effortOptions } from './effort.mjs';
 
 // Provider directories report IDs, not endpoint capabilities. Exclude known
 // specialized models and require a current catalog match when adding a route.
@@ -57,10 +58,12 @@ function desktopId(route,definition) {
   return route.alias.slice(0,-suffix.length)+'/'+definition;
 }
 
-export function desktopItems(routes,{freeIndex,profiles={}}={}) {
+export function desktopItems(routes,{freeIndex,profiles={},efforts={}}={}) {
   return ordered(routes,freeIndex).map(route=>{
     const definition=profiles[route.alias]?.[0]??definitions[0];
-    return {...route,definition,alias:desktopId(route,definition)};
+    const options=effortOptions(route);
+    return {...route,definition,alias:desktopId(route,definition),
+      effort:efforts[route.alias]??options[0],effortOptions:options};
   });
 }
 
@@ -103,7 +106,13 @@ export function entries(picker) {
 }
 
 // Only a matching explicit default may displace Free in a saved menu.
-function withLayout(picker,{freeIndex,defaultAlias,profiles}) {
+function withLayout(picker,{freeIndex,defaultAlias,profiles,efforts}) {
+  if(efforts!==undefined){
+    const choices=new Map(ordered(entries(picker)).map(route=>[route.alias,effortOptions(route)]));
+    if(!efforts||typeof efforts!=='object'||Array.isArray(efforts)||
+      Object.entries(efforts).some(([id,value])=>!choices.get(id)?.includes(value)))throw Error('Invalid reasoning effort');
+    picker.efforts=efforts;
+  }
   if(profiles!==undefined){
     const aliases=new Set(ordered(entries(picker)).map(r=>r.alias));
     if(!profiles||typeof profiles!=='object'||Array.isArray(profiles)||
@@ -158,16 +167,17 @@ export async function initializeRoutes(dir = configDir) {
   if (picker.routes) return false;
   const routes = validate(entries(picker));
   // The first writer wins. Subsequent edits use atomic replacement.
-  const {freeIndex,defaultAlias,profiles}=picker;
-  await writeFile(new URL('routes.local.json',dir),JSON.stringify({version:1,routes,freeIndex,defaultAlias,profiles})+'\n',{flag:'wx',mode:0o600});
+  const {freeIndex,defaultAlias,profiles,efforts}=picker;
+  await writeFile(new URL('routes.local.json',dir),JSON.stringify({version:1,routes,freeIndex,defaultAlias,profiles,efforts})+'\n',{flag:'wx',mode:0o600});
   return true;
 }
 
-export async function saveRoutes(picker, next, freeIndex=0, profiles=picker.profiles) {
+export async function saveRoutes(picker, next, freeIndex=0, profiles=picker.profiles, efforts=picker.efforts) {
   if (picker.error) throw Error('Invalid routes');
   const routes = validate(next);
   const layout=freeIndex?{freeIndex,defaultAlias:routes[0]?.alias}:{};
   if(profiles&&Object.keys(profiles).length)layout.profiles=profiles;
+  if(efforts&&Object.keys(efforts).length)layout.efforts=efforts;
   withLayout({routes},layout);
   if (picker.routes) {
     if (picker.file) await publish(picker.file,{version:1,routes,...layout});
@@ -175,10 +185,11 @@ export async function saveRoutes(picker, next, freeIndex=0, profiles=picker.prof
   } else {
     if (routes.some(r=>r.provider !== 'openrouter')) throw Error('Legacy mode');
     const ids = routes.map(r=>r.modelId);
-    if (picker.file) await publish(picker.file,freeIndex||layout.profiles?{version:1,ids,...layout}:ids);
+    if (picker.file) await publish(picker.file,freeIndex||layout.profiles||layout.efforts?{version:1,ids,...layout}:ids);
     picker.ids = ids;
   }
   picker.freeIndex=layout.freeIndex;
   picker.defaultAlias=layout.defaultAlias;
   picker.profiles=layout.profiles;
+  picker.efforts=layout.efforts;
 }

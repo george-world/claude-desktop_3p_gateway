@@ -41,8 +41,8 @@ Windows user variables can be read by other programs running as you. To limit ex
 | Source | Eligible models | Inference |
 | --- | --- | --- |
 | OpenRouter | `openrouter/free` (initial default) and selected concrete IDs | OpenRouter Messages. [[S2]] |
-| OpenAI | Account-listed GPT and o-series text candidates, including `gpt-6.2-sol` | Responses for chat and Chat Completions for one-token checks, both with `store: false`. Luna uses effort `none`. Sol uses default reasoning and omits sampling controls. Reasoning tokens can count toward cost and output limits. [[S12]] [[S3]] [[S8]] [[S10]] [[S11]] |
-| DeepSeek | Account-listed DeepSeek text candidates, including `deepseek-flash` | DeepSeek's Anthropic-compatible Messages endpoint, with thinking disabled. [[S4]] |
+| OpenAI | Account-listed GPT and o-series text candidates, including `gpt-6.2-sol` | Responses for chat and Chat Completions for one-token checks, both with `store: false`. Luna starts with effort `none`. Sol starts with provider defaults and omits sampling controls. Reasoning tokens can count toward cost and output limits. [[S12]] [[S3]] [[S8]] [[S10]] [[S11]] |
+| DeepSeek | Account-listed DeepSeek text candidates, including `deepseek-flash` | DeepSeek's Anthropic-compatible Messages endpoint, with thinking disabled initially. [[S4]] |
 
 ### Upgrading saved OpenAI models
 
@@ -77,7 +77,20 @@ If the helper cannot run, Desktop also accepts a static local gateway token. Thi
 - **Edit the Claude Desktop profile.** Select the name on the model row. Each full ID combines a distinct route prefix and a versioned Claude model suffix. Profiles can be shared. The suffix can affect Desktop controls and context length. It cannot add provider capabilities. Previous IDs keep working for that route until you remove it. [[S7]]
 - **Using only direct providers.** Without an OpenRouter key, model discovery still works. If Free is still first, the default inference check returns HTTP 503 with `No API key configured for openrouter`. Desktop may keep showing **Gateway returned an error**. If the error details match, select an available OpenAI or DeepSeek model next to the message box in each new chat. Alternatively, select a configured default in the dashboard and relaunch Desktop if you accept possible background charges.
 - **Usage.** Filter by provider and compare the requested and reported models. Provider totals cover retained requests for the current UTC day. A dash means the cost is unknown. Reported totals exclude unknown amounts. Consult the provider's billing records for actual charges. Free quota and price refreshes apply only to OpenRouter.
-- **Compatibility.** Treat direct routes as experimental. Desktop documents gateway support for Claude models. A route suffix identifies the local protocol convention and makes no promise of Claude features. Basic text, streaming and ordinary client function tools are the intended scope. Desktop 20.10192 sends a default thinking budget one token below the output cap even in ordinary streamed chats. Both adapters omit that budget and withhold deferred tools. OpenAI models may still reason internally. Explicit custom thinking budgets, thinking history, images, documents, server tools and deferred tool references are rejected locally. Code, Cowork, automatic review and full MCP workflows remain unverified. [[S6]]
+- **Compatibility.** Treat direct routes as experimental. Desktop documents gateway support for Claude models. A route suffix identifies the local protocol convention and makes no promise of Claude features. Basic text, streaming and ordinary client function tools are the intended scope. Desktop 20.10192 sends a default thinking budget one token below the output cap even in ordinary streamed chats. Both adapters omit that budget and withhold deferred tools. OpenAI models may still reason internally. Custom thinking budgets, images, documents, server tools and deferred tool references are rejected locally. DeepSeek accepts prior assistant thinking blocks when its thinking mode is enabled. Code, Cowork, automatic review and full MCP workflows remain unverified. [[S6]]
+
+### Reasoning and context
+
+**Models → Edit** lets you change a Desktop profile and reasoning effort independently. The suggestions below are compatibility choices based on workload and context length. The provider still runs the named upstream model. Tokenizers differ, and the gateway limits each message request to 16 MiB. A profile cannot guarantee that the provider will accept a long conversation. [[S7]] [[S13]]
+
+| Gateway model | Suggested profile | Initial reasoning | What the gateway can send |
+| --- | --- | --- | --- |
+| OpenRouter Free | Sonnet 4.5, 200K | Provider default | A requested level or Off. The router selects among available free models and actual support varies. [[S14]] [[S15]] |
+| GPT-5.6 Luna | Haiku 5.5, 1M | Off | Low through Max, or Off. The upstream window is 1.05M tokens. [[S11]] |
+| DeepSeek Flash | Haiku 5.5, 1M | Off | Low, High or Max, or Off. Desktop Medium and Extra map to High. The upstream window is 1M tokens. Forced client tools are unavailable while thinking is enabled. [[S4]] [[S16]] [[S17]] |
+| GPT-6.2 Sol | Sonnet 5.6, 1M | Provider default | Low, Medium, High, Extra or Max. Reasoning cannot be turned off. The 1.05M window allows at most 922K input tokens. [[S12]] [[S18]] |
+
+A fixed setting overrides Desktop on that route. **Follow Claude Desktop** reads the request's `output_config.effort`. A missing level uses the initial setting. A disabled thinking switch selects Off where available. One-token selection checks keep the initial behavior. OpenAI Responses uses `reasoning.effort`, while DeepSeek and OpenRouter use Messages fields. To verify a request, start Debug and inspect **Gateway and provider** in JSON view. Stop capture when finished.
 
 ## Desktop verification
 
@@ -111,3 +124,9 @@ With the OpenRouter key absent, Desktop showed the gateway error even after both
 [S10]: https://developers.openai.com/api/docs/models/gpt-6-luna "GPT-6 Luna"
 [S11]: https://developers.openai.com/api/docs/models/gpt-5.6-luna "GPT-5.6 Luna"
 [S12]: https://developers.openai.com/api/docs/models/gpt-6.2-sol "GPT-6.2 Sol"
+[S13]: https://code.claude.com/docs/en/model-config#extended-context "Models with native 1M context"
+[S14]: https://openrouter.ai/docs/guides/routing/routers/free-router "OpenRouter free models router"
+[S15]: https://openrouter.ai/docs/guides/best-practices/reasoning-tokens "OpenRouter reasoning tokens"
+[S16]: https://api-docs.deepseek.com/guides/thinking_mode/ "DeepSeek thinking mode and effort mapping"
+[S17]: https://api-docs.deepseek.com/quick_start/pricing/ "DeepSeek models and limits"
+[S18]: https://developers.openai.com/api/docs/guides/deployment-checklist "OpenAI deployment checklist"

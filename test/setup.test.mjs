@@ -54,6 +54,28 @@ test('shared Desktop definitions survive migration and restart without route col
   }
 });
 
+test('reasoning preferences stay bound to the provider across restart, migration and ordering',async t=>{
+  const dir=await folder(t);
+  const router=bind('openrouter','example/model');
+  const sol=bind('openai','gpt-6.2-sol');
+  await saveRoutes(await loadRoutes(dir),[router],0,undefined,{[alias]:'low',[router.alias]:'desktop'});
+  const read=async()=>{
+    const p=await loadRoutes(dir);
+    return desktopItems(entries(p),p).map(r=>[r.modelId,r.effort]);
+  };
+  const initial=[['openrouter/free','low'],[router.modelId,'desktop']];
+  assert.deepEqual(await read(),initial);
+  await initializeRoutes(dir);
+  assert.deepEqual(await read(),initial);
+  const picker=await loadRoutes(dir);
+  await saveRoutes(picker,[sol,router],2,undefined,{...picker.efforts,[sol.alias]:'medium'});
+  assert.deepEqual(await read(),[[sol.modelId,'medium'],initial[1],initial[0]]);
+  for(const efforts of [{[sol.alias]:'none'},{[alias]:'unknown'},{missing:'low'},null,[]]){
+    await writeFile(picker.file,JSON.stringify({version:1,routes:picker.routes,efforts}));
+    assert.equal((await loadRoutes(dir)).error,'invalidRoutes');
+  }
+});
+
 test('default and free position survive restart, migration and restoration of Free',async t=>{
   const dir=await folder(t);
   const routes=[bind('openrouter','vendor/paid'),bind('openrouter','vendor/second')];

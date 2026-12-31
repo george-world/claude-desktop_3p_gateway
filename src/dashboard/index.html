@@ -132,7 +132,12 @@
   <p id="adviceReason"></p>
  </div>
  <p id="definitionHelp" data-i18n="definitionHelp"></p>
- <div id="idPreview"><p data-i18n="desktopId"></p><code id="aliasPreview"></code></div>
+ <div id="effortField" hidden>
+  <label for="effort" data-i18n="effort"></label>
+  <select id="effort" aria-describedby="effortHelp"></select>
+  <small id="effortHelp"></small>
+ </div>
+ <details id="idPreview"><summary data-i18n="desktopId"></summary><code id="aliasPreview"></code></details>
 </div>
 <p id="dialogError" role="alert" hidden></p>
 <div class="flex"><button class="right" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" id="apply" disabled data-i18n="apply">Add model</button></div>

@@ -376,6 +376,111 @@ test('a replacement keeps a selected default only with explicit confirmation',as
   assert.deepEqual(list.data.slice(1).map(m=>m.id),[alias,deep.alias]);
 });
 
+test('DeepSeek effort maps Desktop levels and supports streamed thinking and tool continuations',async t=>{
+  const calls=[];
+  const thinking={type:'thinking',thinking:'test payload',signature:'test'};
+  const stream=[events[0],{type:'content_block_start',index:0,content_block:{type:'thinking',thinking:''}},
+    {type:'content_block_delta',index:0,delta:{type:'thinking_delta',thinking:'test payload'}},
+    {type:'content_block_stop',index:0},
+    ...events.slice(1,4).map(e=>({...e,index:1})),...events.slice(4)];
+  const {get,manage,unlock,post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    if(body.stream)return streamResponse(stream,3);
+    const content=[{type:'text',text:'ok'}];
+    if(body.thinking.type==='enabled')content.unshift(thinking);
+    return Response.json({type:'message',id:'msg_1',model:body.model,role:'assistant',content,stop_reason:'end_turn'});
+  },[deep]);
+  await unlock();
+  const select=async effort=>manage('model',{action:'definition',provider:'deepseek',model:deep.modelId,confirmed:true,
+    definition:'claude-haiku-5-5',effort,revision:(await get('/dashboard/data')).menu.revision});
+  assert.equal((await select('medium')).status,400);
+  assert.equal((await select('desktop')).status,200);
+  const model=(await get('/v1/models')).data[1].id;
+  for(const [requested,actual] of [['low','low'],['medium','high'],['high','high'],['xhigh','high'],['max','max']]){
+    const r=await post({...prompt,model,output_config:{effort:requested},thinking:{type:'adaptive'}});
+    assert.deepEqual((await r.json()).content[0],thinking);
+    assert.deepEqual(calls.at(-1).thinking,{type:'enabled'});
+    assert.deepEqual(calls.at(-1).output_config,{effort:actual});
+  }
+  assert.equal((await post({...prompt,model})).status,200);
+  assert.deepEqual(calls.at(-1).thinking,{type:'disabled'});
+  assert.equal((await post({...prompt,model,output_config:{effort:'unknown'}})).status,400);
+  assert.equal((await select('max')).status,200);
+  assert.deepEqual(await readEvents(await post({...prompt,model,stream:true})),stream);
+  const messages=structuredClone(toolHistory);
+  messages[1].content.unshift(thinking);
+  assert.equal((await post({...prompt,model,tools:[tool],messages})).status,200);
+  assert.deepEqual(calls.at(-1).messages,messages);
+  assert.equal((await post({...prompt,model,tools:[tool],tool_choice:{type:'any'}})).status,400);
+  assert.equal(calls.length,8);
+});
+
+test('OpenRouter Free remains free and passes only the selected effort to Messages',async t=>{
+  const sent=[];
+  const {get,manage,unlock,post}=await fixture(t,async(url,opts)=>{
+    if(url.endsWith('/key'))return Response.json({});
+    sent.push(JSON.parse(opts.body));
+    return Response.json({model:'vendor/free'});
+  });
+  await unlock();
+  for(const effort of ['high','none','desktop','default']){
+    const res=await manage('model',{action:'definition',provider:'openrouter',model:'openrouter/free',confirmed:true,
+      definition:'claude-sonnet-4-5',effort,revision:(await get('/dashboard/data')).menu.revision});
+    assert.equal(res.status,200);
+    const reply=await post({...free,output_config:{effort:'low',extra:'ignore'}});
+    assert.equal(reply.status,200);
+    await reply.text();
+    assert.equal(sent.at(-1).model,'openrouter/free');
+  }
+  assert.deepEqual(sent.map(b=>b.output_config),[{effort:'high'},undefined,{effort:'low'},undefined]);
+  assert.deepEqual(sent.map(b=>b.thinking),[undefined,{type:'disabled'},undefined,undefined]);
+});
+
+test('per-model effort governs Responses requests without raising the one-token selection budget',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'), calls=[];
+  const {manage,get,unlock,post}=await fixture(t,async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    if(url.endsWith('/chat/completions'))return Response.json({model:sol.modelId,id:'chat',
+      choices:[{finish_reason:'length',message:{role:'assistant',content:'a'}}]});
+    return Response.json({...base,model:body.model,output:[outputText('ok')]});
+  },[sol,luna56]);
+  const menu=async()=> (await get('/dashboard/data')).menu;
+  const save=async(route,effort)=>manage('model',{action:'definition',provider:'openai',model:route.modelId,
+    definition:route===sol?'claude-sonnet-5-6':'claude-haiku-5-5',confirmed:true,revision:(await menu()).revision,effort});
+  await unlock();
+  assert.equal((await save(sol,'none')).status,400);
+  assert.equal((await save(sol,'arbitrary')).status,400);
+  assert.equal((await save(sol,'desktop')).status,200);
+  assert.equal((await save(luna56,'high')).status,200);
+  const [,s,l]=(await menu()).items;
+  assert.deepEqual([s.effort,l.effort],['desktop','high']);
+  async function run(model,opts={}){
+    const result=await post({...ask,model,temperature:0.5,top_p:0.9,...opts});
+    assert.equal(result.status,200);
+    return calls.at(-1);
+  }
+  for(const effort of ['low','medium','high','xhigh','max']){
+    const body=await run(s.alias,{thinking:{type:'adaptive'},output_config:{effort}});
+    assert.deepEqual(body.reasoning,{effort});
+    assert.equal(body.output_config,undefined);
+  }
+  assert.equal((await run(s.alias)).reasoning,undefined);
+  const fixed=await run(l.alias,{output_config:{effort:'low'}});
+  assert.deepEqual(fixed.reasoning,{effort:'high'});
+  assert.equal(fixed.temperature,undefined);
+  assert.equal(fixed.top_p,undefined);
+  const check=await run(s.alias,{max_tokens:1,output_config:{effort:'max'}});
+  assert.equal(check.max_completion_tokens,1);
+  assert.equal(check.reasoning_effort,undefined);
+  assert.equal((await save(luna56,'none')).status,200);
+  const off=await run(l.alias,{thinking:{type:'adaptive'},output_config:{effort:'max'}});
+  assert.deepEqual(off.reasoning,{effort:'none'});
+  assert.equal(off.temperature,0.5);
+  assert.equal(calls.length,9);
+});
+
 test('Desktop definitions can change without rebinding old sessions or switching providers',async t=>{
   const models=[];
   const {manage,get,unlock,post}=await fixture(t,async(_,opts)=>{
@@ -623,7 +728,8 @@ test('OpenAI binds to Responses, keeps the full system and tool history and retu
   });
   await unlock();
   const models = await (await manage('catalog',{provider:'openai'})).json();
-  assert.deepEqual(models.models,[{id:'gpt-6-luna',name:'gpt-6-luna'}]);
+  assert.deepEqual(models.models,[{id:'gpt-6-luna',name:'gpt-6-luna',
+    effortOptions:['none','desktop','low','medium','high','xhigh','max']}]);
   const {menu} = await get('/dashboard/data');
   assert.equal((await manage('model',{provider:'openai',model:ai.modelId,action:'add',
     confirmed:true,revision:menu.revision})).status,200);
