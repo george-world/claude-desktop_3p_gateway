@@ -421,6 +421,14 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   const page=await fetch(origin+'/dashboard');
   assert.match(page.headers.get('content-security-policy'),/img-src 'self'/);
   const html=await page.text();
+  // The first management tab must be selected before the first poll.
+  const tabs=html.split('id="tabs"')[1].split('</div>')[0];
+  const selected=tabs.match(/<button[^>]*aria-selected="true"[^>]*>/g);
+  assert.equal(selected.length,1);
+  assert.match(selected[0],/id="serviceTitle"/);
+  assert.doesNotMatch(selected[0],/tabindex="-1"/);
+  assert.match(html,/<div id="service" role="tabpanel" aria-labelledby="serviceTitle">/);
+  assert.match(html,/<div id="routing" role="tabpanel" aria-labelledby="menuTitle" hidden>/);
   assert.match(html,/<link rel="icon"[^>]*href="\/dashboard\/favicon.svg"/);
   assert.match(html,/<nav><img src="\/dashboard\/favicon.svg"/);
   assert.equal((await get('app.js',{origin:'https://example.org'})).status,403);

@@ -34,7 +34,7 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **Models**. Choose models in the message box in Claude Desktop. Open **Gateway** for process controls. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Statistics and request history remain visible on all tabs.
+The dashboard opens on **Gateway** with process controls and connection status. Open **Models** to manage the list. Choose a model in the message box in Claude Desktop. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Statistics and request history remain visible on all tabs.
 
 Multi-provider mode adds **Providers & costs**. On Windows, select **Unlock controls**. The gateway checks that the browser runs in the same Windows account and session. Unlock before adding or editing models, refreshing prices, checking provider access, changing gateway settings or using Debug. In read-only mode you can still browse the tabs, filter history and copy the address. The tab stays unlocked for 30 minutes, until reloaded or until the gateway restarts. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
 

@@ -32,11 +32,11 @@
 <!-- Keep all panels mounted to preserve form state during polling and tab changes. -->
 <section id="management" data-aria-label="management" aria-label="Gateway management">
 <div id="tabs" role="tablist" data-aria-label="tabs" aria-label="Management tabs">
-<button id="serviceTitle" role="tab" aria-selected="false" aria-controls="service" tabindex="-1" data-i18n="gateway">Gateway</button>
+<button id="serviceTitle" role="tab" aria-selected="true" aria-controls="service" data-i18n="gateway">Gateway</button>
 <button id="providersTitle" role="tab" aria-selected="false" aria-controls="providers" tabindex="-1" data-i18n="providers" hidden>Providers &amp; costs</button>
-<button id="menuTitle" role="tab" aria-selected="true" aria-controls="routing" data-i18n="models">Models</button>
+<button id="menuTitle" role="tab" aria-selected="false" aria-controls="routing" tabindex="-1" data-i18n="models">Models</button>
 </div>
-<div id="service" role="tabpanel" aria-labelledby="serviceTitle" hidden>
+<div id="service" role="tabpanel" aria-labelledby="serviceTitle">
 <div class="flex head">
 <span class="badge" id="serviceState" role="status" data-i18n="starting">Connecting</span>
 <div><small data-i18n="pid">Process ID</small><b id="pid">—</b></div>
@@ -80,7 +80,7 @@
  </tr></thead><tbody id="providerBody"></tbody></table></div>
  <footer data-i18n="providerHint"></footer>
 </div>
-<div id="routing" role="tabpanel" aria-labelledby="menuTitle">
+<div id="routing" role="tabpanel" aria-labelledby="menuTitle" hidden>
 <div class="flex head">
 <div id="modelIntro"><strong data-i18n="modelUsage">Choose a model in Claude Desktop</strong> <small id="modelCount"></small>
 <p id="modelHint"></p>
