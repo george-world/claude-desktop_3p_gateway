@@ -10,6 +10,7 @@
   "scripts": {
     "setup:multi": "node scripts/manage.mjs setup",
     "pair": "node scripts/manage.mjs pair",
+    "check:providers": "node --use-system-ca scripts/check-providers.mjs",
     "start": "node --use-system-ca src/free-bridge.mjs",
     "test": "node --test",
     "package": "npm test && pwsh -NoProfile -File scripts/package.ps1"

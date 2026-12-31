@@ -44,6 +44,10 @@ Windows user variables can be read by other programs running as you. To limit ex
 | OpenAI | `gpt-4.1-mini`, `gpt-4.1`, `gpt-4.1-nano` | OpenAI Responses with `store: false` and the supplied history. One-token text checks use Chat Completions with the same cap and storage setting. [[S3]] [[S8]] |
 | DeepSeek | `deepseek-flash`, `deepseek-v4-pro`, `deepseek-v4-flash` when listed | DeepSeek's Anthropic-compatible Messages endpoint, with thinking disabled. [[S4]] |
 
+### Optional provider test
+
+Run `npm run check:providers` to check the presence of keys offline. The result `ready` means a key is present. Only run `npm run check:providers -- --live` if you accept API charges. Each invocation sends one short text request to **each configured provider** with a 16-token output cap. The test uses `openrouter/free`, `gpt-4.1-mini` and `deepseek-flash` even if you have not added them to the Desktop menu. It skips missing keys, makes no retries, and prints only the provider, target and result. It uses an isolated loopback gateway without billing lookups or persistent history. Repeating the command can incur additional charges.
+
 ## 3. Connect Claude Desktop
 
 1. Download **Gateway process → Connection settings → Download setup template**. The generated `Claude-Gateway.json` contains the current loopback address and an absolute helper path. Keep the installation in place. The bundled `OpenRouter-Free.json` is for the old workflow.
