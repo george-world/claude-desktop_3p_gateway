@@ -156,10 +156,17 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 .modelActions button{padding:6px 10px}
 .desktopProfile small{margin:0}
 .desktopProfile button{color:#006e66;font-weight:600;min-height:30px;padding:2px 4px;border-color:transparent;background:transparent;margin-left:-4px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#83b7af}
-#aliasPreview,#definitionRoute,#newShared,#shared{display:block;overflow-wrap:anywhere;user-select:text}
+#aliasPreview,#definitionRoute,#newShared{display:block;overflow-wrap:anywhere;user-select:text}
 #aliasPreview{background:#edf5f3;padding:10px;color:#234942}
 #orderHint{padding:0 20px 12px}
-#newShared,#shared{margin-top:6px}
+#newShared{margin-top:6px}
+#currentModel{margin-top:14px;padding:12px 14px;border-radius:10px;background:#f4f7f8}
+#currentModel .flex>div{min-width:0;flex:1 1 220px}
+#currentModel p,#advice p{margin-top:4px}
+#advice{margin-top:12px;background:#eff8f6;border-left:3px solid #168278;border-radius:6px;padding:10px 12px}
+#advice strong{color:#07594f;font-size:14px}
+#useProfile{min-height:32px;padding:4px 9px;color:#006e66}
+#profileFields small{line-height:1.6}
 @media(max-width:980px){
  .modelRow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 16px}
  .modelActions{grid-column:1/-1;justify-content:flex-start}

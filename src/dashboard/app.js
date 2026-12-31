@@ -1,7 +1,7 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
 import {debugPanel} from './debug.js';
 
-import {desktopDefinition, management, menuRows, providers, requestGroup, requestSummary} from './providers.js';
+import {desktopDefinition, desktopWindow, management, menuRows, profileAdvice, providers, requestGroup, requestSummary} from './providers.js';
 
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
@@ -40,12 +40,11 @@ let data = {rows:[]}, page=1, paused=false, busy=false, tag=null;
 // The menu holds saved IDs and a revision. The optional catalog supplies candidates.
 let menu, saving=false, catalog=[], loading=false;
 const dialog=$('addDialog');
-const definitionDialog=$('definitionDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
 const admin=management(add=>{
- const expired=admin.locked()&&(dialog.open||definitionDialog.open);
- if(expired){dialog.close();definitionDialog.close()}
+ const expired=admin.locked()&&dialog.open;
+ if(expired)dialog.close();
  admin.render();
  debug.update(data.debug,true);
  showMenu(menu);
@@ -59,7 +58,7 @@ const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free
 await initLanguage(redraw);
 // The modal makes the page behind it inert. Keep errors inside the active dialog.
 function feedback(message){
- const el=$(dialog.open?'dialogError':definitionDialog.open?'definitionError':'feedback');
+ const el=$(dialog.open?'dialogError':'feedback');
  el.textContent=message;
  el.hidden=!message;
 }
@@ -71,7 +70,7 @@ function notice(message){
   // Older versions stored a rendered sentence. Keep the reminder without mixing languages.
   try{
    const {action,model}=JSON.parse(message);
-   const key={add:'added',remove:'removed',default:'defaultChanged',definition:'definitionChanged'}[action]??'orderChanged';
+   const key={add:'added',remove:'removed',replace:'replaced',default:'defaultChanged',definition:'definitionChanged'}[action]??'orderChanged';
    text=t(key,{model});
   }catch{text=t('restartChanged')}
  }
@@ -133,39 +132,53 @@ function showPrice(id){
 }
 const routeName=r=>providers[r.provider]+' · '+r.modelId;
 let editing;
-function definitionOptions(select,value){
- select.replaceChildren(...(menu.definitions||[]).map(id=>new Option(desktopDefinition(id)??id,id)));
+const keepingModel=()=>editing&&!editing.replace;
+function definitionOptions(value){
+ const select=$('newDefinition');
+ select.replaceChildren(...menu.definitions.map(id=>new Option(desktopDefinition(id)+' · '+desktopWindow(id),id)));
  if(value)select.value=value;
 }
-function showDefinition(edit){
- if(!menu)return;
- const definition=$(edit?'definition':'newDefinition').value;
- const shared=menuRows(menu).filter(r=>r.definition===definition&&(!edit||r.alias!==editing.alias));
- $(edit?'shared':'newShared').textContent=shared.length?t('shared',{models:shared.map(routeName).join(', ')}):t('notShared');
- if(edit){
-  $('aliasPreview').textContent=editing.alias.replace(/[^/]+$/,definition);
-  const stale=menu.revision!==editing.revision;
-  $('saveDefinition').disabled=saving||stale||definition===editing.definition;
-  if(stale&&definitionDialog.open)feedback(t('menuChanged'));
+function showDefinition(provider,id){
+ const definition=$('newDefinition').value;
+ const shared=menuRows(menu).filter(r=>r.definition===definition&&r.alias!==editing?.alias);
+ $('newShared').textContent=shared.length?t('shared',{models:shared.map(routeName).join(', ')}):t('notShared');
+ $('newDefinition').disabled=saving;
+ const advice=profileAdvice(provider,id);
+ $('advice').hidden=!advice;
+ if(advice){
+  $('recommendedProfile').textContent=t('recommend',{name:desktopDefinition(advice.profile)});
+  $('adviceReason').textContent=t(advice.reason);
+  $('useProfile').hidden=definition===advice.profile;
+  $('useProfile').disabled=saving;
+  $('useProfile').onclick=()=>{$('newDefinition').value=advice.profile;listModels();$('newDefinition').focus()};
  }
+ $('idPreview').hidden=!keepingModel();
+ if(keepingModel())$('aliasPreview').textContent=editing.alias.replace(/[^/]+$/,definition);
 }
-async function editDefinition(item){
+async function editModel(item,pinned){
+ const revision=menu.revision;
  if(!await admin.unlock())return;
- if(!menu?.items?.includes(item))return feedback(t('menuChanged'));
- editing={...item,revision:menu.revision};
+ if(menu?.revision!==revision)return feedback(t('menuChanged'));
+ editing={...item,pinned,revision,replace:false};
  $('definitionRoute').textContent=routeName(item);
- $('definitionError').hidden=true;
- definitionOptions($('definition'),item.definition);
- showDefinition(true);
- definitionDialog.showModal();
- $('definition').focus();
+ definitionOptions(item.definition);
+ $('model').value='';
+ $('source').value='';
+ feedback('');
+ listModels();
+ dialog.showModal();
+ $('newDefinition').focus();
 }
-$('definition').onchange=()=>showDefinition(true);
-$('newDefinition').onchange=()=>showDefinition(false);
-$('cancelDefinition').onclick=()=>definitionDialog.close();
-definitionDialog.oncancel=e=>{if(saving)e.preventDefault()};
-$('saveDefinition').onclick=()=>changeModel(editing.modelId,'definition',editing.provider,$('definition').value);
-
+$('newDefinition').onchange=()=>listModels();
+$('replaceModel').onclick=()=>{
+ editing.replace=!editing.replace;
+ $('model').value='';
+ $('source').value=menu.routes&&data.service?.providers?.configured[editing.provider]?editing.provider:'';
+ feedback('');
+ if(keepingModel()){listModels();$('newDefinition').focus();return}
+ loadModels();
+ $(menu.routes?'source':'model').focus();
+};
 // Rebuild controls after edits or language changes. Workers can update individual
 // price cells without losing focus on unrelated rows during a batch.
 function showMenu(value){
@@ -179,7 +192,7 @@ function showMenu(value){
  $('refreshPrices').disabled=$('openAdd').disabled||admin.locked();
  const rows=menu?menuRows(menu):[];
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(rows.length)}):'';
- $('orderHint').hidden=rows.length<2;
+ $('orderHint').hidden=!rows.length;
  $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
    settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
    rows[0].modelId==='openrouter/free'?t('freeHint'):t('customDefault',{model:routeName(rows[0])});
@@ -211,10 +224,10 @@ function showMenu(value){
    const button=document.createElement('button');
    button.dataset.action=action;
    button.textContent=label;
-   button.disabled=disabled||saving||refreshing||admin.unlocking||!!settings?.error;
+   button.disabled=disabled||saving||loading||refreshing||admin.unlocking||!!settings?.error;
    button.setAttribute('aria-label',t(action+'Id',{id:routeName(item),definition:label}));
    button.title=button.getAttribute('aria-label');
-   button.onclick=()=>action==='definition'?editDefinition(item):changeModel(id,action,provider);
+   button.onclick=()=>action==='definition'||action==='edit'?editModel(item,index===0):changeModel(id,action,provider);
    return button;
   }
   const profile=document.createElement('div');
@@ -223,6 +236,13 @@ function showMenu(value){
   caption.textContent=t('definition');
   const label=desktopDefinition(item.alias);
   profile.append(caption,control('definition',label??t('unknown'),!label));
+  const advice=profileAdvice(provider,id);
+  if(advice&&advice.profile!==item.definition){
+   const hint=document.createElement('small');
+   hint.textContent=t('recommend',{name:desktopDefinition(advice.profile)});
+   profile.append(hint);
+  }
+  controls.append(control('edit',t('edit'),!item.definition));
   if(!index){
    const badge=document.createElement('span');
    badge.className=missing?'badge':'badge ok';
@@ -249,26 +269,45 @@ function showMenu(value){
   }catch{ /* Keep the last successful snapshot if storage is full. */ }
  }
  if(dialog.open)listModels();
- if(definitionDialog.open)showDefinition(true);
 }
 // The selector scopes catalog lookup and model addition only. It never changes routing.
 const source=()=>menu?.routes?$('source').value:'openrouter';
 const exists=(provider,id)=>menu && menuRows(menu).some(r=>r.provider===provider && r.modelId===id);
 function listModels(filter=$('model').value){
- const provider=source(), router=provider==='openrouter';
+ const keep=keepingModel();
+ const provider=keep?editing.provider:source(), router=provider==='openrouter';
+ const id=keep?editing.modelId:$('model').value.trim();
+ const stale=!!editing&&editing.revision!==menu?.revision;
+ $('addTitle').textContent=t(editing?'editModel':'addTitle');
+ $('currentModel').hidden=!editing;
+ $('modelPicker').hidden=!!keep;
+ $('profileFields').hidden=!provider;
+ $('apply').textContent=t(saving?'submitting':editing?'save':'apply');
+ $('pricingLink').hidden=!!keep||!router;
+ if(editing){
+  const free=editing.modelId==='openrouter/free';
+  $('replaceModel').hidden=free;
+  $('replaceModel').disabled=loading||saving||stale;
+  $('replaceModel').textContent=t(keep?'replaceModel':'keepModel');
+  $('currentHint').textContent=t(free?'freeLocked':keep?'keepHint':'replaceHint');
+  if(stale)feedback(t('staleEdit'));
+ }
+ if(provider&&menu)showDefinition(provider,id);
+ if(keep){
+  $('apply').disabled=!menu||stale||saving||$('newDefinition').value===editing.definition;
+  return;
+ }
  $('sourceField').hidden=!menu?.routes;
  $('source').disabled=loading||saving;
  $('sourceHint').hidden=!!provider;
  $('sourceHint').textContent=t([...$('source').options].some(o=>o.value&&!o.disabled)?'sourceHint':'noKeys');
  $('modelFields').hidden=!provider;
- $('newDefinition').disabled=saving;
- if(provider&&menu)showDefinition(false);
  $('costHint').hidden=!router;
- $('pricingLink').hidden=$('units').hidden=!router;
+ $('units').hidden=!router;
  $('model').disabled=saving||!provider;
  $('modelPrompt').textContent=router?t('searchModels'):t('directSearch');
  $('model').placeholder=router?t('example'):t('directSearch');
- const select=$('choices'), id=$('model').value.trim();
+ const select=$('choices');
  const terms=filter.trim().toLowerCase().split(/\s+/);
  const available=catalog.filter(m=>!exists(provider,m.id));
  const matches=available.filter(m=>terms.every(term=>(m.id+' '+m.name).toLowerCase().includes(term)));
@@ -286,8 +325,7 @@ function listModels(filter=$('model').value){
  $('directNotice').hidden=router||!model;
  $('retry').hidden=!provider||loading||(router&&!catalogFailed);
  $('retry').disabled=saving;
- $('apply').textContent=t(saving?'submitting':'apply');
- $('apply').disabled=!menu||!provider||saving||loading||admin.locked()||duplicate||(router?!id.includes('/'):!model);
+ $('apply').disabled=!menu||!provider||stale||saving||loading||admin.locked()||duplicate||(router?!id.includes('/'):!model);
 }
 let catalogFailed=false;
 async function loadModels(refresh=false){
@@ -340,7 +378,8 @@ $('refreshPrices').onclick=async()=>{
 };
 $('openAdd').onclick=()=>{
  if(admin.locked())return admin.unlock(true);
- definitionOptions($('newDefinition'));
+ editing=undefined;
+ definitionOptions();
  $('model').value='';$('source').value='';feedback('');
  loadModels();
  dialog.showModal();feedback('');
@@ -355,27 +394,28 @@ $('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');list
 // Submit the displayed revision. A conflicting edit requires a fresh menu.
 async function changeModel(model,action,provider=source(),definition){
  if(!menu||saving)return;
- const revision=action==='definition'?editing.revision:menu.revision;
- if((admin.locked()||['default','definition'].includes(action))&&!await admin.unlock())return feedback(t('unlockFailed'));
+ const replace=action==='replace';
+ const revision=action==='definition'||replace?editing.revision:menu.revision;
+ if((admin.locked()||replace||['default','definition'].includes(action))&&!await admin.unlock())return feedback(t('unlockFailed'));
  if(menu?.revision!==revision)return feedback(t('menuChanged'));
  const add=action==='add';
  const name=providers[provider]+' · '+model;
- if(add&&exists(provider,model))return feedback(t('alreadyAdded'));
+ if((add||replace)&&exists(provider,model))return feedback(t('alreadyAdded'));
  if(action==='remove'&&!confirm(t('removeConfirm',{model:name})))return;
  if(action==='default'&&!confirm(t(model==='openrouter/free'?'confirmFree':'confirmDefault',{model:name})))return;
- $('cancelDefinition').disabled=$('definition').disabled=true;
+ if(replace&&!confirm(t(editing.pinned?'replaceDefaultConfirm':'replaceConfirm',{old:routeName(editing),model:name})))return;
  saving=true;$('cancel').disabled=true;$('model').disabled=true;showMenu(menu);feedback('');
  try{
-  const res=await admin.post('model',{provider,model,revision,action,confirmed:true,definition});
+  const res=await admin.post('model',{provider,model,revision,action,confirmed:true,definition,
+    ...(replace?{previous:editing.alias,confirmDefault:editing.pinned}:{})});
   if(!res.ok)throw Error(res.status);
   menu=await res.json();
-  if(action==='definition')definitionDialog.close();
-  if(add){
+  if(add||replace){
    // Use the catalog timestamp for known models. Other IDs need a price refresh.
    const selected=catalog.find(m=>m.id===model);
    if(provider==='openrouter'&&selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
-   dialog.close();
   }
+  if(add||replace||action==='definition')dialog.close();
   const message=JSON.stringify({action,model:name});
   notice(message);
   try{localStorage.setItem(restartKey,message)}catch{}
@@ -386,7 +426,7 @@ async function changeModel(model,action,provider=source(),definition){
   feedback(error.message==='403'?t('pairAgain'):error.message==='400'?t(provider==='openrouter'?'invalidModel':'reloadDirect'):error.message==='409'?t('menuChanged'):t('saveModelError'));
  }finally{
   tag=null;saving=false;
-  $('cancel').disabled=$('model').disabled=$('cancelDefinition').disabled=$('definition').disabled=false;
+  $('cancel').disabled=$('model').disabled=false;
   showMenu(menu);
   if(menu&&(action==='up'||action==='down')){
    const index=menuRows(menu).findIndex(r=>r.provider===provider&&r.modelId===model);
@@ -397,7 +437,11 @@ async function changeModel(model,action,provider=source(),definition){
   refresh();
  }
 }
-$('apply').onclick=()=>changeModel($('model').value.trim(),'add',source(),$('newDefinition').value||undefined);
+$('apply').onclick=()=>{
+ const profile=$('newDefinition').value;
+ if(keepingModel())return changeModel(editing.modelId,'definition',editing.provider,profile);
+ return changeModel($('model').value.trim(),editing?'replace':'add',source(),profile);
+};
 // Keep the quota warning current even while history is paused or unchanged.
 let shownQuota,shownLocale;
 function updateQuota(){
@@ -659,9 +703,8 @@ async function refresh(){
    data=snapshot;
    admin.update(data.service);
    debug.update(data.debug);
-   if((dialog.open||definitionDialog.open)&&admin.locked()){
+   if(dialog.open&&admin.locked()){
     dialog.close();
-    definitionDialog.close();
     feedback(t('pairAgain'));
    }
    updateQuota();
@@ -721,7 +764,7 @@ function redraw(){
  updateQuota();
  $('pause').textContent=paused?t('resume'):t('pause');
  if(refreshing)$('refreshPrices').textContent=t('refreshing');
- for(const id of ['feedback','dialogError','definitionError','libraryNotice','serviceNote']){
+ for(const id of ['feedback','dialogError','libraryNotice','serviceNote']){
   $(id).textContent='';
  }
  $('feedback').hidden=$('dialogError').hidden=true;

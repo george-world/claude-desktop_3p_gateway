@@ -98,7 +98,15 @@
 </section>
 <!-- A catalog failure still allows a manually entered provider/model ID. -->
 <dialog id="addDialog" aria-labelledby="addTitle">
-<div class="flex"><h2 id="addTitle" data-i18n="addTitle">Add a model</h2><a class="right" id="pricingLink" href="https://openrouter.ai/models" target="_blank" rel="noreferrer" data-i18n="pricing">Official prices ↗</a></div>
+<div class="flex"><h2 id="addTitle">Add a model</h2><a class="right" id="pricingLink" href="https://openrouter.ai/models" target="_blank" rel="noreferrer" data-i18n="pricing">Official prices ↗</a></div>
+<div id="currentModel" hidden>
+ <div class="flex">
+  <div><small data-i18n="actualRoute"></small><strong id="definitionRoute"></strong></div>
+  <button class="right" id="replaceModel"></button>
+ </div>
+ <p id="currentHint"></p>
+</div>
+<div id="modelPicker">
 <div id="sourceField" hidden>
 <label for="source" data-i18n="modelSource">Model source</label>
 <select id="source"><option value="" data-i18n="selectSource">Choose a source</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option></select>
@@ -109,31 +117,25 @@
 <input id="model" data-placeholder="example" placeholder="e.g. openai/gpt-4o-mini" autocomplete="off" maxlength="200" spellcheck="false" autofocus>
 <label for="choices"><span data-i18n="available">Available models</span> <small id="units" data-i18n="units">Estimated USD per million tokens</small></label>
 <select id="choices" aria-describedby="price"></select>
-<label for="newDefinition" data-i18n="definition"></label>
-<select id="newDefinition" aria-describedby="newShared definitionHelp"></select>
-<small id="newShared"></small>
-<p id="definitionHelp" data-i18n="definitionHelp"></p>
 <p id="price" role="status"></p>
 <button id="retry" hidden data-i18n="retry">Reload models</button>
 </div>
 <p id="costHint" data-i18n="costHint"></p>
 <p id="directNotice" data-i18n="directNotice" hidden></p>
+</div>
+<div id="profileFields">
+ <label for="newDefinition" data-i18n="definition"></label>
+ <select id="newDefinition" aria-describedby="newShared definitionHelp"></select>
+ <small id="newShared"></small>
+ <div id="advice" hidden>
+  <div class="flex"><strong id="recommendedProfile"></strong><button class="right" id="useProfile" data-i18n="useProfile"></button></div>
+  <p id="adviceReason"></p>
+ </div>
+ <p id="definitionHelp" data-i18n="definitionHelp"></p>
+ <div id="idPreview"><p data-i18n="desktopId"></p><code id="aliasPreview"></code></div>
+</div>
 <p id="dialogError" role="alert" hidden></p>
 <div class="flex"><button class="right" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" id="apply" disabled data-i18n="apply">Add model</button></div>
-</dialog>
-<dialog id="definitionDialog" aria-labelledby="definitionTitle">
- <h2 id="definitionTitle" data-i18n="editDefinition"></h2>
- <p data-i18n="actualRoute"></p>
- <strong id="definitionRoute"></strong>
- <label for="definition" data-i18n="definition"></label>
- <select id="definition" aria-describedby="shared definitionHint"></select>
- <small id="shared"></small>
- <p id="definitionHint" data-i18n="definitionHelp"></p>
- <p data-i18n="desktopId"></p>
- <code id="aliasPreview"></code>
- <p id="definitionError" class="priceError" role="alert" hidden></p>
- <div class="flex"><button class="right" id="cancelDefinition" data-i18n="cancel"></button>
- <button class="primary" id="saveDefinition" data-i18n="save"></button></div>
 </dialog>
 <!-- Quota comes from the account snapshot. Daily totals cover only retained local records. -->
 <div class="flex usageHead"><h2 data-i18n="usage">Usage today</h2><small id="updated" class="right"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
