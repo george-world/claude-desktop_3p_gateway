@@ -22,9 +22,18 @@ export function pairCode(token, challenge, now = Date.now()) {
 
 export function credentials(picker, env) {
   const token = env.CLAUDE_GATEWAY_TOKEN;
+  const sessions = new Map();
+  const hasSession=(session,now=Date.now())=>sessions.get(session)>now;
+  const expires=session=>sessions.get(session);
+  function openSession(now=Date.now()) {
+    if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
+    const id = randomUUID();
+    sessions.set(id,now+1800000);
+    return id;
+  }
   if (!picker.routes && !token) {
     return {
-      multi:false,
+      multi:false,openSession,hasSession,expires,
       authorize:header=>typeof header === 'string' && /^Bearer sk-or-[\w-]+$/.test(header),
       authorization:(provider,header)=>provider === 'openrouter' ? header : undefined,
       manages:()=>true
@@ -43,13 +52,19 @@ export function credentials(picker, env) {
   }
   let challenge = randomUUID();
   let failures = [];
-  const sessions = new Map();
   return {
     multi:true, error,
     configured:Object.fromEntries(Object.keys(variables).map(p=>[p,keys.has(p)])),
     authorize:header=>!error && matches(header,'Bearer '+token),
     authorization:provider=>error ? undefined : keys.get(provider),
     challenge:()=>challenge,
+    openSession:()=>error?undefined:openSession(),hasSession,expires,
+    mask(text){
+      for(const value of [token,...keys.values()].map(v=>v?.replace(/^Bearer /,''))){
+        if(value)text=text.replaceAll(value,'[redacted]');
+      }
+      return text;
+    },
     pair(code, now = Date.now()) {
       failures = failures.filter(at=>now-at<60000);
       if (error || failures.length >= 5) return;
@@ -59,11 +74,8 @@ export function credentials(picker, env) {
       }
       challenge = randomUUID();
       failures = [];
-      if (sessions.size >= 8) sessions.delete(sessions.keys().next().value);
-      const id = randomUUID();
-      sessions.set(id,now+1800000);
-      return id;
+      return openSession(now);
     },
-    manages:(session, now = Date.now())=>sessions.get(session)>now
+    manages:hasSession
   };
 }

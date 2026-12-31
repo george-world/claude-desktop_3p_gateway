@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bind, initializeRoutes, loadRoutes, saveRoutes } from '../src/routes.mjs';
+import { alias, bind, desktopItems, entries, initializeRoutes, loadRoutes, resolveRoute, saveRoutes } from '../src/routes.mjs';
 import { credentials, childEnvironment, pairCode } from '../src/credentials.mjs';
 
 async function folder(t) {
@@ -29,6 +29,52 @@ test('explicit setup copies the old menu once, preserves order and never overwri
   assert.deepEqual((await loadRoutes(dir)).routes.slice(-3),additions);
   assert.equal(await readFile(legacy,'utf8'),original);
   assert.deepEqual(JSON.parse(await readFile(menu.file)), {version:1,routes:menu.routes});
+});
+
+test('shared Desktop definitions survive migration and restart without route collisions',async t=>{
+  const dir=await folder(t);
+  const route=bind('openrouter','vendor/paid');
+  const profiles={[alias]:['claude-opus-4-6'],[route.alias]:['claude-opus-4-6','claude-haiku-4-5']};
+  await saveRoutes(await loadRoutes(dir),[route],1,profiles);
+  for(const migrate of [false,true]){
+    if(migrate)await initializeRoutes(dir);
+    const picker=await loadRoutes(dir);
+    const rows=desktopItems(entries(picker),picker);
+    assert.deepEqual(picker.profiles,profiles);
+    assert.deepEqual(rows.map(r=>r.definition),['claude-opus-4-6','claude-opus-4-6']);
+    assert.notEqual(rows[0].alias,rows[1].alias);
+    assert.deepEqual(rows.map(r=>resolveRoute(entries(picker),r.alias,picker.profiles).modelId),
+      [route.modelId,'openrouter/free']);
+    assert.equal(resolveRoute(entries(picker),route.alias.replace('sonnet-4-5','haiku-4-5'),picker.profiles).modelId,route.modelId);
+  }
+  const {file}=await loadRoutes(dir);
+  for(const invalid of [{unknown:['claude-opus-4-6']},{[alias]:[]},{[alias]:['nonexistent']},{[alias]:[...profiles[alias],...profiles[alias]]}]){
+    await writeFile(file,JSON.stringify({version:1,routes:[route],profiles:invalid}));
+    assert.equal((await loadRoutes(dir)).error,'invalidRoutes');
+  }
+});
+
+test('default and free position survive restart, migration and restoration of Free',async t=>{
+  const dir=await folder(t);
+  const routes=[bind('openrouter','vendor/paid'),bind('openrouter','vendor/second')];
+  await saveRoutes(await loadRoutes(dir),routes,2);
+  const check=async()=>{
+    const saved=await loadRoutes(dir);
+    assert.equal(saved.freeIndex,2);
+    assert.equal(saved.defaultAlias,routes[0].alias);
+    return saved;
+  };
+  await check();
+  await initializeRoutes(dir);
+  const saved=await check();
+  await saveRoutes(saved,routes,0);
+  const reset=await loadRoutes(dir);
+  assert.equal(reset.freeIndex,undefined);
+  assert.equal(reset.defaultAlias,undefined);
+  for(const layout of [{freeIndex:1},{freeIndex:3,defaultAlias:routes[0].alias},{freeIndex:1,defaultAlias:routes[1].alias}]){
+    await writeFile(saved.file,JSON.stringify({version:1,routes,...layout}));
+    assert.equal((await loadRoutes(dir)).error,'invalidRoutes');
+  }
 });
 
 test('unknown schema, rebinding, duplicate aliases and torn JSON lock an initialized menu', async t => {

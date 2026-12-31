@@ -1,8 +1,8 @@
 # Claude Desktop gateway for OpenRouter, OpenAI and DeepSeek
 
-Run a local gateway on loopback (default `127.0.0.1:38681`). Choose a model in each Claude Desktop chat. New chats start on `openrouter/free`. If that route fails, the gateway never retries it on a paid model.
+Run a local gateway on loopback (default `127.0.0.1:38681`). Choose a model in each Claude Desktop chat. New chats start on `openrouter/free` until you explicitly change the default. If that route fails, the gateway never retries it on a paid model.
 
-**For direct OpenAI or DeepSeek access**, follow the [multi-provider guide]. It covers environment variables, setup, dashboard pairing and the separate **Claude-Gateway** profile. You can keep the original OpenRouter profile for rollback. Direct routes are experimental.
+**For direct OpenAI or DeepSeek access**, follow the [multi-provider guide]. It covers environment variables, setup, dashboard controls and the separate **Claude-Gateway** profile. You can keep the original OpenRouter profile for rollback. Direct routes are experimental.
 
 ## Requirements
 
@@ -14,8 +14,8 @@ Dashboard status, stop and restart use standard Node.js APIs. Automatic browser 
 
 1. Install Node.js 24. The gateway has no third-party runtime dependencies.
 2. On Windows, double-click `Start-Claude-Gateway(OpenRouter-Free).cmd`. The gateway runs in the background and opens the [dashboard] in your default browser. A second launch reopens the dashboard for the existing process. For a [shortcut without a console flash](docs/daily-use-and-upgrades.md#start-the-gateway), use the included Windows script.
-3. Check the actual address in **Gateway process**. If port 38681 is busy, the gateway tries 38682–38780 and remembers the working port. Dashboard and catalog links in this guide assume the default port. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
-4. Open a new chat and check the selected model. Use **Gateway process** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
+3. Check the actual address in **Gateway**. If port 38681 is busy, the gateway tries 38682–38780 and remembers the working port. Dashboard and catalog links in this guide assume the default port. Follow the [Claude Desktop setup guide](docs/setup-claude-desktop.md). If you already use the gateway, check its address and test the connection after changing ports.
+4. Open a new chat and check the selected model. Use **Gateway** on the dashboard to restart or stop the gateway. Closing the tab keeps it running.
 
 Keep API keys outside the project. Prompts, file contents and tool results may reach external providers. Keep the port private. See the [security guide](SECURITY.md).
 
@@ -27,13 +27,15 @@ Quit Claude Desktop before starting the gateway or select **Update address** aft
 
 Use the language menu in the dashboard header to choose **Auto**, **English** or **Simplified Chinese**. Auto follows the browser’s primary language. Chinese variants use Simplified Chinese and other languages use English. Switching languages keeps the current tab and filters in place. See [dashboard language settings](docs/daily-use-and-upgrades.md#dashboard-language).
 
-Use the [dashboard] to add or remove models. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Select another listed model in the chat without restarting. A provider change can send the existing history to the new provider. Start a new conversation to keep the two histories separate.
+Use the [dashboard] to add, remove or reorder models, select a default and edit each Claude Desktop profile. The default stays first. A paid default can incur charges for background requests. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Select another listed model in the chat without restarting. A provider change can send the existing history to the new provider. Start a new conversation to keep the two histories separate.
 
-In multi-provider mode, **API providers** checks credentials or catalog access on demand and shows usage by provider. Direct routes use standard generation. Price refreshes apply to added OpenRouter models. A dash means the actual charge is unknown.
+In multi-provider mode, select **Unlock controls** in the dashboard on Windows. **Providers & costs** checks credentials or catalog access on demand and shows usage by provider. Direct model choices come from the account catalog. Models such as GPT-6.2 Sol may consume reasoning tokens. Price refreshes apply to added OpenRouter models. A dash means the actual charge is unknown.
 
 The dashboard shows the next free quota reset in local time. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
 
 The dashboard checks for changes every two seconds. Filter requests by model, status or time. [Request history](docs/daily-use-and-upgrades.md#request-log-retention) survives restarts and rotates by size, with a total limit of 512 KiB across two files. After the first request finishes, you can also [check the actual model](docs/daily-use-and-upgrades.md#identify-the-actual-model) in PowerShell.
+
+Use [Debug](docs/daily-use-and-upgrades.md#inspect-request-and-response-bodies) beside **Request history** to inspect new request and response bodies on both sides of the gateway. Capture is off by default. It can contain private data and uses temporary memory only.
 
 ```powershell
 Get-Content .\logs\requests.jsonl -Tail 10 -Wait

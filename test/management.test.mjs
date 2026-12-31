@@ -11,6 +11,46 @@ import { startGateway } from '../src/ports.mjs';
 import { createMonitor } from '../src/monitor.mjs';
 import { credentials } from '../src/credentials.mjs';
 import { pathToFileURL } from 'node:url';
+import { once } from 'node:events';
+
+test('dashboard unlock verifies the live connection before granting tab access',async t=>{
+  const access=credentials({routes:[]},{CLAUDE_GATEWAY_TOKEN:'local-test-'.repeat(4)});
+  let checked=0, allow=false;
+  const verify=async socket=>{
+    checked++;
+    assert.equal(socket.remoteAddress,'127.0.0.1');
+    assert.ok(socket.remotePort>0);
+    if(checked===2)throw Error('private detail');
+    return allow;
+  };
+  const monitor={etag:()=>null,snapshot:()=>({rows:[]})};
+  const server=bridge(()=>assert.fail('No upstream requests'),null,monitor,{routes:[]},null,access,verify);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const state=await (await fetch(origin+'/dashboard/data')).json();
+  const {instance}=state.service;
+  const post=(path,body,headers={})=>fetch(origin+'/dashboard/'+path,{method:'POST',body:JSON.stringify(body),
+    headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json',...headers}});
+  assert.equal((await post('unlock',{instance},{origin:'https://example.org'})).status,403);
+  assert.equal((await post('unlock',{instance},{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await post('unlock',{instance:'old'})).status,409);
+  assert.equal(checked,0);
+  assert.equal((await post('unlock',{instance})).status,403);
+  const failed=await post('unlock',{instance});
+  assert.equal(failed.status,503);
+  assert.doesNotMatch(await failed.text(),/private detail/);
+  allow=true;
+  const response=await post('unlock',{instance});
+  assert.equal(response.status,200);
+  const {session}=await response.json();
+  assert.ok(access.manages(session));
+  const edit={action:'add',confirmed:true,provider:'openrouter',model:'example/test',revision:state.menu.revision};
+  assert.equal((await post('model',edit)).status,403);
+  assert.equal((await post('model',edit,{'x-gateway-session':session})).status,200);
+  assert.ok(!(await (await fetch(origin+'/dashboard/data')).text()).includes(session));
+});
 
 test('CLI migrates a disposable installation and pairs its own listener without printing or saving keys',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'gateway cli '));

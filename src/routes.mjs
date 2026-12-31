@@ -10,7 +10,10 @@ export function directModel(provider,id) {
   return provider==='deepseek' && id.startsWith('deepseek-');
 }
 const names = { openrouter:'OpenRouter', openai:'OpenAI', deepseek:'DeepSeek' };
-const suffix = '/claude-sonnet-4-5';
+export const definitions=['claude-sonnet-4-5','claude-sonnet-4-6','claude-sonnet-5','claude-sonnet-5-6',
+  'claude-opus-4-5','claude-opus-4-6','claude-opus-5','claude-opus-5-5','claude-opus-5-6',
+  'claude-haiku-4-5','claude-haiku-5-5','claude-fable-5-2'];
+const suffix = '/'+definitions[0];
 export const alias = 'openrouter-free' + suffix;
 export const free = 'openrouter/free';
 const defaultRoute = Object.freeze({ provider:'openrouter', modelId:free, alias });
@@ -31,18 +34,49 @@ export function bind(provider, modelId) {
   return Object.freeze({ provider, modelId, alias:'gateway-' + id + suffix });
 }
 
-export function discovery(routes) {
-  return [defaultRoute, ...routes].map(route => ({
+export function ordered(routes, freeIndex=0) {
+  return routes.toSpliced(freeIndex,0,defaultRoute);
+}
+
+// The first discovered model is the Desktop default. A move must never
+// cross that boundary. Only the separate, confirmed default action can.
+export function editOrder(rows,action,provider,id) {
+  const index=rows.findIndex(r=>r.provider===provider&&r.modelId===id);
+  if(index<=0)return;
+  const row=rows[index];
+  if(action==='remove')return row===defaultRoute?undefined:rows.toSpliced(index,1);
+  if(!['default','up','down'].includes(action))return;
+  const to=action==='default'?0:action==='up'?index-1:index+1;
+  if((to===0&&action!=='default')||to>=rows.length)return;
+  return rows.toSpliced(index,1).toSpliced(to,0,row);
+}
+
+// Route identities never depend on a presentation choice. Keep older advertised
+// IDs valid only for the same saved route, never for an arbitrary model suffix.
+function desktopId(route,definition) {
+  return route.alias.slice(0,-suffix.length)+'/'+definition;
+}
+
+export function desktopItems(routes,{freeIndex,profiles={}}={}) {
+  return ordered(routes,freeIndex).map(route=>{
+    const definition=profiles[route.alias]?.[0]??definitions[0];
+    return {...route,definition,alias:desktopId(route,definition)};
+  });
+}
+
+export function discovery(routes,picker) {
+  return desktopItems(routes,picker).map(route => ({
     id:route.alias,
-    display_name:route === defaultRoute ? 'OpenRouter Free (non-Claude)' : names[route.provider]+' · '+route.modelId,
+    display_name:route.modelId===free ? 'OpenRouter Free (non-Claude)' : names[route.provider]+' · '+route.modelId,
     type:'model', created_at:'2026-01-01T00:00:00Z'
   }));
 }
 
-export function resolveRoute(routes, id) {
+export function resolveRoute(routes, id, profiles) {
   if (id === alias) return defaultRoute;
   // A chat opened before migration can still use its exact OpenRouter binding.
-  return routes.find(route => route.alias === id ||
+  return [defaultRoute,...routes].find(route => route.alias === id ||
+    profiles?.[route.alias]?.some(definition=>desktopId(route,definition)===id) ||
     (route.provider==='openrouter' && id==='openrouter-'+route.modelId+suffix));
 }
 
@@ -56,13 +90,32 @@ export async function loadPicker(file) {
     if (error instanceof SyntaxError) throw Error('Invalid local model list');
     if (error.code !== 'ENOENT') throw error;
   }
+  const layout=Array.isArray(ids)?{}:ids;
+  if(layout?.version===1)ids=layout.ids;
   if (!Array.isArray(ids) || !ids.every(concreteModel) || new Set(ids).size!==ids.length)
     throw Error('Invalid local model list');
-  return { file, ids };
+  const picker={file,ids};
+  return withLayout(picker,layout);
 }
 
 export function entries(picker) {
   return picker.routes ?? picker.ids.map(id => bind('openrouter',id));
+}
+
+// Only a matching explicit default may displace Free in a saved menu.
+function withLayout(picker,{freeIndex,defaultAlias,profiles}) {
+  if(profiles!==undefined){
+    const aliases=new Set(ordered(entries(picker)).map(r=>r.alias));
+    if(!profiles||typeof profiles!=='object'||Array.isArray(profiles)||
+      Object.entries(profiles).some(([id,list])=>!aliases.has(id)||!Array.isArray(list)||!list.length||
+        list.some(key=>!definitions.includes(key))||new Set(list).size!==list.length))throw Error('Invalid Desktop definition');
+    picker.profiles=profiles;
+  }
+  if(freeIndex===undefined&&defaultAlias===undefined)return picker;
+  const routes=entries(picker);
+  if(!Number.isInteger(freeIndex)||freeIndex<1||freeIndex>routes.length||routes[0].alias!==defaultAlias)
+    throw Error('Invalid default model');
+  return {...picker,freeIndex,defaultAlias};
 }
 
 function validate(rows) {
@@ -81,7 +134,7 @@ export async function loadRoutes(dir = configDir) {
   try {
     const config = JSON.parse(await readFile(file,'utf8'));
     if (config.version !== 1) throw Error('Unknown schema');
-    return { file, routes:validate(config.routes) };
+    return withLayout({ file, routes:validate(config.routes) },config);
   } catch (error) {
     if (error.code === 'ENOENT') return loadPicker(new URL('models.local.json',dir));
     return { file, routes:[], error:'invalidRoutes' };
@@ -105,20 +158,27 @@ export async function initializeRoutes(dir = configDir) {
   if (picker.routes) return false;
   const routes = validate(entries(picker));
   // The first writer wins. Subsequent edits use atomic replacement.
-  await writeFile(new URL('routes.local.json',dir),JSON.stringify({version:1,routes})+'\n',{flag:'wx',mode:0o600});
+  const {freeIndex,defaultAlias,profiles}=picker;
+  await writeFile(new URL('routes.local.json',dir),JSON.stringify({version:1,routes,freeIndex,defaultAlias,profiles})+'\n',{flag:'wx',mode:0o600});
   return true;
 }
 
-export async function saveRoutes(picker, next) {
+export async function saveRoutes(picker, next, freeIndex=0, profiles=picker.profiles) {
   if (picker.error) throw Error('Invalid routes');
   const routes = validate(next);
+  const layout=freeIndex?{freeIndex,defaultAlias:routes[0]?.alias}:{};
+  if(profiles&&Object.keys(profiles).length)layout.profiles=profiles;
+  withLayout({routes},layout);
   if (picker.routes) {
-    if (picker.file) await publish(picker.file,{version:1,routes});
+    if (picker.file) await publish(picker.file,{version:1,routes,...layout});
     picker.routes = routes;
   } else {
     if (routes.some(r=>r.provider !== 'openrouter')) throw Error('Legacy mode');
     const ids = routes.map(r=>r.modelId);
-    if (picker.file) await publish(picker.file,ids);
+    if (picker.file) await publish(picker.file,freeIndex||layout.profiles?{version:1,ids,...layout}:ids);
     picker.ids = ids;
   }
+  picker.freeIndex=layout.freeIndex;
+  picker.defaultAlias=layout.defaultAlias;
+  picker.profiles=layout.profiles;
 }

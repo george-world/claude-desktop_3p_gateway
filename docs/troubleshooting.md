@@ -19,14 +19,14 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Symptom | What to do |
 | --- | --- |
 | Node command missing | Install Node.js 24 and reopen the launcher. |
-| Dashboard is read-only | Use `npm run pair` in the same installation. Enter only the short-lived pairing code. A new tab or restarted process needs a fresh code. |
+| Dashboard is read-only | On Windows, click **Unlock controls** in the browser session that started the gateway. If verification fails, check that both run under the same Windows account and sign-in session. Reload after an upgrade. |
 | Gateway setup incomplete | Check `CLAUDE_GATEWAY_TOKEN` and `config/routes.local.json`. Stop the old instance and use `npm run setup:multi` to initialize. A damaged file must be restored from backup. |
 | Helper fails | Check the absolute path to `scripts\gateway-token.cmd`, Node.js on `PATH` and the new Windows user environment. Use Desktop's **Test script**. Never paste the helper output into the dashboard. |
-| Direct model missing | Check **API providers**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
-| Model discovery works but Desktop shows **Gateway returned an error** | Check the details. HTTP 503 with `No API key configured for openrouter` refers to the free default. On Desktop 20.10192.1 you can select an added OpenAI or DeepSeek model even with the banner visible. Repeat in each new chat, or configure the OpenRouter key and restart the gateway. |
+| Direct model missing | Check **Providers & costs**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
+| Model discovery works but Desktop shows **Gateway returned an error** | Check the details. HTTP 503 with `No API key configured for openrouter` refers to an OpenRouter route. On Desktop 20.10192.1 you can select an added OpenAI or DeepSeek model even with the banner visible. Configure the OpenRouter key and relaunch the gateway or choose a configured default in **Models** and relaunch Desktop. A paid default can incur background charges. |
 | Model selection failed | A failed one-token probe can leave the previous billing channel selected. Check the label before sending. Use a new chat to avoid forwarding previous context. |
 | A saved GPT-4.1 route fails | Check the [OpenAI replacement table]. Add the replacement, restart Desktop and select it explicitly. Old conversations retain their original route. |
-| 1-token limit · 400 → 200 | A Luna selection check used its entire output budget. The gateway reports a truncated message without retrying. Check the selected label. A later chat request can incur charges. |
+| Selection check | An OpenAI model selection check used its entire output budget. The gateway reports a truncated message without retrying. Check the selected label. A later chat request can incur charges. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If the WScript shortcut fails, use the CMD launcher. For startup diagnostics, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |
 | Port mismatch | Stop sending requests. Quit Claude from the tray, then select **Update address**. For unsupported profiles follow [manual setup](setup-claude-desktop.md#move-an-existing-configuration-to-the-current-port). Preserve the existing key. |
@@ -44,7 +44,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 429 · Cause unknown | Older logs and ambiguous responses may lack a reason. Check the selected provider's usage page. Restarting the gateway cannot reset account limits. |
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running, enable discovery and clear the fixed list. Quit Claude from the system tray and reopen it. The gateway rejects removed models even if the menu still lists them. |
-| Price refresh disabled | Only added OpenRouter models support price refresh. Check pairing, then wait for catalog loading or list updates to finish. |
+| Price refresh disabled | Only added OpenRouter models support price refresh. Unlock controls, then wait for catalog loading or list updates to finish. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
 | Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
 

@@ -8,7 +8,7 @@ Complete setup once. If you already use an older gateway, start with the port ch
 
 ## Move an existing configuration to the current port
 
-1. Quit Claude Desktop, stop the old gateway and start the new one. Check [port synchronization](daily-use-and-upgrades.md#sync-the-claude-desktop-address). If the address matches, reopen Claude and proceed to verification. For manual setup, use the address shown in **Gateway process**. Links here assume port 38681.
+1. Quit Claude Desktop, stop the old gateway and start the new one. Check [port synchronization](daily-use-and-upgrades.md#sync-the-claude-desktop-address). If the address matches, reopen Claude and proceed to verification. For manual setup, use the address shown in **Gateway**. Links here assume port 38681.
 2. Open **Gateway → Setup** in the lower left of Claude Desktop. Select **OpenRouter-Free** in the upper right and open **Connection**.
 3. Change **Gateway base URL** to the displayed address (default `http://127.0.0.1:38681`). Keep your saved key. If you have a fixed model list, enable discovery as described [below](#switch-models-in-a-chat).
 4. Select **Test connection**. A green **Inference** result means a real inference request completed. If the credentials have expired, reenter your OpenRouter key locally.
@@ -30,7 +30,7 @@ Create a dedicated key in [OpenRouter API Keys]. Store it securely outside the p
 | --- | --- |
 | Inference provider | Gateway |
 | Credential kind | Static API key |
-| Gateway base URL | Address in **Gateway process** (default `http://127.0.0.1:38681`) without a trailing `/v1` |
+| Gateway base URL | Address in **Gateway** (default `http://127.0.0.1:38681`) without a trailing `/v1` |
 | Gateway auth scheme | bearer |
 | Model discovery | On |
 | Model list | Leave empty |
@@ -42,10 +42,10 @@ The gateway returns local aliases for compatibility. For `openrouter/free`, Open
 
 1. The template enables discovery. For an existing setup, open **Gateway → Setup → Connection → Models**. Turn on **Model discovery**, clear **Model list** and enable **Always start with the default model**. Check **Test model discovery**, then select **Apply Changes → Save & Restart**. Keep your saved key. [[S4]] [[S2]]
 2. Use the add model control on the [dashboard]. Search or browse, check the price and add a model. Initially only the free route is available. Adding a model sends no inference request. Removing it immediately blocks new requests to its alias.
-3. After adding or removing models, leave the gateway running. Finish active tasks, right-click Claude in the Windows system tray, choose **Quit** and reopen Claude Desktop. Your configuration and key stay in place. Price updates require no restart.
-4. New chats default to **OpenRouter Free (non-Claude)**. Select **OpenRouter · provider/model** beside the message box to switch the current chat. A single chat can trigger multiple billable requests. Selecting **New** on an already blank page may retain a manual selection. Check the name and reselect the free route if needed.
+3. After changing the list, order, default or Desktop profiles, leave the gateway running. Finish active tasks, right-click Claude in the Windows system tray, choose **Quit** and reopen Claude Desktop. Your configuration and key stay in place. Price updates require no restart.
+4. New chats start on **OpenRouter Free (non-Claude)** unless you have selected another default in the dashboard. Select **OpenRouter · provider/model** beside the message box to switch the current chat. A single chat can trigger multiple billable requests. Selecting **New** on an already blank page may retain a manual selection. Check the name and reselect the free route if needed.
 
-The gateway lists the free route first. The template omits `inferenceModels` and sets `alwaysStartWithDefaultModel` to `true`. The gateway routes by alias and cannot distinguish a manual selection from an automatic client request using the same alias. Startup checks may consume free quota. [[S4]] [[S2]]
+The gateway lists your selected default first. Use **Set default** to change it. A paid default can incur charges at startup. The template omits `inferenceModels` and sets `alwaysStartWithDefaultModel` to `true`. The gateway routes by alias and cannot distinguish a manual selection from an automatic client request using the same alias. Startup checks on Free may consume free quota. [[S4]] [[S2]]
 
 ## Verify the setup
 

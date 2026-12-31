@@ -5,14 +5,15 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { defaultPort, startGateway } from './ports.mjs';
-import { desktopManager } from './desktop.mjs';
+import { desktopManager, sameWindowsUser } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, observeResponse } from './request-log.mjs';
 import { createMonitor, freeRoute } from './monitor.mjs';
 import { readFile } from 'node:fs/promises';
 import { credentials, childEnvironment } from './credentials.mjs';
+import { createDebug } from './debug.mjs';
 
-import { alias, bind, concreteModel, discovery, entries, loadRoutes, resolveRoute, saveRoutes } from './routes.mjs';
+import { alias, bind, concreteModel, definitions, desktopItems, discovery, editOrder, entries, loadRoutes, ordered, resolveRoute, saveRoutes } from './routes.mjs';
 export { alias, loadPicker } from './routes.mjs';
 import * as openrouter from './providers/openrouter.mjs';
 import * as deepseek from './providers/deepseek.mjs';
@@ -27,6 +28,7 @@ const assets = new Map([
   ['/dashboard/style.css', ['style.css','text/css']],
   ['/dashboard/app.js', ['app.js','text/javascript']],
   ['/dashboard/providers.js', ['providers.js','text/javascript']],
+  ['/dashboard/debug.js', ['debug.js','text/javascript']],
   ['/dashboard/i18n.js', ['i18n.js','text/javascript']],
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
@@ -35,10 +37,11 @@ const assets = new Map([
 // The caller chooses the port so tests can run alongside the desktop gateway.
 // The optional monitor enables management endpoints. A log callback alone
 // lets a caller observe inference without exposing the dashboard.
-export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null, access = credentials(picker,{})) {
+export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null, access = credentials(picker,{}),
+    verifyPeer = process.platform==='win32' ? sameWindowsUser : null) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
-  if (access.multi) service.providers = { configured:access.configured, error:access.error };
+  if (access.multi) service.providers = { configured:access.configured, error:access.error, localUnlock:!!verifyPeer };
   let closing = false, messages = 0;
   // Once the response ends, only optional accounting remains. A restart can
   // cancel those lookups but must wait for the final JSONL writes to finish.
@@ -52,7 +55,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     task.then(() => background.delete(task), () => background.delete(task));
     return task;
   }
-  let syncing, desktopVersion=0;
+  let syncing, verifying=false, desktopVersion=0;
   // Use the listening port for startup and retries. Ignore client-supplied addresses.
   function updateDesktop(action='sync',language){
     syncing=sync(server.address().port,action,language).then(result=>{
@@ -76,14 +79,20 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   }
 
   const routes = () => entries(picker);
+  const debug=createDebug(access);
   const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
-  const menu = () => ({ revision, ids:routerIds(), ...(access.multi ? {routes:routes()} : {}) });
-  // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
+  const menu = () => ({ revision, ids:routerIds(), definitions, items:desktopItems(routes(),picker), ...(access.multi ? {routes:routes()} : {}) });
+  // Only the model picker loads the public catalog. Keep discovery local.
   let catalog, pendingCatalog;
   const server = createServer(async (req, res) => {
     const start = performance.now();
     // Disable caching and use the Messages error format for local responses.
-    const json = (status, value) => res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(value));
+    let trace;
+    const json = (status,value)=>{
+      const body=JSON.stringify(value);
+      trace?.append('response',body);
+      return res.writeHead(status, {'content-type':'application/json','cache-control':'no-store'}).end(body);
+    };
     const fail = (status, message) => json(status, {type:'error', error:{type:status===401?'authentication_error':'invalid_request_error',message}});
     // Cancel the upstream request when its downstream client disconnects.
     const abort = new AbortController();
@@ -98,7 +107,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Match paths independently of queries. Validate price IDs separately and never forward raw queries.
       const path = req.url.split('?')[0];
       if (closing) return fail(503,'Gateway shutting down');
-      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair','/dashboard/catalog'].includes(path) && req.method === 'POST') {
+      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair','/dashboard/unlock','/dashboard/catalog','/dashboard/debug'].includes(path) && req.method === 'POST') {
         if (req.headers.origin !== 'http://' + req.headers.host ||
             (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
             req.headers['content-type'] !== 'application/json') return fail(403,'Dashboard only');
@@ -113,13 +122,33 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         try { selection = JSON.parse(Buffer.concat(chunks).toString()); }
         catch { return fail(400,'Invalid JSON'); }
         if (closing) return fail(503,'Gateway shutting down');
+        if (path === '/dashboard/unlock') {
+          if (access.error || !verifyPeer || req.headers['sec-fetch-site']!=='same-origin')
+            return fail(403,'Local dashboard only');
+          if (selection?.instance!==service.instance || verifying) return fail(409,'Gateway changed or busy');
+          verifying=true;
+          try {
+            if (!await verifyPeer(req.socket,abort.signal)) return fail(403,'Local account not verified');
+            if (abort.signal.aborted || req.socket.destroyed || closing) return res.destroy();
+            return json(200,{session:access.openSession()});
+          } catch {
+            if (!abort.signal.aborted) return fail(503,'Account check unavailable');
+            return;
+          } finally { verifying=false; }
+        }
         if (path === '/dashboard/pair') {
           const session = access.pair?.(selection?.code);
           return session ? json(200,{session}) : fail(403,'Invalid or expired pairing code');
         }
-        if (!access.manages(req.headers['x-gateway-session'])) {
+        const session=req.headers['x-gateway-session'];
+        const sensitive=path==='/dashboard/debug'||(path==='/dashboard/model'&&['default','definition','replace'].includes(selection?.action));
+        if (sensitive?!access.hasSession(session):!access.manages(session)) {
           res.setHeader('X-Pair-Required','1');
           return fail(403,'Pair dashboard first');
+        }
+        if (path === '/dashboard/debug') {
+          const [status,value]=debug.command(selection??{},session);
+          return value?json(status,value):fail(status,'Debug request unavailable');
         }
         if (path === '/dashboard/catalog') {
           const result = await directories.check(selection?.provider,selection?.refresh===true);
@@ -139,6 +168,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           // be interrupted safely once the response has been forwarded.
           if (messages || writing) return fail(409,'Gateway busy');
           closing = true;
+          debug.stop();
           // Register before draining in case the browser closes the tab mid-stop.
           res.once('close', () => server.closeAllConnections());
           shutdown.abort();
@@ -155,20 +185,49 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         }
         const id = selection?.model;
         const provider = access.multi ? selection?.provider : 'openrouter';
-        if (!selection || !['add','remove'].includes(selection.action) ||
+        if (!selection || !['add','remove','default','definition','replace','up','down'].includes(selection.action) ||
             (!access.multi && selection.provider && selection.provider!=='openrouter')) return fail(400,'Invalid model');
         const add = selection.action === 'add';
-        if (add && selection.confirmed !== true) return fail(400,'Confirmation required');
-        let route;
-        try { route=bind(provider,id); } catch { return fail(400,'Invalid model'); }
-        if (add && provider!=='openrouter' && !directories.listed(provider,id))
-          return fail(400,'Check the provider catalog first');
-        const current = routes();
-        if (writing || selection.revision !== revision || !!resolveRoute(current,route.alias) === add)
-          return fail(409,'Menu changed');
+        const replace=selection.action==='replace';
+        const changeDefault=selection.action==='default';
+        const define=selection.action==='definition';
+        if ((add||replace||changeDefault||define) && selection.confirmed !== true) return fail(400,'Confirmation required');
+        if ((changeDefault||replace) && access.multi && !access.configured[provider]) return fail(400,'Provider unavailable');
+        if (writing || selection.revision !== revision) return fail(409,'Menu changed');
+        const current = ordered(routes(),picker.freeIndex);
+        const profiles={...picker.profiles};
+        const target=current.find(r=>r.modelId===id&&r.provider===provider);
+        let next,route;
+        if(add||replace){
+          try { route=bind(provider,id); } catch { return fail(400,'Invalid model'); }
+          if (provider!=='openrouter' && !directories.listed(provider,id))
+            return fail(400,'Check the provider catalog first');
+          if (resolveRoute(current,route.alias)) return fail(409,'Menu changed');
+          if(replace){
+            // Resolve the currently advertised ID, never an old chat alias. A new
+            // upstream gets its own ID so existing conversations cannot follow it.
+            const index=desktopItems(routes(),picker).findIndex(item=>item.alias===selection.previous);
+            if(index<0||current[index].alias===alias)return fail(400,'Invalid previous model');
+            if(index===0&&selection.confirmDefault!==true)return fail(400,'Default change requires confirmation');
+            next=current.with(index,route);
+            delete profiles[current[index].alias];
+          }else next=[...current,route];
+        }else if(define&&target){
+          next=current;
+        }else{
+          next=editOrder(current,selection.action,provider,id);
+          if(!next)return fail(400,'Invalid model change');
+          if(selection.action==='remove')delete profiles[target.alias];
+        }
+        if(define||replace||(add&&selection.definition!==undefined)){
+          const definition=selection.definition;
+          if(!definitions.includes(definition))return fail(400,'Invalid Desktop definition');
+          const key=(route??target).alias;
+          profiles[key]=[definition,...(profiles[key]||[]).filter(old=>old!==definition)];
+        }
         writing = true;
         try {
-          await saveRoutes(picker,add ? [...current,route] : current.filter(r=>r.alias !== route.alias));
+          await saveRoutes(picker,next.filter(r=>r.alias!==alias),next.findIndex(r=>r.alias===alias),profiles);
           revision = randomUUID();
           return json(200,menu());
         } catch { return fail(500,'Cannot save model list'); }
@@ -218,10 +277,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (path === '/dashboard/data') {
           // Menu edits and desktop synchronization can change this response without
           // adding any inference records to the history.
-          const tag = monitor.etag(revision+'-'+desktopVersion);
+          const debugState=debug.state();
+          const tag = monitor.etag(revision+'-'+desktopVersion+'-'+debugState.version);
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
-          return json(200, {...monitor.snapshot(),menu:menu(),service});
+          return json(200, {...monitor.snapshot(),menu:menu(),service,debug:debugState});
         }
         const [file,type]=asset;
         const page = await readFile(new URL('./dashboard/'+file, import.meta.url));
@@ -231,10 +291,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         });
         return res.end(page);
       }
-      // Keep the free route first.
+      // The first entry is the explicitly selected default.
       if (req.method === 'GET' && path === '/v1/models') {
-        const data = discovery(routes());
-        return json(200,{data,has_more:false,first_id:alias,last_id:data.at(-1).id});
+        const data = discovery(routes(),picker);
+        return json(200,{data,has_more:false,first_id:data[0].id,last_id:data.at(-1).id});
       }
       // Reject other endpoints so the gateway cannot serve as a general HTTP proxy.
       if (req.method !== 'POST' || path !== '/v1/messages') return fail(404,'Unsupported endpoint');
@@ -244,6 +304,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (access.error) return fail(503,'Gateway setup incomplete: '+access.error);
       if (!access.authorize(req.headers.authorization))
         return fail(401,access.multi?'Local gateway token required':'OpenRouter bearer key required');
+      trace=debug.begin(row);
       // Enforce the byte limit even without Content-Length.
       const chunks = [];
       let size = 0;
@@ -254,12 +315,14 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       }
       // Decode after concatenating chunks to preserve split UTF-8 characters.
       let input;
-      try { input = JSON.parse(Buffer.concat(chunks).toString()); }
+      const raw=Buffer.concat(chunks);
+      trace?.append('request',raw);
+      try { input = JSON.parse(raw.toString()); }
       catch { return fail(400,'Invalid JSON'); }
       // Validate the selected alias and messages array before calling the upstream.
       // Resolve the alias against the current local menu on every request. A removed
       // alias from an old chat must fail instead of changing its route silently.
-      const route = resolveRoute(routes(),input?.model);
+      const route = resolveRoute(routes(),input?.model,picker.profiles);
       if (!route || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
       // Forward only client-defined tools with input schemas. Reject unsupported server tools.
       if (input.tools !== undefined && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
@@ -292,13 +355,16 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Reject redirects and cancel on disconnect or after five minutes.
       sent = true;
       monitor?.start(row);
+      const payload=JSON.stringify(body);
+      trace?.upstream(provider.endpoint,payload);
       let response = await send(provider.endpoint, {
         method:'POST', redirect:'error', signal: AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),
         // Rebuild minimal headers to exclude cookies, local hosts and arbitrary client headers.
         headers:{authorization:auth,'content-type':'application/json',
           ...(route.provider==='openai'?{}:{'anthropic-version':'2023-06-01'})},
-        body: JSON.stringify(body)
+        body: payload
       });
+      if(trace)response=trace.observe('upstreamResponse',response);
       if (access.multi && !response.ok) {
         const truncated = await provider.truncation?.(response,selected);
         if (truncated) {
@@ -307,12 +373,16 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           row.model = 'unknown';
         }
         if (router && response.status===429) row.rateLimit = await openrouter.rateLimit(response,selected);
-        else if (!response.bodyUsed) await response.body?.cancel();
+        else if (!response.bodyUsed) {
+          if(trace)await trace.drainError(response);
+          else await response.body?.cancel();
+        }
         response = truncated ?? failure(response.status,response.headers.get('retry-after'));
       } else if (!router) response = await provider.adapt(response,request);
       else if (access.multi && /^text\/event-stream/i.test(response.headers.get('content-type')))
         response = messageStream(response.body,events=>events);
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.
+      if(trace)response=trace.observe('response',response);
       row.outcome = response.ok ? 'ok' : 'error';
       if(response.status===429){
         row.status=429;
@@ -341,10 +411,12 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (row && (log || monitor)) {
         row.duration = Math.round(performance.now() - start);
         row.status = res.headersSent ? res.statusCode : null;
+        trace?.finish();
         await track(finalize(row, sent, auth));
       }
     }
   });
+  server.once('close',debug.stop);
   if(sync)server.once('gatewayReady',updateDesktop);
   else service.desktop={status:'unsupported'};
   return server;
@@ -379,7 +451,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       });
     } else {
       console.log(started
-        ? `${dashboard}  |  Default: openrouter/free  |  Ctrl+C to stop`
+        ? `${dashboard}  |  Default: ${discovery(entries(picker),picker)[0].display_name}  |  Ctrl+C to stop`
         : 'Claude Gateway is already running at '+dashboard);
     }
   } catch (error) {

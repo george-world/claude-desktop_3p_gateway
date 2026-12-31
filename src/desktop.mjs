@@ -8,6 +8,29 @@ import { childEnvironment } from './credentials.mjs';
 import { legacyPort, managedPort } from './ports.mjs';
 
 const run = promisify(execFile);
+// Check the client end of this still-open loopback connection. Neither a
+// browser header nor a PID supplied by a caller proves Windows account identity.
+export async function sameWindowsUser(socket,signal){
+  if(process.platform!=='win32'||socket.remoteAddress!=='127.0.0.1'||socket.localAddress!=='127.0.0.1'||
+      !Number.isInteger(socket.localPort)||!Number.isInteger(socket.remotePort))return false;
+  const script=`
+    $ErrorActionPreference='Stop'
+    $connections=@(Get-NetTCPConnection -State Established -LocalAddress 127.0.0.1 -RemoteAddress 127.0.0.1 -LocalPort $env:GATEWAY_CLIENT_PORT -RemotePort $env:GATEWAY_SERVER_PORT)
+    if ($connections.Count -ne 1) {exit 1}
+    $client=Get-CimInstance Win32_Process -Filter ("ProcessId=" + $connections[0].OwningProcess)
+    if ($client.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {exit 0}
+    $owner=Invoke-CimMethod -InputObject $client -MethodName GetOwnerSid
+    if ($owner.ReturnValue -eq 0 -and $owner.Sid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+      [Console]::Write('matched')
+    }
+  `;
+  const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+    ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+    {windowsHide:true,timeout:20000,signal,env:{...childEnvironment(),
+      GATEWAY_CLIENT_PORT:String(socket.remotePort),GATEWAY_SERVER_PORT:String(socket.localPort)}});
+  return stdout==='matched'&&!socket.destroyed;
+}
+
 async function desktopRunning(){
   // Fail closed if process detection fails. A CLI with the same executable name also blocks updates.
   const {stdout}=await run(join(process.env.SystemRoot,'System32','tasklist.exe'),

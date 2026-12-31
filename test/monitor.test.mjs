@@ -505,7 +505,7 @@ for (const stream of [true,false]) test('monitor timing, tokens and dashboard AP
   await listenOnce(server,0);
   t.after(()=>server.close());
   const base = 'http://127.0.0.1:'+server.address().port;
-  assert.match(await (await fetch(base+'/dashboard')).text(), /Request monitor/);
+  assert.match(await (await fetch(base+'/dashboard')).text(), /<section id="history">/);
   assert.equal((await fetch(base+'/dashboard/data',{headers:{origin:'https://example.org'}})).status,403);
   const result = await fetch(base+'/v1/messages',{method:'POST',headers:{authorization:'Bearer sk-or-mock'},
     body:JSON.stringify({model:alias,messages:[{content:'private-text'}],stream})});

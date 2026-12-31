@@ -1,24 +1,27 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
+import {debugPanel} from './debug.js';
 
-import {management, menuRows, providers, requestGroup, requestSummary} from './providers.js';
+import {desktopDefinition, management, menuRows, providers, requestGroup, requestSummary} from './providers.js';
 
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
 const tabs=[...$('tabs').querySelectorAll('[role=tab]')];
 function selectTab(selected){
- for(const tab of tabs){
+ for(const tab of selected.parentElement.querySelectorAll('[role=tab]')){
   const active=tab===selected;
   tab.setAttribute('aria-selected',String(active));
   tab.tabIndex=active?0:-1;
   $(tab.getAttribute('aria-controls')).hidden=!active;
  }
  selected.focus({preventScroll:true});
+ if(selected===$('debugTab'))debug.load();
+ if(tabs.includes(selected))$('setupAlert').hidden=selected===$('serviceTitle')||!$('setupIssue').textContent;
 }
-for(const tab of tabs){
+for(const tab of document.querySelectorAll('[role=tab]')){
  tab.onclick=()=>selectTab(tab);
  tab.onkeydown=event=>{
   // Arrow keys wrap within the tab list, which has one keyboard focus stop.
-  const visible=tabs.filter(item=>!item.hidden), current=visible.indexOf(tab);
+  const visible=[...tab.parentElement.querySelectorAll('[role=tab]')].filter(item=>!item.hidden), current=visible.indexOf(tab);
   const next={ArrowLeft:(current+visible.length-1)%visible.length,ArrowRight:(current+1)%visible.length,Home:0,End:visible.length-1}[event.key];
   if(next===undefined)return;
   event.preventDefault();
@@ -37,19 +40,26 @@ let data = {rows:[]}, page=1, paused=false, busy=false, tag=null;
 // The menu holds saved IDs and a revision. The optional catalog supplies candidates.
 let menu, saving=false, catalog=[], loading=false;
 const dialog=$('addDialog');
+const definitionDialog=$('definitionDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
-const admin=management(()=>{
- if(admin.locked()&&dialog.open)dialog.close();
+const admin=management(add=>{
+ const expired=admin.locked()&&(dialog.open||definitionDialog.open);
+ if(expired){dialog.close();definitionDialog.close()}
  admin.render();
+ debug.update(data.debug,true);
  showMenu(menu);
  if(data.service&&!operation)showService(data.service);
+ if(expired)feedback(t('pairAgain'));
+ if(add&&!$('routing').hidden)$('openAdd').click();
+ else if(!admin.locked()&&$('debugPanel').hidden)tabs.find(tab=>tab.getAttribute('aria-selected')==='true').focus();
 });
+const debug=debugPanel(admin);
 const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
 await initLanguage(redraw);
 // The modal makes the page behind it inert. Keep errors inside the active dialog.
 function feedback(message){
- const el=$(dialog.open?'dialogError':'feedback');
+ const el=$(dialog.open?'dialogError':definitionDialog.open?'definitionError':'feedback');
  el.textContent=message;
  el.hidden=!message;
 }
@@ -61,7 +71,8 @@ function notice(message){
   // Older versions stored a rendered sentence. Keep the reminder without mixing languages.
   try{
    const {action,model}=JSON.parse(message);
-   text=t(action==='add'?'added':'removed',{model});
+   const key={add:'added',remove:'removed',default:'defaultChanged',definition:'definitionChanged'}[action]??'orderChanged';
+   text=t(key,{model});
   }catch{text=t('restartChanged')}
  }
  $('restartText').textContent=text;
@@ -120,15 +131,58 @@ function showPrice(id){
    fee.append(warning);
   }
 }
+const routeName=r=>providers[r.provider]+' · '+r.modelId;
+let editing;
+function definitionOptions(select,value){
+ select.replaceChildren(...(menu.definitions||[]).map(id=>new Option(desktopDefinition(id)??id,id)));
+ if(value)select.value=value;
+}
+function showDefinition(edit){
+ if(!menu)return;
+ const definition=$(edit?'definition':'newDefinition').value;
+ const shared=menuRows(menu).filter(r=>r.definition===definition&&(!edit||r.alias!==editing.alias));
+ $(edit?'shared':'newShared').textContent=shared.length?t('shared',{models:shared.map(routeName).join(', ')}):t('notShared');
+ if(edit){
+  $('aliasPreview').textContent=editing.alias.replace(/[^/]+$/,definition);
+  const stale=menu.revision!==editing.revision;
+  $('saveDefinition').disabled=saving||stale||definition===editing.definition;
+  if(stale&&definitionDialog.open)feedback(t('menuChanged'));
+ }
+}
+async function editDefinition(item){
+ if(!await admin.unlock())return;
+ if(!menu?.items?.includes(item))return feedback(t('menuChanged'));
+ editing={...item,revision:menu.revision};
+ $('definitionRoute').textContent=routeName(item);
+ $('definitionError').hidden=true;
+ definitionOptions($('definition'),item.definition);
+ showDefinition(true);
+ definitionDialog.showModal();
+ $('definition').focus();
+}
+$('definition').onchange=()=>showDefinition(true);
+$('newDefinition').onchange=()=>showDefinition(false);
+$('cancelDefinition').onclick=()=>definitionDialog.close();
+definitionDialog.oncancel=e=>{if(saving)e.preventDefault()};
+$('saveDefinition').onclick=()=>changeModel(editing.modelId,'definition',editing.provider,$('definition').value);
+
 // Rebuild controls after edits or language changes. Workers can update individual
 // price cells without losing focus on unrelated rows during a batch.
 function showMenu(value){
  menu=value;
- $('openAdd').disabled=!menu||saving||loading||refreshing||admin.locked();
+ const settings=data.service?.providers;
+ $('openAdd').disabled=!menu||saving||loading||refreshing||admin.unlocking||!!settings?.error;
+ $('openAdd').textContent=t(admin.unlocking?'checking':'add');
+ $('openAdd').setAttribute('aria-busy',String(admin.unlocking));
  $('refreshPrices').textContent=refreshing?t('refreshing'):menu?.routes?t('routerPrices'):t('refreshPrices');
- $('refreshPrices').disabled=$('openAdd').disabled||!menu?.ids.length;
- $('modelCount').textContent=menu?t('modelCount',{count:fmt(menuRows(menu).length)}):'';
- $('modelHint').textContent=data.service?.providers?.configured.openrouter===false?t('directOnlyHint'):t('freeHint');
+ $('refreshPrices').hidden=!menu?.ids.length;
+ $('refreshPrices').disabled=$('openAdd').disabled||admin.locked();
+ const rows=menu?menuRows(menu):[];
+ $('modelCount').textContent=menu?t('modelCount',{count:fmt(rows.length)}):'';
+ $('orderHint').hidden=rows.length<2;
+ $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
+   settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
+   rows[0].modelId==='openrouter/free'?t('freeHint'):t('customDefault',{model:routeName(rows[0])});
  feeCells.clear();
  $('items').replaceChildren();
  if(!menu){$('items').textContent=t('menuUnavailable');return}
@@ -136,7 +190,8 @@ function showMenu(value){
   if(!menu.ids.includes(id))delete prices[id];
  }
  for(const id of failedPrices)if(!menu.ids.includes(id))failedPrices.delete(id);
- for(const {provider,modelId:id} of menuRows(menu)){
+ for(const [index,item] of rows.entries()){
+  const {provider,modelId:id}=item;
   const router=provider==='openrouter';
   const missing=menu.routes&&!data.service?.providers?.configured[provider];
   const free=id==='openrouter/free';
@@ -149,17 +204,40 @@ function showMenu(value){
   const fee=document.createElement('div');
   if(missing){fee.className='priceError';fee.textContent=t('unavailable')}
   else if(router){feeCells.set(id,fee);showPrice(id)}
-  else fee.textContent=t('directFee');
-  const action=document.createElement(free?'span':'button');
-  if(free){
-   action.className=missing?'badge':'badge ok';action.textContent=t('defaultModel');
-  }else{
-   action.className='remove';action.textContent=t('remove');
-   action.setAttribute('aria-label',t('removeId',{id}));
-   action.disabled=saving||refreshing||admin.locked();
-   action.onclick=()=>changeModel(id,'remove',provider);
+  else fee.textContent=t('directFee',{provider:providers[provider]});
+  const controls=document.createElement('div');
+  controls.className='modelActions';
+  function control(action,label,disabled=false){
+   const button=document.createElement('button');
+   button.dataset.action=action;
+   button.textContent=label;
+   button.disabled=disabled||saving||refreshing||admin.unlocking||!!settings?.error;
+   button.setAttribute('aria-label',t(action+'Id',{id:routeName(item),definition:label}));
+   button.title=button.getAttribute('aria-label');
+   button.onclick=()=>action==='definition'?editDefinition(item):changeModel(id,action,provider);
+   return button;
   }
-  row.append(info,fee,action);
+  const profile=document.createElement('div');
+  profile.className='desktopProfile';
+  const caption=document.createElement('small');
+  caption.textContent=t('definition');
+  const label=desktopDefinition(item.alias);
+  profile.append(caption,control('definition',label??t('unknown'),!label));
+  if(!index){
+   const badge=document.createElement('span');
+   badge.className=missing?'badge':'badge ok';
+   badge.textContent=t('defaultModel');
+   controls.append(badge);
+  }else{
+   if(rows.length>2)controls.append(control('up',t('up'),index===1),control('down',t('down'),index===rows.length-1));
+   controls.append(control('default',t('makeDefault'),!!missing));
+   if(!free){
+    const remove=control('remove',t('remove'));
+    remove.className='remove';
+    controls.append(remove);
+   }
+  }
+  row.append(info,fee,profile,controls);
   $('items').append(row);
  }
  // Persist a completed batch once. Language changes only reformat quotes.
@@ -170,37 +248,52 @@ function showMenu(value){
    savedPrices=encoded;
   }catch{ /* Keep the last successful snapshot if storage is full. */ }
  }
- if(dialog.open)listModels($('model').value);
+ if(dialog.open)listModels();
+ if(definitionDialog.open)showDefinition(true);
 }
 // The selector scopes catalog lookup and model addition only. It never changes routing.
 const source=()=>menu?.routes?$('source').value:'openrouter';
 const exists=(provider,id)=>menu && menuRows(menu).some(r=>r.provider===provider && r.modelId===id);
-function listModels(filter=''){
+function listModels(filter=$('model').value){
  const provider=source(), router=provider==='openrouter';
  $('sourceField').hidden=!menu?.routes;
  $('source').disabled=loading||saving;
+ $('sourceHint').hidden=!!provider;
+ $('sourceHint').textContent=t([...$('source').options].some(o=>o.value&&!o.disabled)?'sourceHint':'noKeys');
+ $('modelFields').hidden=!provider;
+ $('newDefinition').disabled=saving;
+ if(provider&&menu)showDefinition(false);
+ $('costHint').hidden=!router;
  $('pricingLink').hidden=$('units').hidden=!router;
  $('model').disabled=saving||!provider;
  $('modelPrompt').textContent=router?t('searchModels'):t('directSearch');
  $('model').placeholder=router?t('example'):t('directSearch');
- const select=$('choices'), term=filter.trim().toLowerCase(), id=$('model').value.trim();
- const matches=catalog.filter(m=>!exists(provider,m.id)&&(m.id+' '+m.name).toLowerCase().includes(term));
+ const select=$('choices'), id=$('model').value.trim();
+ const terms=filter.trim().toLowerCase().split(/\s+/);
+ const available=catalog.filter(m=>!exists(provider,m.id));
+ const matches=available.filter(m=>terms.every(term=>(m.id+' '+m.name).toLowerCase().includes(term)));
  const hint=!provider?t('selectSource'):loading?t('loading'):matches.length?t('pickModel',{count:fmt(matches.length)}):t('noMatch');
  select.replaceChildren(new Option(hint,''),...matches.map(m=>new Option(router?m.id+'  ·  '+pricing(m):m.id,m.id)));
  select.disabled=loading||saving||!matches.length;
  const model=matches.find(m=>m.id===id);
  if(model)select.value=id;
  const duplicate=exists(provider,id);
- $('price').textContent=!provider?t('selectSource'):duplicate?t('duplicate'):loading?t('loadingCatalog')
-  :!router?!$('retry').hidden?t('directFailed'):catalog.length?t('directNotice'):t('directEmpty')
+ $('price').textContent=!provider?'':duplicate?t('duplicate'):loading?t('loadingCatalog')
+  :!router?catalogFailed?t('directFailed'):!catalog.length?t('directEmpty'):!available.length?t('allAdded')
+  :!matches.length?t('noMatchHint'):model?t('selectedDirect',{id:model.id,provider:providers[provider]}):t('pickHint')
   :model?model.name+' · '+pricing(model):!catalog.length?t('catalogError')
   :id.includes('/')?t('priceMissing'):t('enterId');
- $('apply').disabled=!menu||saving||admin.locked()||duplicate||(router?!id.includes('/'):!model);
+ $('directNotice').hidden=router||!model;
+ $('retry').hidden=!provider||loading||(router&&!catalogFailed);
+ $('retry').disabled=saving;
+ $('apply').textContent=t(saving?'submitting':'apply');
+ $('apply').disabled=!menu||!provider||saving||loading||admin.locked()||duplicate||(router?!id.includes('/'):!model);
 }
+let catalogFailed=false;
 async function loadModels(refresh=false){
  if(loading)return;
  const provider=source();
- catalog=[];$('retry').hidden=true;feedback('');
+ catalog=[];catalogFailed=false;feedback('');
  if(!provider){listModels();return}
  loading=true;
  $('openAdd').disabled=$('refreshPrices').disabled=true;
@@ -217,7 +310,7 @@ async function loadModels(refresh=false){
    const result=await admin.catalog(provider,refresh);
    catalog=result.models;
   }
- }catch{catalog=[];$('retry').hidden=false}
+ }catch{catalog=[];catalogFailed=true}
  finally{loading=false;showMenu(menu)}
 }
 $('refreshPrices').onclick=async()=>{
@@ -246,43 +339,65 @@ $('refreshPrices').onclick=async()=>{
  finally{refreshing=false;$('refreshPrices').textContent=t('refreshPrices');showMenu(menu)}
 };
 $('openAdd').onclick=()=>{
- $('model').value='';$('source').value='';feedback('');dialog.showModal();feedback('');
- if(loading)listModels();else loadModels();
+ if(admin.locked())return admin.unlock(true);
+ definitionOptions($('newDefinition'));
+ $('model').value='';$('source').value='';feedback('');
+ loadModels();
+ dialog.showModal();feedback('');
+ $(menu?.routes?'source':'model').focus();
 };
 $('cancel').onclick=()=>dialog.close();
 dialog.oncancel=e=>{if(saving)e.preventDefault()};
 $('retry').onclick=()=>loadModels(true);
 $('source').onchange=()=>{$('model').value='';loadModels()};
-$('model').oninput=()=>{feedback('');listModels($('model').value)};
-$('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels()};
+$('model').oninput=()=>{feedback('');listModels()};
+$('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels('')};
 // Submit the displayed revision. A conflicting edit requires a fresh menu.
-async function changeModel(model,action,provider=source()){
+async function changeModel(model,action,provider=source(),definition){
  if(!menu||saving)return;
+ const revision=action==='definition'?editing.revision:menu.revision;
+ if((admin.locked()||['default','definition'].includes(action))&&!await admin.unlock())return feedback(t('unlockFailed'));
+ if(menu?.revision!==revision)return feedback(t('menuChanged'));
  const add=action==='add';
+ const name=providers[provider]+' · '+model;
  if(add&&exists(provider,model))return feedback(t('alreadyAdded'));
- if(!add&&!confirm(t('removeConfirm',{model})))return;
+ if(action==='remove'&&!confirm(t('removeConfirm',{model:name})))return;
+ if(action==='default'&&!confirm(t(model==='openrouter/free'?'confirmFree':'confirmDefault',{model:name})))return;
+ $('cancelDefinition').disabled=$('definition').disabled=true;
  saving=true;$('cancel').disabled=true;$('model').disabled=true;showMenu(menu);feedback('');
  try{
-  const res=await admin.post('model',{provider,model,revision:menu.revision,action,confirmed:add});
+  const res=await admin.post('model',{provider,model,revision,action,confirmed:true,definition});
   if(!res.ok)throw Error(res.status);
   menu=await res.json();
+  if(action==='definition')definitionDialog.close();
   if(add){
    // Use the catalog timestamp for known models. Other IDs need a price refresh.
    const selected=catalog.find(m=>m.id===model);
    if(provider==='openrouter'&&selected&&rate(selected.input)!==t('unknown')&&rate(selected.output)!==t('unknown'))savePrice(selected,catalogAt);
    dialog.close();
   }
-  const message=JSON.stringify({action,model:menu.routes?providers[provider]+' · '+model:model});
+  const message=JSON.stringify({action,model:name});
   notice(message);
   try{localStorage.setItem(restartKey,message)}catch{}
-  $('restart').scrollIntoView({block:'nearest'});
+  if(action!=='up'&&action!=='down')$('restart').scrollIntoView({block:'nearest'});
  }catch(error){
   // Only validation failures leave the current revision safe to reuse.
   if(error.message!=='400')menu=null;
-  feedback(error.message==='403'?t('pairAgain'):error.message==='400'?t('invalidModel'):error.message==='409'?t('menuChanged'):t('saveModelError'));
- }finally{tag=null;saving=false;$('cancel').disabled=false;$('model').disabled=false;showMenu(menu);refresh()}
+  feedback(error.message==='403'?t('pairAgain'):error.message==='400'?t(provider==='openrouter'?'invalidModel':'reloadDirect'):error.message==='409'?t('menuChanged'):t('saveModelError'));
+ }finally{
+  tag=null;saving=false;
+  $('cancel').disabled=$('model').disabled=$('cancelDefinition').disabled=$('definition').disabled=false;
+  showMenu(menu);
+  if(menu&&(action==='up'||action==='down')){
+   const index=menuRows(menu).findIndex(r=>r.provider===provider&&r.modelId===model);
+   const controls=$('items').children[index]?.querySelector('.modelActions');
+   const button=controls?.querySelector('[data-action="'+action+'"]');
+   (button?.disabled?controls.querySelector('button:enabled'):button)?.focus();
+  }
+  refresh();
+ }
 }
-$('apply').onclick=()=>changeModel($('model').value.trim(),'add');
+$('apply').onclick=()=>changeModel($('model').value.trim(),'add',source(),$('newDefinition').value||undefined);
 // Keep the quota warning current even while history is paused or unchanged.
 let shownQuota,shownLocale;
 function updateQuota(){
@@ -345,13 +460,17 @@ function render(data=displayed){
  $('parts').textContent=t('parts',{input:fmt(input),output:fmt(output)});
  $('latency').textContent=ms(mean('duration'));
  $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
- $('storage').textContent=decimal(data.bytes/1024,1)+' / '+data.cap/1024+' KiB';
+ $('storage').textContent=t('storage',{size:decimal(data.bytes/1024,1),limit:fmt(data.cap/1024)});
+ $('filterBar').hidden=$('filters').hidden=$('historyList').hidden=!data.rows.length;
+ $('emptyHistory').hidden=!!data.rows.length;
+ $('firstRequest').textContent=t(data.service?.providers?.configured.openrouter===false?'directFirst':'firstRequest');
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
+ $('resetFilters').hidden=!s&&p==='all'&&!term&&!$('providerFilter').value;
  $('limitedOption').hidden=s!=='limited' && !data.rows.some(r=>requestGroup(r)==='limited');
  // Search and pagination should leave the daily summary cards unchanged.
  const list=data.rows.filter(r=>{
   if(!$('providerFilter').hidden&&$('providerFilter').value&&r.provider!==$('providerFilter').value)return false;
-  if(![r.model,r.route].some(value=>value?.toLowerCase().includes(term)))return false;
+  if(term&&![r.model,r.route].some(value=>value?.toLowerCase().includes(term)))return false;
   if(s && requestGroup(r)!==s)return false;
   if(p==='all')return true;
   if(p==='today')return r.time.startsWith(renderedDay);
@@ -371,15 +490,17 @@ function render(data=displayed){
   const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,providers[r.provider]||'—',names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
   fields.forEach((value,i)=>{
    const cell=tr.insertCell();
+   if(i>=4)cell.dataset.label=$('historyTable').tHead.rows[0].cells[i].textContent;
    if(i===3){
     const tag=document.createElement('span');
     const probe=requestGroup(r)==='limited';
-    tag.className=probe?'':r.outcome;
+    tag.className=probe?'probe':r.outcome;
+    if(probe)tag.title=t('probeHint');
     tag.textContent=probe?t('probeLimit'):
       r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
     cell.append(tag);
    }
-   else cell.textContent=value;
+   else cell.textContent=i===4&&value==='—'?t('unknown'):value;
   });
   tr.cells[1].title=r.route||'';
   if(r.route&&r.route!==r.model){
@@ -389,7 +510,7 @@ function render(data=displayed){
   }
   tr.cells[0].title=date.toLocaleString(locale);
  }
- if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=10;cell.className='empty';cell.textContent=data.rows.length?t('noResults'):t('empty')}
+ if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=10;cell.className='empty';cell.textContent=t('noResults')}
  $('total').textContent=t('total',{count:fmt(list.length)});$('page').textContent=page+' / '+pages;
  $('prev').disabled=page===1;$('next').disabled=page===pages;
 }
@@ -407,6 +528,11 @@ function expandSettings(open){
  $('toggleSettings').setAttribute('aria-expanded',String(open));
 }
 $('toggleSettings').onclick=()=>expandSettings($('settings').hidden);
+$('reviewSettings').onclick=()=>{
+ selectTab($('serviceTitle'));
+ expandSettings(true);
+ $('serviceTitle').scrollIntoView({block:'nearest'});
+};
 function showDesktop(info){
  $('connection').hidden=false;
  const state=info.desktop;
@@ -426,8 +552,10 @@ function showDesktop(info){
  const issue=!info.defaultPort?'legacy':messages[state?.status]?state.status:'';
  if(issue!==lastIssue){expandSettings(Boolean(issue));lastIssue=issue}
  $('toggleSettings').classList.toggle('warn',Boolean(issue));
- $('desktopMessage').hidden=!issue;
- const [title,hint]=info.defaultPort?messages[state?.status]||[t('checkingAddress'),'']:[t('upgrade'),t('upgradeHint')];
+ const matched=['matched','updated'].includes(state?.status);
+ const [title,hint]=info.defaultPort?messages[state?.status]||[t(matched?'matched':'checkingAddress'),'']:[t('upgrade'),t('upgradeHint')];
+ $('setupIssue').textContent=issue?profileText(title):'';
+ $('setupAlert').hidden=!issue||!$('service').hidden;
  $('desktopState').textContent=profileText(title);
  $('desktopHint').textContent=profileText(hint);
  $('desktopState').classList.toggle('warn',Boolean(issue));
@@ -530,13 +658,20 @@ async function refresh(){
    if(submitting||saving||menu!==previous)return;
    data=snapshot;
    admin.update(data.service);
+   debug.update(data.debug);
+   if((dialog.open||definitionDialog.open)&&admin.locked()){
+    dialog.close();
+    definitionDialog.close();
+    feedback(t('pairAgain'));
+   }
    updateQuota();
    if(menu?.revision!==data.menu.revision)showMenu(data.menu);
    tag=res.headers.get('etag');
   }
   if(submitting)return;
   showService(data.service);
-  $('live').textContent=paused?t('statsPaused'):t('live');
+  $('live').textContent=t('live');
+  $('live').classList.remove('offline');
   if(!paused){
    // Paused polls can receive a new snapshot before resume gets a 304.
    // Compare objects so that resume always catches up with the latest data.
@@ -551,27 +686,42 @@ async function refresh(){
  }catch{
   if(submitting)return;
   if(!saving&&menu===previous){tag=null;showMenu(null)}
+  debug.update(null);
   const stopped=operation?.action==='stop';
   const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
   const label=stopped?t('stopped'):restarting?t('restarting'):t('disconnected');
   serviceState(label);
   $('connection').hidden=true;
+  $('setupIssue').textContent='';
+  $('setupAlert').hidden=true;
   $('live').textContent=label;
+  $('live').classList.add('offline');
   $('serviceNote').textContent=restarting?t('waitingRestart'):
    (stopped?t('offline'):t('unreachable'))+t('startHint');
   for(const id of ['pid','startedAt','uptime'])$(id).textContent='—';
  }finally{busy=false}
 }
 for(const id of ['search','state','period','providerFilter'])$(id).oninput=()=>{page=1;render()};
+$('resetFilters').onclick=()=>{
+ for(const id of ['search','state','providerFilter'])$(id).value='';
+ $('period').value='all';
+ page=1;render();$('search').focus();
+};
 $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
-$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?t('resume'):t('pause');$('live').textContent=paused?t('paused'):t('connecting');refresh()};
+$('pause').onclick=()=>{
+ paused=!paused;
+ $('pause').textContent=paused?t('resume'):t('pause');
+ if(paused)$('updated').textContent=t('statsPaused');
+ refresh();
+};
 // Repaint the current view without reloading, changing filters or unpausing statistics.
 function redraw(){
  admin.render();
+ debug.update(data.debug,true);
  updateQuota();
  $('pause').textContent=paused?t('resume'):t('pause');
  if(refreshing)$('refreshPrices').textContent=t('refreshing');
- for(const id of ['feedback','dialogError','libraryNotice','serviceNote']){
+ for(const id of ['feedback','dialogError','definitionError','libraryNotice','serviceNote']){
   $(id).textContent='';
  }
  $('feedback').hidden=$('dialogError').hidden=true;
@@ -579,11 +729,11 @@ function redraw(){
  showMenu(menu);
  if(lastUpdate){
   render();
-  $('updated').textContent=t('updatedAt',{time:clock(lastUpdate)});
+  $('updated').textContent=paused?t('statsPaused'):t('updatedAt',{time:clock(lastUpdate)});
  }
  if(data.service&&!operation&&!submitting&&!$('connection').hidden){
   showService(data.service);
-  $('live').textContent=paused?t('statsPaused'):t('live');
+  $('live').textContent=t('live');
  }
  refresh();
 }

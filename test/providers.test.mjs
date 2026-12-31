@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { bridge, alias } from '../src/free-bridge.mjs';
 import { createMonitor } from '../src/monitor.mjs';
 import { credentials, pairCode } from '../src/credentials.mjs';
@@ -44,7 +44,7 @@ async function fixture(t, send, routes = [], vars = env) {
     assert.ok(session);
     assert.equal((await manage('pair',{code})).status,403);
   };
-  return {get,post,manage,unlock,monitor};
+  return {get,post,manage,unlock,monitor,dir};
 }
 
 test('multi-provider mode requires a local bearer, pairs edits, and never forwards it to OpenRouter', async t => {
@@ -241,6 +241,26 @@ const events = [
   {type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:3}},
   {type:'message_stop'}
 ];
+test('debug preserves split SSE frames and separates upstream errors from sanitized Desktop errors',async t=>{
+  let fail=false;
+  const {post,unlock,manage}=await fixture(t,async()=>fail?
+    Response.json({error:{message:'private upstream reason',api_key:'private'}},{status:403}):streamResponse(events,1),[deep]);
+  await unlock();
+  const debug=async(action,id)=>(await manage('debug',{action,id,confirmed:true})).json();
+  await debug('start');
+  assert.deepEqual(await readEvents(await post({...prompt,stream:true})),events);
+  const detail=await debug('read',(await debug('list')).items[0].id);
+  assert.equal(detail.upstreamResponse,await streamResponse(events).text());
+  assert.match(detail.response,/你好/);
+  assert.match(detail.response,/message_stop/);
+  fail=true;
+  assert.equal((await post(prompt)).status,403);
+  const other=await debug('read',(await debug('list')).items[0].id);
+  assert.match(other.upstreamResponse,/private upstream reason/);
+  assert.doesNotMatch(other.upstreamResponse,/"private"/);
+  assert.doesNotMatch(other.response,/private upstream reason/);
+});
+
 test('concurrent free and DeepSeek chats keep separate keys and usage across split UTF-8 frames', async t => {
   const calls = [];
   const {post,monitor} = await fixture(t,async (url,opts)=>{
@@ -302,6 +322,148 @@ test('removal blocks new calls immediately and preserves an already selected in-
 const ai = bind('openai','gpt-6-luna');
 const luna56 = bind('openai','gpt-5.6-luna');
 const ask = {...prompt,model:ai.alias};
+
+test('editing a saved model replaces one entry, forgets all prior IDs and preserves its position',async t=>{
+  const calls=[];
+  const {manage,get,unlock,post}=await fixture(t,async(url,opts)=>{
+    if(url.endsWith('/models'))return Response.json({data:[{id:'deepseek-v4-pro'},{id:deep.modelId}]});
+    calls.push([url,JSON.parse(opts.body).model]);
+    return Response.json({id:'msg_demo',type:'message',role:'assistant',model:'deepseek-v4-pro',
+      content:[{type:'text',text:'ok'}],usage:{input_tokens:1,output_tokens:1}});
+  },[ai,deep]);
+  const menu=async()=> (await get('/dashboard/data')).menu;
+  const initial=await menu();
+  const edit={action:'replace',model:'deepseek-v4-pro',provider:'deepseek',definition:'claude-haiku-5-5',
+    previous:ai.alias,confirmed:true,revision:initial.revision};
+  assert.equal((await manage('model',edit)).status,403);
+  await unlock();
+  assert.equal((await manage('model',edit)).status,400);
+  assert.equal((await manage('catalog',{provider:'deepseek'})).status,200);
+  for(const invalid of [{confirmed:false},{definition:'made-up'},{previous:alias},{previous:'unknown'},
+    {model:'deepseek-missing'},{definition:undefined}])
+    assert.equal((await manage('model',{...edit,...invalid})).status,400);
+  assert.equal((await manage('model',{...edit,model:deep.modelId})).status,409);
+  assert.deepEqual(await menu(),initial);
+  const profile=await manage('model',{action:'definition',provider:ai.provider,model:ai.modelId,
+    definition:'claude-sonnet-5-6',confirmed:true,revision:initial.revision});
+  const {items,revision}=await profile.json();
+  assert.equal((await manage('model',edit)).status,409);
+  const result=await manage('model',{...edit,previous:items[1].alias,revision});
+  assert.equal(result.status,200);
+  const {items:updated}=await result.json();
+  assert.deepEqual(updated.map(m=>m.modelId),['openrouter/free','deepseek-v4-pro',deep.modelId]);
+  assert.equal(updated[1].definition,'claude-haiku-5-5');
+  assert.deepEqual(updated[2],initial.items[2]);
+  assert.equal((await get('/v1/models')).first_id,alias);
+  for(const model of [ai.alias,items[1].alias])assert.equal((await post({...ask,model})).status,400);
+  assert.deepEqual(calls,[]);
+  assert.equal((await post({...ask,model:updated[1].alias})).status,200);
+  assert.deepEqual(calls,[['https://api.deepseek.com/anthropic/v1/messages','deepseek-v4-pro']]);
+});
+
+test('a replacement keeps a selected default only with explicit confirmation',async t=>{
+  const {manage,get,unlock}=await fixture(t,()=>assert.fail('No upstream request'),[ai,deep]);
+  await unlock();
+  const revision=(await get('/dashboard/data')).menu.revision;
+  const selected=await manage('model',{action:'default',provider:'openai',model:ai.modelId,confirmed:true,revision});
+  const edit={action:'replace',provider:'openrouter',model:'vendor/paid',definition:'claude-sonnet-4-5',
+    previous:ai.alias,confirmed:true,revision:(await selected.json()).revision};
+  assert.equal((await manage('model',edit)).status,400);
+  assert.equal((await get('/v1/models')).first_id,ai.alias);
+  assert.equal((await manage('model',{...edit,confirmDefault:true})).status,200);
+  const list=await get('/v1/models');
+  assert.equal(list.first_id,bind('openrouter','vendor/paid').alias);
+  assert.deepEqual(list.data.slice(1).map(m=>m.id),[alias,deep.alias]);
+});
+
+test('Desktop definitions can change without rebinding old sessions or switching providers',async t=>{
+  const models=[];
+  const {manage,get,unlock,post}=await fixture(t,async(_,opts)=>{
+    models.push(JSON.parse(opts.body).model);
+    return Response.json({...base,output:[outputText('ok')]});
+  },[ai,deep]);
+  await unlock();
+  const change=async definition=>manage('model',{action:'definition',provider:'openai',model:ai.modelId,
+    confirmed:true,definition,revision:(await get('/dashboard/data')).menu.revision});
+  assert.equal((await change('../invalid')).status,400);
+  assert.equal((await change('claude-opus-4-6')).status,200);
+  const items=(await get('/dashboard/data')).menu.items;
+  assert.equal(items[1].alias,ai.alias.replace('sonnet-4-5','opus-4-6'));
+  assert.equal(items[2].alias,deep.alias);
+  assert.equal((await change('claude-sonnet-5')).status,200);
+  const current=(await get('/v1/models')).data[1].id;
+  for(const model of [ai.alias,items[1].alias,current])assert.equal((await post({...ask,model})).status,200);
+  assert.deepEqual(models,[ai.modelId,ai.modelId,ai.modelId]);
+  assert.equal((await post({...ask,model:current.replace('sonnet-5','haiku-4-5')})).status,400);
+});
+
+test('debug is opt-in and isolates both message pairs from logs and other sessions',async t=>{
+  const {post,manage,get,unlock,monitor,dir}=await fixture(t,async()=>Response.json({
+    ...base,output:[outputText('private answer')]
+  }),[ai]);
+  const debug=(action,params={})=>manage('debug',{action,...params});
+  assert.equal((await debug('start',{confirmed:true})).status,403);
+  await unlock();
+  await (await post(ask)).text();
+  assert.equal((await debug('start')).status,400);
+  assert.equal((await debug('start',{confirmed:true})).status,200);
+  const list=async()=> (await (await debug('list')).json()).items;
+  assert.deepEqual(await list(),[]);
+  const input={...ask,messages:[{role:'user',content:'private question '+env.OPENAI_API_KEY}]};
+  const response=await post(input);
+  assert.equal((await response.json()).content[0].text,'private answer');
+  const [row]=await list();
+  assert.equal(row.status,200);
+  const detail=await (await debug('read',{id:row.id})).json();
+  assert.match(detail.request,/private question/);
+  assert.equal(JSON.parse(detail.request).model,ai.alias);
+  assert.equal(JSON.parse(detail.upstreamRequest).model,ai.modelId);
+  assert.match(detail.upstreamResponse,/private answer/);
+  assert.equal(JSON.parse(detail.response).content[0].text,'private answer');
+  for(const key of Object.values(env))assert.ok(!JSON.stringify(detail).includes(key));
+  for(const summary of [await get('/dashboard/data'),await list()])
+    assert.doesNotMatch(JSON.stringify(summary),/private answer|private question/);
+  await monitor.drain();
+  const log=await readFile(join(dir,'requests.jsonl'),'utf8');
+  assert.ok(log.includes(row.id));
+  assert.doesNotMatch(log,/private answer|private question/);
+  for(const key of Object.values(env))assert.ok(!log.includes(key));
+  assert.equal((await debug('clear')).status,200);
+  assert.deepEqual(await list(),[]);
+  await (await post(ask)).text();
+  const [next]=await list();
+  await unlock();
+  assert.equal((await debug('read',{id:next.id})).status,403);
+  assert.equal((await debug('start',{confirmed:true})).status,409);
+  assert.equal((await debug('stop')).status,200);
+  assert.equal((await debug('read',{id:next.id})).status,404);
+});
+
+test('ordering never selects a paid default implicitly or changes existing aliases',async t=>{
+  const {get,manage,unlock}=await fixture(t,()=>assert.fail('No inference'),[ai,deep]);
+  const ids=async()=> (await get('/v1/models')).data.map(m=>m.id);
+  const initial=(await get('/dashboard/data')).menu;
+  const edit=async(action,route,confirmed=true,revision)=>manage('model',{action,model:route.modelId,provider:route.provider,
+    confirmed,revision:revision??(await get('/dashboard/data')).menu.revision});
+  assert.equal((await edit('default',deep)).status,403);
+  await unlock();
+  assert.equal((await edit('up',ai)).status,400);
+  assert.equal((await edit('down',ai)).status,200);
+  assert.deepEqual(await ids(),[alias,deep.alias,ai.alias]);
+  assert.equal((await edit('default',ai,true,initial.revision)).status,409);
+  assert.equal((await edit('default',ai,false)).status,400);
+  assert.equal((await edit('default',ai)).status,200);
+  assert.deepEqual(await ids(),[ai.alias,alias,deep.alias]);
+  assert.equal((await get('/v1/models')).first_id,ai.alias);
+  assert.deepEqual((await get('/dashboard/data')).menu.items.map(m=>m.alias),await ids());
+  assert.equal((await edit('remove',ai)).status,400);
+  const freeRoute={modelId:'openrouter/free',provider:'openrouter'};
+  assert.equal((await edit('remove',freeRoute)).status,400);
+  assert.equal((await edit('up',deep)).status,200);
+  assert.deepEqual(await ids(),[ai.alias,deep.alias,alias]);
+  assert.equal((await edit('default',freeRoute)).status,200);
+  assert.deepEqual(await ids(),[alias,ai.alias,deep.alias]);
+});
 test('Luna selection probes disable reasoning and never increase the one-token cap',async t=>{
   const routes=[ai,luna56];
   const calls=[];

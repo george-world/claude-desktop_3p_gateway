@@ -23,7 +23,7 @@ On macOS, Linux or Windows without the launcher, run `npm start` from the projec
 
 1. If the dashboard is open, check the listening address. Links in this guide assume port 38681. Use the displayed port for the [local catalog] and dashboard.
 2. Otherwise, double-click the **Start-Claude-Gateway(OpenRouter-Free)** desktop shortcut or the [launcher](../Start-Claude-Gateway(OpenRouter-Free).cmd) in the project root.
-3. Wait for the dashboard to open in your default browser. Check **Gateway process → Running**. Open Claude Desktop separately.
+3. Wait for the dashboard to open in your default browser. Check **Gateway → Running**. Open Claude Desktop separately.
 4. If the port is occupied, [identify the listener](troubleshooting.md) before sending any messages.
 
 The launcher starts a detached Node.js process directly. Windows may briefly display a console when opening a `.cmd` file. To avoid that flash on a system with Windows Script Host, create a desktop shortcut with target `%SystemRoot%\System32\wscript.exe //nologo "D:\path to gateway\scripts\start-gateway.vbs"`. Replace the example path with the full path to the [startup script](../scripts/start-gateway.vbs).
@@ -34,9 +34,9 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 ## Use the dashboard
 
-The dashboard opens on **Gateway process**. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Select **Claude Desktop models** to manage models. Statistics and request history remain visible on all tabs.
+The dashboard opens on **Models**. Choose models in the message box in Claude Desktop. Open **Gateway** for process controls. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Statistics and request history remain visible on all tabs.
 
-Multi-provider mode adds **API providers**. Run `npm run pair` in the gateway folder to unlock management in one tab. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
+Multi-provider mode adds **Providers & costs**. On Windows, select **Unlock controls**. The gateway checks that the browser runs in the same Windows account and session. **Add model** runs this check automatically when needed. The tab stays unlocked for 30 minutes, until reloaded or until the gateway restarts. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
 
@@ -50,7 +50,7 @@ The Windows folder picker uses the selected language for its title and confirmat
 
 ### Manage the gateway process
 
-The Windows launcher opens the dashboard in your default browser. The **Gateway process** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
+The Windows launcher opens the dashboard in your default browser. The **Gateway** panel shows the PID, listening address, start time and uptime. These details update even when statistics are paused.
 
 - **Restart gateway** starts a new background process after the current listener closes. Keep the tab open to reconnect and check the new PID. If it stays offline, run the launcher again.
 - **Stop gateway** shuts down only this gateway instance. Start it again with the Windows launcher or `npm start`. Closing the dashboard tab leaves the gateway running.
@@ -59,7 +59,7 @@ Both actions require confirmation. Wait for active requests and model changes to
 
 ### Choose the configuration folder
 
-On Windows, look under **Gateway process → Connection settings → Claude settings folder**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
+On Windows, look under **Gateway → Connection settings → Claude settings folder**. Automatic detection checks the following locations for a `configLibrary` folder inside either `Claude-3p` or `Claude`.
 
 - `%LOCALAPPDATA%` and `%APPDATA%`
 - The `LocalCache\Local` and `LocalCache\Roaming` folders under `%LOCALAPPDATA%\Packages\Claude_<publisher>`
@@ -81,9 +81,12 @@ Only one active gateway profile for the current mode may match. Legacy mode look
 ### Manage models and prices
 
 - **Add a model.** Select a source in multi-provider mode. The gateway caches catalogs per provider for five minutes. OpenRouter offers manual IDs and prices per million tokens. Direct catalogs require a key and only allow supported IDs listed by the provider.
-- **Refresh prices.** The gateway looks up added OpenRouter models, up to four at a time. It skips the free default and direct models. Public price requests use no key. Catalog and price requests trigger no inference.
+- **Edit a Claude Desktop profile.** Click the profile on a model row or select one when adding a model. Each route has its own full ID, so several models can share a profile. Desktop may offer different controls or assume a different context length. The actual provider and model stay the same. Previously advertised IDs work while the route stays in the list. [[S5]]
+- **Change the default.** OpenRouter Free starts first. Select **Set default** on a configured model and confirm. New conversations and background checks can incur charges on a paid default. To switch back, select **Set default** on OpenRouter Free. Choose a new default before removing the old one. Free always stays in the list.
+- **Reorder models.** Use **Up** and **Down** below the default. These controls leave the default unchanged.
+- **Refresh prices.** The gateway looks up added OpenRouter models, up to four at a time. It skips OpenRouter Free and direct models. Public price requests use no key. Catalog and price requests trigger no inference.
 - **Check timestamps.** Each row shows the local time of the last successful quote. The browser stores prices and timestamps. A failed lookup leaves the previous values intact and other rows can still update. Refresh after changing browsers or clearing site data. Price changes require no restart.
-- **Update the model picker.** After adding or removing models, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
+- **Update the model picker.** After changing the model list, order, default or profiles, keep the gateway running. Right-click Claude in the Windows system tray, select **Quit** and reopen Claude Desktop. Check the menu, then acknowledge the restart reminder. The acknowledgment only dismisses the reminder.
 
 ### Read request statistics
 
@@ -91,6 +94,15 @@ Only one active gateway profile for the current mode may match. Legacy mode look
 - **Local totals** include only retained requests, grouped by start date in UTC. Input tokens include separately reported cache reads and writes. Streaming output uses cumulative counts. Missing historical metrics appear as a dash.
 - **Duration** runs from request arrival through response forwarding. It excludes later model and quota lookups. Time to first chunk measures the wait for the first streaming content delta. Output speed divides output tokens by total seconds, including wait time.
 - **History** shows local time and up to 12 requests per page. One chat can trigger multiple requests. The oldest records disappear as logs rotate.
+
+### Inspect request and response bodies
+
+1. Choose **Debug** beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. Earlier requests have no saved bodies.
+2. Reproduce the issue. Select a request by time, provider and model. Switch between **Desktop and gateway** and **Gateway and provider** to compare the original request, the translated request and the two responses. Local rejections have no provider side.
+3. Read the conversation, inspect formatted JSON or view raw text, including streamed events. Responses appear after completion. Large or interrupted records can be partial. Redaction applies to all views. Treat captured text, files and tool output as private.
+4. Select **Clear records** to keep recording with an empty list, or **Stop and clear** to finish. Pausing statistics leaves Debug running. Only the initiating management session can read the bodies. Other authorized tabs can stop capture.
+
+Debug keeps at most 20 records in memory with a shared 64 MiB budget. Older records can be evicted. It clears the session after 15 minutes at most, when management access expires, or on gateway shutdown. Leaving the page also requests a stop. Use **Stop and clear** before leaving to verify cleanup. See the [security guide](../SECURITY.md) before sharing anything.
 
 ### Quota and rate limits
 
@@ -161,3 +173,4 @@ Full MCP workflows, server-side tools, automatic review and token-counting endpo
 [S2]: https://support.claude.com/en/articles/10065433-install-claude-desktop "Install Claude Desktop"
 [S3]: https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list "Node.js 24 supported platforms"
 [S4]: https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features-resources "Microsoft Windows deprecated features and VBScript retirement"
+[S5]: https://claude.com/docs/third-party/claude-desktop/models "Claude Desktop models and effort levels"

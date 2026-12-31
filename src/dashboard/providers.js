@@ -4,8 +4,32 @@ export const providers = {openrouter:'OpenRouter',openai:'OpenAI',deepseek:'Deep
 const $ = id=>document.getElementById(id);
 
 export function menuRows(menu) {
+  if(menu.items)return menu.items;
   return [{provider:'openrouter',modelId:'openrouter/free'},
     ...(menu.routes ?? menu.ids.map(modelId=>({provider:'openrouter',modelId})))];
+}
+
+export function desktopDefinition(alias) {
+  const match=/(?:^|\/)claude-(sonnet|opus|haiku|fable)-(\d+)(?:[.-](\d+))?$/.exec(alias);
+  if(!match)return null;
+  const [,family,major,minor]=match;
+  return 'Claude '+family[0].toUpperCase()+family.slice(1)+' '+major+(minor?'.'+minor:'');
+}
+
+// Suggestions are for the exact upstream and our adapter settings. They do
+// not participate in catalog validation, routing or the saved default.
+export function profileAdvice(provider,modelId) {
+  switch(provider+':'+modelId){
+    case 'openrouter:openrouter/free':return {profile:'claude-sonnet-4-5',reason:'adviceFree'};
+    case 'openai:gpt-6.2-sol':return {profile:'claude-sonnet-5-6',reason:'adviceSol'};
+    case 'openai:gpt-5.6-luna':return {profile:'claude-haiku-5-5',reason:'adviceLuna'};
+    case 'deepseek:deepseek-flash':return {profile:'claude-haiku-5-5',reason:'adviceFlash'};
+  }
+}
+
+// Discovery does not advertise an extended-context override for 4.x IDs.
+export function desktopWindow(profile) {
+  return /^claude-(?:sonnet|haiku|opus|fable)-5(?:-|$)/.test(profile)?'1M':'200K';
 }
 
 // A completed Desktop selection check can have no upstream completion.
@@ -43,21 +67,20 @@ export function providerSummary(rows) {
 
 // Pairing is tab-local. Do not put a credential in the DOM, URL or browser storage.
 export function management(changed) {
-  let session, timer, instance, settings, totals = providerSummary([]);
-  const checks = new Map();
-  const locked = () => Boolean(settings && !session);
+  let session, timer, instance, settings, unlocking=false, totals=providerSummary([]);
+  const checks=new Map();
+  const locked=()=>Boolean(settings&&!session);
 
   function reset() {
     clearTimeout(timer);
-    session = undefined;
-    $('pairCode').value='';
+    session=undefined;
     $('pairError').textContent='';
   }
 
   async function post(action,body,timeout=5000) {
     const response=await fetch('/dashboard/'+action,{
       method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Gateway-Session':session}:{})},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(timeout)
+      body:JSON.stringify(body),signal:AbortSignal.timeout(timeout),keepalive:action==='debug'&&body.action==='release'
     });
     if (response.headers.get('X-Pair-Required')) {
       reset();
@@ -66,21 +89,38 @@ export function management(changed) {
     return response;
   }
 
-  $('pairButton').onclick=async()=>{
-    const code=$('pairCode').value.trim();
-    $('pairCode').value='';
-    $('pairButton').disabled=true;
+  async function unlock(add=false) {
+    if (session)return true;
+    if (settings?.error||unlocking) return false;
+    const owner=instance;
+    // Only older non-Windows workflows need the one-time code.
+    const legacy=settings?.localUnlock===false;
+    const code=legacy?prompt(t('legacyCode'))?.trim():undefined;
+    if(legacy&&!code)return;
+    if(legacy&&!/^[\w-]{12}$/.test(code)){
+      $('pairError').textContent=t('badCode');
+      return;
+    }
+    unlocking=true;
+    $('pairError').textContent='';
+    changed();
     try {
-      const response=await post('pair',{code});
-      if (!response.ok) throw Error();
-      session=(await response.json()).session;
+      const response=legacy?await post('pair',{code}):await post('unlock',{instance},23000);
+      if(!response.ok) throw Error(response.status);
+      const result=await response.json();
+      if(owner!==instance) return;
+      if(!result.session) throw Error();
+      session=result.session;
       timer=setTimeout(()=>{reset();changed()},1800000);
-      $('pairError').textContent='';
-      changed();
-    } catch { $('pairError').textContent=t('pairFailed'); }
-    finally { $('pairButton').disabled=false; }
-  };
-  $('pairCode').onkeydown=e=>{if(e.key==='Enter') $('pairButton').click()};
+    } catch(error) {
+      if(owner===instance) $('pairError').textContent=t(legacy?'badCode':error.message==='409'?'busy':'unlockFailed');
+    } finally {
+      unlocking=false;
+      changed(!!session&&add);
+    }
+    return !!session;
+  }
+  $('unlock').onclick=()=>unlock();
 
   async function catalog(provider,refresh=false) {
     const owner=instance;
@@ -107,8 +147,10 @@ export function management(changed) {
     $('brand').textContent=settings?'/ '+t('multi'):'/ OpenRouter';
     $('template').download=(settings?'Claude-Gateway':'OpenRouter-Free')+'.json';
     if (!settings) return;
-    $('pairInputs').hidden=!!session||!!settings.error;
-    $('pairStatus').textContent=settings.error?t(settings.error):session?t('paired'):t('pairHint');
+    $('unlock').hidden=!!session||!!settings.error;
+    $('unlock').disabled=unlocking;
+    $('unlock').textContent=t(unlocking?'checking':'unlock');
+    $('pairStatus').textContent=t(settings.error||(session?'paired':unlocking?(settings.localUnlock?'unlocking':'checking'):'pairHint'));
     $('pairStatus').classList.toggle('priceError',!!settings.error);
     const value=n=>n==null?'—':n.toLocaleString(locale,{maximumSignificantDigits:10});
     for(const [provider,name] of Object.entries(providers)) {
@@ -124,6 +166,8 @@ export function management(changed) {
         row.cells[6].append(button);
       }
       const [title,state,count,input,output,fee,action]=row.cells;
+      for(const [cell,key] of [[count,'requests'],[input,'inputTokens'],[output,'outputTokens'],[fee,'reported']])
+        cell.dataset.label=t(key);
       title.textContent=name;
       const label=check?.label ?? (configured?'unverified':'notConfigured');
       state.textContent=t(label);
@@ -133,10 +177,13 @@ export function management(changed) {
       input.textContent=value(stats.input);
       output.textContent=value(stats.output);
       fee.textContent=value(stats.cost);
-      if (stats.unknown) fee.textContent+=' · '+t('unpriced',{count:value(stats.unknown)});
+      if (stats.unknown) fee.textContent=(stats.cost==null?'':fee.textContent+' · ')+t('unpriced',{count:value(stats.unknown)});
       action.firstChild.textContent=t('check');
+      action.firstChild.setAttribute('aria-label',t('checkProvider',{name}));
       action.firstChild.disabled=!configured||locked()||label==='checking';
-      $('source').querySelector('[value="'+provider+'"]').disabled=!configured;
+      const option=$('source').querySelector('[value="'+provider+'"]');
+      option.disabled=!configured;
+      option.textContent=configured?name:name+' · '+t('notConfigured');
     }
   }
 
@@ -146,9 +193,9 @@ export function management(changed) {
       checks.clear();
       instance=service?.instance;
       settings=service?.providers;
-      if(!settings && !$('providers').hidden) $('serviceTitle').click();
+      if(!settings && !$('providers').hidden) $('menuTitle').click();
     }
     render();
   }
-  return {update,post,locked,render,catalog};
+  return {update,post,locked,unlock,render,catalog,get unlocking(){return unlocking},get authenticated(){return !!session}};
 }
