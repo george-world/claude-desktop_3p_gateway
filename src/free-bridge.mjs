@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { defaultPort, startGateway } from './ports.mjs';
-import { desktopManager, sameWindowsUser } from './desktop.mjs';
+import { desktopManager, pickProject, sameWindowsUser } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, observeResponse } from './request-log.mjs';
 import { createMonitor, freeRoute } from './monitor.mjs';
@@ -33,6 +33,7 @@ const assets = new Map([
   ['/dashboard/app.js', ['app.js','text/javascript']],
   ['/dashboard/providers.js', ['providers.js','text/javascript']],
   ['/dashboard/debug.js', ['debug.js','text/javascript']],
+  ['/dashboard/approvals.js', ['approvals.js','text/javascript']],
   ['/dashboard/i18n.js', ['i18n.js','text/javascript']],
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
@@ -104,6 +105,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   const routes = () => entries(picker);
   const debug=createDebug(access,{dir:monitor?.directory});
   const approvals=monitor?.directory&&!access.error?createApprovals(monitor.directory,approvalConfig):null;
+  let choosingProject=false;
   const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
   const menu = () => ({ revision, ids:routerIds(), definitions, items:desktopItems(routes(),picker), ...(access.multi ? {routes:routes()} : {}) });
   // Only the model picker loads the public catalog. Keep discovery local.
@@ -187,6 +189,16 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         }
         if(path==='/dashboard/approvals'){
           if(!approvals)return fail(503,'Approvals unavailable');
+          if(selection?.action==='choose'){
+            if(process.platform!=='win32'||choosingProject)return fail(409,'Picker unavailable');
+            choosingProject=true;
+            try{
+              const root=await pickProject(selection.language);
+              if(closing||!access.hasSession(session))return fail(403,'Session expired');
+              return json(200,{root});
+            }catch{return fail(503,'Picker unavailable')}
+            finally{choosingProject=false}
+          }
           const [status,value]=approvals.command(selection??{});
           return value?json(status,value):fail(status,'Approval settings unavailable');
         }

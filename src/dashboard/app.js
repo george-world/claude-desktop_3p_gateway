@@ -1,5 +1,6 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
 import {debugPanel} from './debug.js';
+import {approvalPanel} from './approvals.js';
 
 import {desktopDefinition, desktopWindow, effortLabel, management, menuRows, profileAdvice, providers, requestGroup, requestSummary} from './providers.js';
 
@@ -15,6 +16,7 @@ function selectTab(selected){
  }
  selected.focus({preventScroll:true});
  if(selected===$('debugTab'))debug.load();
+ if(selected===$('approvalTitle'))approvals.update(data.approvalVersion,true);
  if(tabs.includes(selected))$('setupAlert').hidden=selected===$('serviceTitle')||!$('setupIssue').textContent;
 }
 for(const tab of document.querySelectorAll('[role=tab]')){
@@ -47,12 +49,14 @@ const admin=management(()=>{
  if(expired)dialog.close();
  admin.render();
  debug.update(data.debug,true);
+ approvals.update(data.approvalVersion,true);
  showMenu(menu);
  if(data.service&&!operation&&!submitting&&!$('connection').hidden)showService(data.service);
  if(expired)feedback(t('pairAgain'));
  if(!admin.locked()&&$('debugPanel').hidden)tabs.find(tab=>tab.getAttribute('aria-selected')==='true').focus();
 });
 const debug=debugPanel(admin);
+const approvals=approvalPanel(admin);
 const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
 await initLanguage(redraw);
 // The modal makes the page behind it inert. Keep errors inside the active dialog.
@@ -806,6 +810,7 @@ async function refresh(){
    tag=res.headers.get('etag');
   }
   if(submitting)return;
+  approvals.update(data.approvalVersion);
   showService(data.service);
   $('live').textContent=t('live');
   $('live').classList.remove('offline');
@@ -828,6 +833,7 @@ async function refresh(){
   tag=null;
   if(!saving&&menu===previous)showMenu(null);
   debug.update(null);
+  approvals.update(null);
   const stopped=operation?.action==='stop';
   const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
   const label=stopped?t('stopped'):restarting?t('restarting'):t('disconnected');
@@ -860,6 +866,7 @@ $('pause').onclick=()=>{
 function redraw(){
  admin.render();
  debug.update(data.debug,true);
+ approvals.update(data.approvalVersion,true);
  updateQuota();
  $('pause').textContent=paused?t('resume'):t('pause');
  if(refreshing)$('refreshPrices').textContent=t('refreshing');

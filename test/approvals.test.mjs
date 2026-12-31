@@ -281,6 +281,8 @@ test('Dashboard requires management access, explicit opt-in and fresh revisions 
   assert.equal((await api.post({action:'list'},{origin:'https://example.org'})).status,403);
   const empty=await api.act('list');
   assert.deepEqual(empty.projects,[]);
+  assert.equal(empty.folderPicker,process.platform==='win32');
+  assert.equal((await api.post({action:'choose'},{'X-Gateway-Session':''})).status,403);
   const saved=await api.act('add',{root});
   const [p]=saved.projects;
   assert.equal(p.enabled,false);

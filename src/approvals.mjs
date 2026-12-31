@@ -57,7 +57,7 @@ export function createApprovals(directory,config=directory){
     version++;
   }
   function snapshot(notice){
-    return [200,{revision,version,warning,historyWarning,notice,
+    return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
       projects:projects.map(p=>({...p,hook:status(p),exceptions:p.exceptions.map(r=>({...visible(r),
         changed:r.kind==='test'&&taskFingerprint(p.root,r.target)!==r.fingerprint}))})),
       history:history.map(r=>({...visible(r),canSave:canSave(r)}))}];

@@ -181,7 +181,11 @@ export async function syncDesktop(port,library,running=desktopRunning){
 }
 
 // Use the Windows file dialog in folder mode. The browser cannot provide a filesystem path.
-async function pickLibrary(current,language){
+export function pickProject(language){
+  return pickLibrary('',language,true);
+}
+
+async function pickLibrary(current,language,project=false){
   const file=language==='zh-CN'?'zh-CN.json':'en.json';
   const labels=JSON.parse(await readFile(new URL('./dashboard/locales/'+file,import.meta.url),'utf8'));
   const script=`
@@ -256,7 +260,7 @@ public static class GatewayFolderPicker {
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-STA','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
     {windowsHide:true,timeout:120000,env:{...childEnvironment(),GATEWAY_PICKER_START:current||'',
-      GATEWAY_PICKER_TITLE:labels.pickerTitle,GATEWAY_PICKER_OK:labels.pickerOk}});
+      GATEWAY_PICKER_TITLE:project?labels.approvalPick:labels.pickerTitle,GATEWAY_PICKER_OK:labels.pickerOk}});
   return stdout;
 }
 

@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { createDebug } from '../src/debug.mjs';
 import { debugKind, debugPage, debugReason, parseBody, streamBlocks } from '../src/dashboard/debug.js';
+import { approvalPage } from '../src/dashboard/approvals.js';
 import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
 import { desktopDefinition, desktopWindow, profileAdvice, providerSummary, menuRows, requestGroup, requestSummary } from '../src/dashboard/providers.js';
 import { definitions } from '../src/routes.mjs';
@@ -382,6 +383,17 @@ test('automatic language uses Chinese for all Chinese locales and English otherw
   assert.equal(translate(messages,'zh-CN','label',{name:'$&'}),'Hello $&');
 });
 
+test('approval history filters by project first and never shows a stale page after clearing',()=>{
+  const rows=Array.from({length:43},(_,index)=>({project:index%2?'A':'B',decision:index%4?'ask':'deny',index}));
+  const last=approvalPage(rows,'B','deny',3);
+  assert.deepEqual([last.page,last.pages,last.rows.map(x=>x.index)],[2,2,[40]]);
+  const first=approvalPage(rows,'A','',1);
+  assert.equal(first.pages,3);
+  assert.equal(first.rows.length,10);
+  assert.ok(first.rows.every(x=>x.project==='A'));
+  assert.deepEqual(approvalPage([],'A','ask',3),{page:1,pages:1,rows:[]});
+});
+
 test('both languages cover dashboard keys and preserve interpolation variables',async()=>{
   const en=JSON.parse(await source('locales/en.json'));
   const zh=JSON.parse(await source('locales/zh-CN.json'));
@@ -395,7 +407,14 @@ test('both languages cover dashboard keys and preserve interpolation variables',
   }
   for(const level of ['default','none','desktop','low','medium','high','xhigh','max'])
     assert.ok(en['effort_'+level]);
-  const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'))+(await source('debug.js'));
+  for(const category of ['read','edit','test','external','sensitive','exposure']){
+    assert.ok(en['rule_'+category]&&en['hint_'+category]);
+  }
+  for(const [prefix,values] of Object.entries({
+    decision:['allow','ask','deny','inherit'],reason:['category','exception','unmatched','unconfirmed','changed'],
+    approvalDialog:['enable','disable','remove','rules','remember','forget','clear']
+  }))for(const value of values)assert.ok(en[prefix+'_'+value]);
+  const html=await source('index.html'),js=(await source('app.js'))+(await source('providers.js'))+(await source('debug.js'))+(await source('approvals.js'));
   // Cover both static HTML bindings and translation calls with literal JS keys.
   for(const [,key] of html.matchAll(/data-(?:i18n|title|aria-label|placeholder)="([^"]+)"/g))
     assert.ok(Object.hasOwn(en,key),key);
@@ -411,7 +430,7 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   // Browser module downloads can send Origin. Dynamic dashboard data uses
   // a different rule, so exercise both paths against the same listener.
   const get=(file,headers={})=>fetch(origin+'/dashboard/'+file,{headers});
-  for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],['providers.js','text/javascript'],['debug.js','text/javascript'],
+  for(const [name,type] of [['app.js','text/javascript'],['i18n.js','text/javascript'],['providers.js','text/javascript'],['debug.js','text/javascript'],['approvals.js','text/javascript'],
       ['favicon.svg','image/svg+xml'],['style.css','text/css'],['locales/en.json','application/json'],['locales/zh-CN.json','application/json']]){
     const res=await get(name,{origin});
     assert.equal(res.status,200);
@@ -429,6 +448,10 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   assert.doesNotMatch(selected[0],/tabindex="-1"/);
   assert.match(html,/<div id="service" role="tabpanel" aria-labelledby="serviceTitle">/);
   assert.match(html,/<div id="routing" role="tabpanel" aria-labelledby="menuTitle" hidden>/);
+  assert.match(tabs,/id="approvalTitle"[^>]*aria-controls="approvals"/);
+  assert.match(html,/<div id="approvals" role="tabpanel" aria-labelledby="approvalTitle" hidden>/);
+  assert.match(html,/id="approvalHistoryTab"[^>]*aria-controls="approvalHistory"/);
+  assert.match(html,/id="approvalEditor"[^>]*hidden/);
   assert.match(html,/<link rel="icon"[^>]*href="\/dashboard\/favicon.svg"/);
   assert.match(html,/<nav><img src="\/dashboard\/favicon.svg"/);
   assert.equal((await get('app.js',{origin:'https://example.org'})).status,403);
