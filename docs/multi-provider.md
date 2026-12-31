@@ -34,7 +34,7 @@ Windows user variables can be read by other programs running as you. To limit ex
 ## 2. Add the models
 
 1. Start the gateway with the Windows launcher or `npm start`. Check the displayed address and PID. A second launch may reconnect to an older process.
-2. On Windows, click **Unlock controls**. The gateway checks that the browser runs in the same Windows account and sign-in session. **Add model** starts the same check automatically. No terminal or API key entry is needed. Access lasts 30 minutes in that tab. Unlock again after a reload or gateway restart.
+2. On Windows, click **Unlock controls**. The gateway checks that the browser runs in the same Windows account and sign-in session. Until you unlock, model controls, provider checks, gateway changes and Debug actions are disabled. You can still browse statistics and request history. No terminal or API key entry is needed. Access lasts 30 minutes in that tab. Unlock again after a reload or gateway restart.
 3. Under **Providers & costs**, use **Check access**. OpenRouter checks the key. OpenAI and DeepSeek check access to the model directory. Success does not guarantee inference permission or available funds. Dashboard polling makes no provider requests.
 4. Under **Models → Add model**, choose **Model source** and add a model. For direct providers, the gateway filters the account catalog by model name and excludes known specialized endpoints. Listing does not guarantee compatibility or inference access. Adding a model sends no inference. Direct requests may incur charges.
 

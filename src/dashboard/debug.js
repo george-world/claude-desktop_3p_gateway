@@ -167,13 +167,14 @@ export function debugPanel(admin){
   function draw(){
     const enabled=state.enabled;
     const saved=!!state.bytes||state.warning;
-    $('debugSwitch').disabled=busy||admin.unlocking||!state.cap;
+    const blocked=busy||admin.unlocking||admin.locked()||!state.cap;
+    $('debugSwitch').disabled=blocked;
     $('debugSwitch').classList.toggle('remove',!!enabled);
     $('debugSwitch').classList.toggle('primary',!enabled);
     $('debugSwitch').textContent=t(busy||admin.unlocking?'checking':enabled?'debugStop':'debugStart');
     $('debugView').hidden=enabled||opened||!saved;
     $('debugClear').hidden=(!opened&&!state.warning)||(!saved&&!items.length);
-    $('debugView').disabled=$('debugClear').disabled=busy||admin.unlocking;
+    $('debugView').disabled=$('debugClear').disabled=blocked;
     $('debugStorageWarning').hidden=!state.warning;
     $('debugStorage').textContent=state.cap?t('debugStorage',{size:size(state.bytes),limit:state.cap/1048576}):'';
     $('debugHelp').textContent=state.fileLimit?t('debugHelp',{perFile:size(state.fileLimit)}):'';
@@ -306,8 +307,8 @@ export function debugPanel(admin){
   }
   async function load(){
     if(!opened||!admin.authenticated||$('debugPanel').hidden||loaded===state.version||busy)return;
-    const seq=++listSequence;
     // A later refresh or an expired session invalidates an in-flight list.
+    const seq=++listSequence;
     try{
       const result=await call('list');
       if(seq!==listSequence||!opened||!admin.authenticated)return;
@@ -326,9 +327,9 @@ export function debugPanel(admin){
   }
   function update(next,force=false){
     next=next??{};
-    if(!force&&next.version===state.version&&next.enabled===state.enabled&&
     // Language changes and lost authorization require a redraw even when
     // the server has not published a new version.
+    if(!force&&next.version===state.version&&next.enabled===state.enabled&&
       next.bytes===state.bytes&&(!opened||admin.authenticated))return;
     state=next;
     clearTimeout(expiry);
@@ -339,14 +340,14 @@ export function debugPanel(admin){
     load();
   }
   async function control(action){
-    if(busy)return;
+    if(busy||admin.locked()||!state.cap)return;
     if(action==='start'&&!confirm(t('debugConfirm')))return;
     if(action==='clear'&&!confirm(t('debugClearConfirm')))return;
     busy=true;
     error();
     draw();
     try{
-      if(!await admin.unlock())return error('unlockFailed');
+      if(!await admin.requireSession())return error('unlockFailed');
       if(action!=='view'){
         state=await call(action,{confirmed:true,...(action==='start'?{persist:true}:{})});
       }

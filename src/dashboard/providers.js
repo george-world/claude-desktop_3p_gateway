@@ -74,7 +74,9 @@ export function providerSummary(rows) {
 export function management(changed) {
   let session, timer, instance, settings, unlocking=false, totals=providerSummary([]);
   const checks=new Map();
-  const locked=()=>Boolean(settings&&!session);
+  // Legacy OpenRouter keeps its public controls. Multi-provider tabs must
+  // explicitly unlock before any management action, including Debug.
+  const locked=()=>!instance||Boolean(settings&&(!session||settings.error));
 
   function reset() {
     clearTimeout(timer);
@@ -82,21 +84,28 @@ export function management(changed) {
     $('pairError').textContent='';
   }
 
-  async function post(action,body,timeout=5000) {
-    const response=await fetch('/dashboard/'+action,{
-      method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Gateway-Session':session}:{})},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(timeout),keepalive:action==='debug'&&body.action==='release'
-    });
-    if (response.headers.get('X-Pair-Required')) {
+  async function request(action,options) {
+    // A late response from a previous session must not revoke a newer one.
+    const sent=session;
+    if(sent)options.headers['X-Gateway-Session']=sent;
+    const response=await fetch('/dashboard/'+action,options);
+    if (sent&&sent===session&&response.headers.get('X-Pair-Required')) {
       reset();
       changed();
     }
     return response;
   }
 
-  async function unlock(add=false) {
+  function post(action,body,timeout=5000) {
+    return request(action,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(timeout),keepalive:action==='debug'&&body.action==='release'
+    });
+  }
+
+  async function unlock() {
     if (session)return true;
-    if (settings?.error||unlocking) return false;
+    if (!instance||settings?.error||unlocking) return false;
     const owner=instance;
     // Only older non-Windows workflows need the one-time code.
     const legacy=settings?.localUnlock===false;
@@ -121,25 +130,35 @@ export function management(changed) {
       if(owner===instance) $('pairError').textContent=t(legacy?'badCode':error.message==='409'?'busy':'unlockFailed');
     } finally {
       unlocking=false;
-      changed(!!session&&add);
+      changed();
     }
     return !!session;
   }
-  $('unlock').onclick=()=>unlock();
+  $('unlock').onclick=unlock;
+  // Only legacy mode has no explicit unlock button. Its sensitive actions
+  // still require account verification before opening an editor or archive.
+  const requireSession=()=>!locked()&&(Boolean(session)||(!settings&&unlock()));
 
   async function catalog(provider,refresh=false) {
+    if(locked()||!settings?.configured[provider])throw Error('403');
+    if(checks.get(provider)?.label==='checking')throw Error('409');
     const owner=instance;
     const status={label:'checking'};
     checks.set(provider,status);
     render();
     try {
       const res=await post('catalog',{provider,refresh},12000);
-      if(!res.ok || owner!==instance) throw Error(res.status);
+      if(!res.ok) throw Error(res.status);
       const value=await res.json();
+      if(owner!==instance||locked())throw Error('403');
       status.label=provider==='openrouter'?'keyVerified':'catalogVerified';
       status.time=value.updatedAt;
       return value;
     } catch (error) {
+      if(locked()||instance!==owner){
+        if(checks.get(provider)===status)checks.delete(provider);
+        throw error;
+      }
       status.label=({'401':'keyRejected','403':'keyRejected','429':'checkLimited'})[error.message]||'checkFailed';
       status.time=Date.now();
       throw error;
@@ -147,15 +166,18 @@ export function management(changed) {
   }
 
   function render(rows) {
+    // A language change or access check can redraw the table without a
+    // new history snapshot. Reuse the totals shown while stats are paused.
     if(rows) totals=providerSummary(rows);
     $('pairing').hidden=$('providersTitle').hidden=$('providerFilter').hidden=!settings;
     $('brand').textContent=settings?'/ '+t('multi'):'/ OpenRouter';
     $('template').download=(settings?'Claude-Gateway':'OpenRouter-Free')+'.json';
     if (!settings) return;
     $('unlock').hidden=!!session||!!settings.error;
-    $('unlock').disabled=unlocking;
+    $('unlock').disabled=unlocking||!instance;
+    $('unlock').setAttribute('aria-busy',String(unlocking));
     $('unlock').textContent=t(unlocking?'checking':'unlock');
-    $('pairStatus').textContent=t(settings.error||(session?'paired':unlocking?(settings.localUnlock?'unlocking':'checking'):'pairHint'));
+    $('pairStatus').textContent=t(!instance?'disconnected':settings.error||(session?'paired':unlocking?(settings.localUnlock?'unlocking':'checking'):'pairHint'));
     $('pairStatus').classList.toggle('priceError',!!settings.error);
     const value=n=>n==null?'—':n.toLocaleString(locale,{maximumSignificantDigits:10});
     for(const [provider,name] of Object.entries(providers)) {
@@ -166,8 +188,6 @@ export function management(changed) {
         row=$('providerBody').insertRow();
         row.id=provider+'Row';
         for (let i=0;i<7;i++) row.insertCell();
-    // A language change or access check can redraw the table without a
-    // new history snapshot. Reuse the totals shown while stats are paused.
         const button=document.createElement('button');
         button.onclick=()=>catalog(provider,true).catch(()=>{});
         row.cells[6].append(button);
@@ -199,10 +219,11 @@ export function management(changed) {
       reset();
       checks.clear();
       instance=service?.instance;
-      settings=service?.providers;
+      if(service)settings=service.providers;
       if(!settings && !$('providers').hidden) $('menuTitle').click();
     }
     render();
   }
-  return {update,post,locked,unlock,render,catalog,get unlocking(){return unlocking},get authenticated(){return !!session}};
+  return {update,post,request,locked,requireSession,render,catalog,
+    get unlocking(){return unlocking},get authenticated(){return !!session}};
 }

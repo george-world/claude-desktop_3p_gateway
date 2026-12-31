@@ -38,7 +38,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #management{margin-top:14px}
 #pairing{font-size:13px;color:#46606e}
 #unlock{font-weight:600;color:#006e66}
-#openAdd[aria-busy=true],#unlock:disabled{cursor:progress;color:#125851;background:#e4f7f1}
+#openAdd[aria-busy=true],#unlock[aria-busy=true]{cursor:progress;color:#125851;background:#e4f7f1}
 #setupAlert,#serviceNote:not(:empty),#pairError:not(:empty){margin-top:12px;border:1px solid #efcc9b;border-radius:10px;padding:12px 16px;color:#783709;background:#fff6e8;overflow-wrap:anywhere}
 #setupAlert button{margin-left:auto}
 #modelIntro{flex:1 1 380px}
@@ -111,7 +111,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #debugPanel p{margin:10px 0;overflow-wrap:anywhere}
 #debugPanel p:empty{display:none}
 #debugPanel .flex.right{gap:8px}
-#debugClear{color:#993825}
+#debugClear:enabled{color:#993825}
 #debugHelp{max-width:108ch}
 #debugFilters{margin:16px 0 12px;gap:8px}
 #debugSearch{width:min(340px,100%)}
@@ -224,6 +224,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 .modelActions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
 .modelActions button{padding:6px 10px}
 .desktopProfile small{margin:0}
+.desktopProfile button:disabled{color:#6a7880;text-decoration:none}
 .desktopProfile button{color:#006e66;font-weight:600;min-height:30px;padding:2px 4px;border-color:transparent;background:transparent;margin-left:-4px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#83b7af}
 #aliasPreview,#definitionRoute,#newShared{display:block;overflow-wrap:anywhere;user-select:text}
 #aliasPreview{background:#edf5f3;padding:10px;color:#234942}
@@ -235,7 +236,8 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
 #currentModel p,#advice p{margin-top:4px}
 #advice{margin-top:12px;background:#eff8f6;border-left:3px solid #168278;border-radius:6px;padding:10px 12px}
 #advice strong{color:#07594f;font-size:14px}
-#useProfile{min-height:32px;padding:4px 9px;color:#006e66}
+#useProfile{min-height:32px;padding:4px 9px}
+#useProfile:enabled{color:#006e66}
 #profileFields small{line-height:1.6}
 #effortHelp{display:block;margin-top:6px}
 #effortHelp.priceError{color:#914618}
@@ -250,7 +252,7 @@ td span{display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;co
  .modelFee{grid-column:-3;grid-row:2}
 }
 .badge{border-radius:6px;font-size:12px;padding:4px 9px;font-weight:600}
-.remove{color:#a13828;border-color:#ecd7d2}
+.remove:enabled{color:#a13828;border-color:#ecd7d2}
 .remove:hover:enabled{background:#fff3ef;border-color:#ce816e}
 #restart{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 20px 16px;padding:14px 16px;background:#fff4d8;border:1px solid #ecc26f;border-radius:9px;color:#773500}
 #restart strong{font-size:17px}#restart div{min-width:0;flex:1 1 300px}#restart p{color:inherit;margin-top:3px}

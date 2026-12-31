@@ -8,7 +8,7 @@
   "check": "检查连接",
   "unpriced": "{count} 笔未知",
   "providerHint": "检查连接不会发送聊天消息。能读取列表不代表模型一定可用。费用只合计今日已知金额，未知不等于免费。更改密钥后，请先停止网关，再双击启动脚本。",
-  "pairHint": "只读 · 修改设置时再解锁",
+  "pairHint": "只读 · 请先解锁管理",
   "paired": "已解锁 · 仅此标签页，有效期 30 分钟",
   "setupRequired": "多服务商配置尚未初始化，请检查网关安装。",
   "invalidToken": "请检查 CLAUDE_GATEWAY_TOKEN，再从新会话启动。",

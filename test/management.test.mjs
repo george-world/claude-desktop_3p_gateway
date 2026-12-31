@@ -23,7 +23,7 @@ test('dashboard unlock verifies the live connection before granting tab access',
     if(checked===2)throw Error('private detail');
     return allow;
   };
-  const monitor={etag:()=>null,snapshot:()=>({rows:[]})};
+  const monitor={etag:()=>'"unchanged"',snapshot:()=>({rows:[]})};
   const server=bridge(()=>assert.fail('No upstream requests'),null,monitor,{routes:[]},null,access,verify);
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -47,9 +47,31 @@ test('dashboard unlock verifies the live connection before granting tab access',
   const {session}=await response.json();
   assert.ok(access.manages(session));
   const edit={action:'add',confirmed:true,provider:'openrouter',model:'example/test',revision:state.menu.revision};
-  assert.equal((await post('model',edit)).status,403);
+  // All management actions must reject an unpaired tab before dispatch.
+  for(const action of ['add','definition','replace','default','remove','up','down']){
+    const denied=await post('model',{...edit,action});
+    assert.equal(denied.status,403,action);
+    assert.equal(denied.headers.get('X-Pair-Required'),'1');
+  }
+  for(const action of ['restart','stop','sync','auto','choose']){
+    assert.equal((await post('service',{instance,action,confirmed:true})).status,403,action);
+  }
+  for(const action of ['start','stop','clear','list','read','release']){
+    assert.equal((await post('debug',{action,confirmed:true,persist:true})).status,403,action);
+  }
+  assert.equal((await post('catalog',{provider:'openrouter',refresh:true})).status,403);
   assert.equal((await post('model',edit,{'x-gateway-session':session})).status,200);
   assert.ok(!(await (await fetch(origin+'/dashboard/data')).text()).includes(session));
+  // Session eviction must be visible even when the public snapshot is unchanged.
+  const poll=()=>fetch(origin+'/dashboard/data',{headers:{
+    'If-None-Match':'"unchanged"','X-Gateway-Session':session
+  }});
+  assert.equal((await poll()).headers.get('X-Pair-Required'),null);
+  for(let i=0;i<8;i++)access.openSession();
+  const expired=await poll();
+  assert.equal(expired.status,304);
+  assert.equal(expired.headers.get('X-Pair-Required'),'1');
+  assert.equal((await post('model',edit,{'X-Gateway-Session':session})).status,403);
 });
 
 test('CLI migrates a disposable installation and pairs its own listener without printing or saving keys',async t=>{

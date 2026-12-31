@@ -324,6 +324,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if (path === '/dashboard/data') {
           // Menu edits and desktop synchronization can change this response without
           // adding any inference records to the history.
+          // A tab can lose its session when another tab unlocks. Report this
+          // separately from the shared snapshot, even on a conditional 304.
+          const session=req.headers['x-gateway-session'];
+          if(session&&!access.hasSession(session))res.setHeader('X-Pair-Required','1');
           const debugState=debug.state();
           const tag = monitor.etag(revision+'-'+desktopVersion+'-'+debugState.version);
           if (tag) res.setHeader('etag', tag);

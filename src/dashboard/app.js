@@ -42,16 +42,15 @@ let menu, saving=false, catalog=[], loading=false;
 const dialog=$('addDialog');
 const restartKey='gateway.restart';
 let lastNotice, lastUpdate, displayed=data;
-const admin=management(add=>{
- const expired=admin.locked()&&dialog.open;
+const admin=management(()=>{
+ const expired=dialog.open&&(admin.locked()||(editing&&!admin.authenticated));
  if(expired)dialog.close();
  admin.render();
  debug.update(data.debug,true);
  showMenu(menu);
- if(data.service&&!operation)showService(data.service);
+ if(data.service&&!operation&&!submitting&&!$('connection').hidden)showService(data.service);
  if(expired)feedback(t('pairAgain'));
- if(add&&!$('routing').hidden)$('openAdd').click();
- else if(!admin.locked()&&$('debugPanel').hidden)tabs.find(tab=>tab.getAttribute('aria-selected')==='true').focus();
+ if(!admin.locked()&&$('debugPanel').hidden)tabs.find(tab=>tab.getAttribute('aria-selected')==='true').focus();
 });
 const debug=debugPanel(admin);
 const profileText=text=>data.service?.providers?text.replaceAll('OpenRouter-Free','Claude-Gateway'):text;
@@ -187,7 +186,7 @@ function showDefinition(provider,id){
 }
 async function editModel(item,pinned){
  const revision=menu.revision;
- if(!await admin.unlock())return;
+ if(!await admin.requireSession())return;
  if(menu?.revision!==revision)return feedback(t('menuChanged'));
  editing={...item,pinned,revision,replace:false};
  $('definitionRoute').textContent=routeName(item);
@@ -215,19 +214,22 @@ $('replaceModel').onclick=()=>{
 function showMenu(value){
  menu=value;
  const settings=data.service?.providers;
- $('openAdd').disabled=!menu||saving||loading||refreshing||admin.unlocking||!!settings?.error;
+ const blocked=!menu||admin.locked()||saving||loading||refreshing||admin.unlocking;
+ $('openAdd').disabled=blocked;
  $('openAdd').textContent=t(admin.unlocking?'checking':'add');
  $('openAdd').setAttribute('aria-busy',String(admin.unlocking));
  $('refreshPrices').textContent=refreshing?t('refreshing'):menu?.routes?t('routerPrices'):t('refreshPrices');
  $('refreshPrices').hidden=!menu?.ids.length;
- $('refreshPrices').disabled=$('openAdd').disabled||admin.locked();
+ $('refreshPrices').disabled=blocked;
+ // The free route is part of the displayed count even though it is
+ // implicit in the saved menu. Only non-default rows can be reordered.
  const rows=menu?menuRows(menu):[];
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(rows.length)}):'';
  $('orderHint').hidden=rows.length<3;
- const paidHelper=rows.some(r=>r.definition?.startsWith('claude-haiku-')&&
-   settings?.configured[r.provider]&&r.provider!=='openrouter');
  // Desktop may call a Haiku profile for background work even when
  // the selected default is free. Surface that billing risk separately.
+ const paidHelper=rows.some(r=>r.definition?.startsWith('claude-haiku-')&&
+   settings?.configured[r.provider]&&r.provider!=='openrouter');
  $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
    settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
    rows[0].modelId==='openrouter/free'?t(paidHelper?'freeWithHelper':'freeHint'):t('customDefault',{model:routeName(rows[0])});
@@ -241,10 +243,10 @@ function showMenu(value){
  for(const [index,item] of rows.entries()){
   const {provider,modelId:id}=item;
   const router=provider==='openrouter';
-  const missing=menu.routes&&!data.service?.providers?.configured[provider];
-  const free=id==='openrouter/free';
   // Keep unavailable routes visible so users can identify the default
   // and repair the configuration without losing the saved order.
+  const missing=menu.routes&&!data.service?.providers?.configured[provider];
+  const free=id==='openrouter/free';
   const row=document.createElement('div');
   row.className='modelRow';
   const info=document.createElement('div'), title=document.createElement('b'), detail=document.createElement('small');
@@ -267,15 +269,15 @@ function showMenu(value){
    const button=document.createElement('button');
    button.dataset.action=action;
    button.textContent=label;
-   button.disabled=disabled||saving||loading||refreshing||admin.unlocking||!!settings?.error;
+   button.disabled=disabled||blocked;
    button.setAttribute('aria-label',t(action+'Id',{id:routeName(item),definition:label}));
    button.title=button.getAttribute('aria-label');
    button.onclick=()=>action==='definition'||action==='edit'?editModel(item,index===0):changeModel(id,action,provider);
    return button;
   }
+  // With only one non-default row, neither arrow could change the order.
   if(rows.length>2){
    const order=document.createElement('div');
-  // With only one non-default row, neither arrow could change the order.
    order.className='modelOrder';
    if(!index){
     order.title=t('defaultModel');
@@ -289,10 +291,10 @@ function showMenu(value){
    }
    row.append(order);
   }
-  const profile=document.createElement('div');
-  profile.className='desktopProfile';
   // The profile controls Desktop compatibility. The provider and model
   // above identify the actual destination and billing channel.
+  const profile=document.createElement('div');
+  profile.className='desktopProfile';
   const caption=document.createElement('small');
   caption.textContent=t('definition');
   const label=desktopDefinition(item.alias);
@@ -355,7 +357,7 @@ function listModels(filter=$('model').value){
  if(provider&&menu)showDefinition(provider,id);
  if(keep){
   const unchanged=$('newDefinition').value===editing.definition&&(!$('effort').value||$('effort').value===editing.effort);
-  $('apply').disabled=!menu||stale||saving||unchanged;
+  $('apply').disabled=!menu||stale||saving||admin.locked()||unchanged;
   return;
  }
  $('sourceField').hidden=!menu?.routes;
@@ -390,7 +392,7 @@ function listModels(filter=$('model').value){
 }
 let catalogFailed=false;
 async function loadModels(refresh=false){
- if(loading)return;
+ if(loading||admin.locked())return;
  const provider=source();
  catalog=[];catalogFailed=false;feedback('');
  if(!provider){listModels();return}
@@ -413,7 +415,7 @@ async function loadModels(refresh=false){
  finally{loading=false;showMenu(menu)}
 }
 $('refreshPrices').onclick=async()=>{
- if(refreshing||!menu?.ids.length)return;
+ if(refreshing||admin.locked()||!menu?.ids.length)return;
  refreshing=true;feedback('');
  // Freeze the batch at click time. Workers recheck membership before each lookup
  // because another tab can remove a model while its request is queued.
@@ -424,7 +426,7 @@ $('refreshPrices').onclick=async()=>{
  async function worker(){
   while(queue.length){
    const id=queue.shift();
-   if(!menu?.ids.includes(id))continue;
+   if(admin.locked()||!menu?.ids.includes(id))continue;
    try{
     const res=await fetch('/dashboard/price?model='+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.timeout(12000)});
     if(!res.ok)throw Error();
@@ -438,7 +440,7 @@ $('refreshPrices').onclick=async()=>{
  finally{refreshing=false;$('refreshPrices').textContent=t('refreshPrices');showMenu(menu)}
 };
 $('openAdd').onclick=()=>{
- if(admin.locked())return admin.unlock(true);
+ if(admin.locked()||!menu)return;
  editing=undefined;
  definitionOptions();
  $('model').value='';$('source').value='';feedback('');
@@ -454,10 +456,10 @@ $('model').oninput=()=>{feedback('');listModels()};
 $('choices').onchange=()=>{$('model').value=$('choices').value;feedback('');listModels('')};
 // Submit the displayed revision. A conflicting edit requires a fresh menu.
 async function changeModel(model,action,provider=source(),definition){
- if(!menu||saving)return;
+ if(!menu||saving||admin.locked())return;
  const replace=action==='replace';
  const revision=action==='definition'||replace?editing.revision:menu.revision;
- if((admin.locked()||replace||['default','definition'].includes(action))&&!await admin.unlock())return feedback(t('unlockFailed'));
+ if((replace||['default','definition'].includes(action))&&!await admin.requireSession())return feedback(t('unlockFailed'));
  if(menu?.revision!==revision)return feedback(t('menuChanged'));
  const add=action==='add';
  const name=providers[provider]+' · '+model;
@@ -702,6 +704,7 @@ function showDesktop(info){
 }
 // The native picker owns the filesystem path. Allow extra time for user input.
 async function desktopAction(action){
+ if(admin.locked()||submitting)return;
  const models=data.service.desktop.models;
  if(action==='sync'&&!confirm(profileText(t(models&&models!=='custom'?'syncProfileConfirm':'syncConfirm',{url:location.origin}))))return;
  if(action==='auto'&&data.service.desktop.mode==='custom'&&!confirm(t('autoConfirm')))return;
@@ -752,6 +755,7 @@ function showService(info){
 }
 // HTTP 202 acknowledges the command. Later polls determine the service state.
 async function control(action){
+ if(admin.locked()||submitting)return;
  const {instance,pid}=data.service;
  const restart=action==='restart';
  const hint=restart?t('restartHintProcess'):t('stopHint');
@@ -783,21 +787,22 @@ async function refresh(){
  const previous=menu;
  busy=true;
  try{
-  const res=await fetch('/dashboard/data',{cache:'no-store',headers:tag?{'If-None-Match':tag}:{},signal:AbortSignal.timeout(4500)});
+  const res=await admin.request('data',{cache:'no-store',headers:tag?{'If-None-Match':tag}:{},signal:AbortSignal.timeout(4500)});
   // A 304 has no body. Uptime and time-dependent filters still need attention.
   if(res.status!==304){
    if(!res.ok)throw Error();
    const snapshot=await res.json();
    if(submitting||saving||menu!==previous)return;
+   const restarted=data.service?.instance!==snapshot.service?.instance;
    data=snapshot;
    admin.update(data.service);
    debug.update(data.debug);
-   if(dialog.open&&admin.locked()){
+   if(dialog.open&&(admin.locked()||restarted)){
     dialog.close();
     feedback(t('pairAgain'));
    }
    updateQuota();
-   if(menu?.revision!==data.menu.revision)showMenu(data.menu);
+   if(restarted||menu?.revision!==data.menu.revision)showMenu(data.menu);
    tag=res.headers.get('etag');
   }
   if(submitting)return;
@@ -817,7 +822,11 @@ async function refresh(){
   }
  }catch{
   if(submitting)return;
-  if(!saving&&menu===previous){tag=null;showMenu(null)}
+  // Never let a disconnected tab keep editing against a stale instance.
+  admin.update(null);
+  if(dialog.open)dialog.close();
+  tag=null;
+  if(!saving&&menu===previous)showMenu(null);
   debug.update(null);
   const stopped=operation?.action==='stop';
   const restarting=operation?.action==='restart'&&Date.now()-operation.at<15000;
