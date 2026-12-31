@@ -324,10 +324,10 @@ test('Luna selection probes disable reasoning and never increase the one-token c
 test('only the exact Luna one-token output-limit response maps to an empty truncated message',async t=>{
   const saved=bind('openai','gpt-4.1-mini');
   const limit='Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.';
-  let attempts=0, status=400, message=limit;
+  let attempts=0, status=400, message=limit, type='invalid_request_error';
   const {post,monitor}=await fixture(t,async()=>{
     attempts++;
-    return Response.json({error:{message,type:'invalid_request_error',param:null,code:null}},{status});
+    return Response.json({error:{message,type,param:null,code:null}},{status});
   },[ai,luna56,saved]);
   const probe={...ask,max_tokens:1};
   for (const route of [ai,luna56]) {
@@ -344,6 +344,9 @@ test('only the exact Luna one-token output-limit response maps to an empty trunc
   assert.equal((await post({...probe,model:saved.alias})).status,400);
   for(status of [401,403,429,500])assert.equal((await post(probe)).status,status);
   status=400;
+  type='authentication_error';
+  assert.equal((await post(probe)).status,400);
+  type='invalid_request_error';
   for(message of ['Invalid max_tokens',limit+' secret','x'.repeat(66000)]){
     const response=await post(probe);
     assert.equal(response.status,400);
@@ -351,9 +354,10 @@ test('only the exact Luna one-token output-limit response maps to an empty trunc
   }
   await monitor.drain();
   const rows=monitor.snapshot().rows;
-  assert.equal(attempts,11);
+  assert.equal(attempts,12);
   assert.equal(rows.length,attempts);
-  assert.equal(rows.filter(r=>r.upstreamStatus===400&&r.status===200&&r.output===undefined&&r.cost===undefined).length,2);
+  assert.equal(rows.filter(r=>r.upstreamStatus===400&&r.status===200&&r.model==='unknown'&&
+    r.route.startsWith('gpt-')&&r.output===undefined&&r.cost===undefined).length,2);
   assert.doesNotMatch(JSON.stringify(rows),/Could not finish|secret/);
 });
 

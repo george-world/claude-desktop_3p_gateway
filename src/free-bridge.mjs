@@ -301,7 +301,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       });
       if (access.multi && !response.ok) {
         const truncated = await provider.truncation?.(response,selected);
-        if (truncated) row.upstreamStatus = response.status;
+        if (truncated) {
+          row.upstreamStatus = response.status;
+          // The normalized message names the route. The provider did not report a model.
+          row.model = 'unknown';
+        }
         if (router && response.status===429) row.rateLimit = await openrouter.rateLimit(response,selected);
         else if (!response.bodyUsed) await response.body?.cancel();
         response = truncated ?? failure(response.status,response.headers.get('retry-after'));

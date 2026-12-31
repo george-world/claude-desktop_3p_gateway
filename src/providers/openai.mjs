@@ -27,7 +27,8 @@ const oneToken = {
   async truncation(response,model) {
     if (response.status!==400 || !lunaModels.includes(model)) return;
     const diagnostic = await readDiagnostic(response);
-    if (diagnostic?.error?.message !== 'Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.') return;
+    if (diagnostic?.error?.type !== 'invalid_request_error' ||
+        diagnostic.error.message !== 'Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.') return;
     return Response.json({...header({id:'msg_'+randomUUID(),model}),stop_reason:'max_tokens',usage:{}});
   },
   async adapt(response) {

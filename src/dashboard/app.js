@@ -370,8 +370,9 @@ function render(data=displayed){
    const cell=tr.insertCell();
    if(i===3){
     const tag=document.createElement('span');
-    tag.className=r.outcome;
-    tag.textContent=r.upstreamStatus===400&&r.status===200?t('probeLimit'):
+    const limited=r.upstreamStatus===400&&r.status===200;
+    tag.className=limited?'':r.outcome;
+    tag.textContent=limited?t('probeLimit'):
       r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
     cell.append(tag);
    }
