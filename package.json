@@ -8,6 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "setup:multi": "node scripts/manage.mjs setup",
+    "pair": "node scripts/manage.mjs pair",
     "start": "node --use-system-ca src/free-bridge.mjs",
     "test": "node --test",
     "package": "npm test && pwsh -NoProfile -File scripts/package.ps1"

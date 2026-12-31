@@ -4,13 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { childEnvironment } from './credentials.mjs';
 import { legacyPort, managedPort } from './ports.mjs';
 
 const run = promisify(execFile);
 async function desktopRunning(){
   // Fail closed if process detection fails. A CLI with the same executable name also blocks updates.
   const {stdout}=await run(join(process.env.SystemRoot,'System32','tasklist.exe'),
-    ['/FO','CSV','/NH'],{windowsHide:true,timeout:5000});
+    ['/FO','CSV','/NH'],{windowsHide:true,timeout:5000,env:childEnvironment()});
   if(!/^"[^"]+","\d+"/m.test(stdout))throw Error();
   return /^"claude\.exe",/im.test(stdout);
 }
@@ -24,7 +25,7 @@ async function regularFile(path){
 }
 
 // Inspect only the specified directory. Reject links, junctions and UNC paths.
-async function inspect(library){
+async function inspect(library,multi=false){
   try{
     if(typeof library!=='string'||!isAbsolute(library)||/^[\\/]{2}/.test(library)||
        (process.platform==='win32'&&!/^[a-z]:[\\/]/i.test(library)))return {status:'manual'};
@@ -35,7 +36,7 @@ async function inspect(library){
     const {entries,appliedId}=JSON.parse(meta);
     // The display name selects a profile and appliedId confirms it is active.
     // Never rewrite a similarly named profile in an inactive library.
-    const matches=entries.filter(e=>e.name==='OpenRouter-Free');
+    const matches=entries.filter(e=>e.name===(multi?'Claude-Gateway':'OpenRouter-Free'));
     if(!matches.length)return {status:'missing'};
     if(matches.length!==1 || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(matches[0].id))
       return {status:'manual'};
@@ -46,7 +47,8 @@ async function inspect(library){
     const profile=JSON.parse(text);
     const url=profile.inferenceGatewayBaseUrl;
     const old=Number(/^http:\/\/127\.0\.0\.1:(\d+)$/.exec(url)?.[1]);
-    if(profile.inferenceProvider!=='gateway'||profile.inferenceCredentialKind!=='static'||
+    const kind=profile.inferenceCredentialKind;
+    if(profile.inferenceProvider!=='gateway'||(kind!=='static'&&!(multi&&kind==='helper-script'))||
        (!managedPort(old)&&old!==legacyPort))return {status:'manual'};
 
     // Replace only the unique port substring to preserve large numbers, escapes, credentials and formatting.
@@ -108,8 +110,8 @@ async function candidates({LOCALAPPDATA:local,APPDATA:roaming}){
 
 // Multiple valid installations require an explicit choice. Directory order
 // alone cannot tell us which instance the user intends to configure.
-async function detect(env){
-  const results=await Promise.all((await candidates(env)).map(inspect));
+async function detect(env,multi){
+  const results=await Promise.all((await candidates(env)).map(library=>inspect(library,multi)));
   const valid=results.filter(item=>!item.status);
   if(valid.length>1)return {status:'ambiguous'};
   return valid[0]??results.find(item=>item.status==='manual')??
@@ -197,7 +199,7 @@ public static class GatewayFolderPicker {
   // script is encoded for PowerShell, and the selected path returns via stdout.
   const {stdout}=await run(join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
     ['-NoProfile','-STA','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-    {windowsHide:true,timeout:120000,env:{...process.env,GATEWAY_PICKER_START:current||'',
+    {windowsHide:true,timeout:120000,env:{...childEnvironment(),GATEWAY_PICKER_START:current||'',
       GATEWAY_PICKER_TITLE:labels.pickerTitle,GATEWAY_PICKER_OK:labels.pickerOk}});
   return stdout;
 }
@@ -205,7 +207,7 @@ public static class GatewayFolderPicker {
 // Selecting a folder does not update the port. Never fall back if the saved folder becomes invalid.
 export function desktopManager({
   env=process.env, preference=fileURLToPath(new URL('../config/desktop.local.json',import.meta.url)),
-  pick=pickLibrary, running=desktopRunning
+  pick=pickLibrary, running=desktopRunning, multi=false
 }={}){
   let current;
   return async (port,action='sync',language='en')=>{
@@ -220,7 +222,7 @@ export function desktopManager({
         try{library=await pick(current,language)}
         catch(error){return {notice:error.killed?'pickerTimeout':'pickerError'}}
         if(!library)return {notice:'cancelled'};
-        profile=await inspect(library);
+        profile=await inspect(library,multi);
         if(profile.status)return {notice:'invalid'};
         const temp=preference+'.'+randomUUID()+'.tmp';
         try{
@@ -235,8 +237,8 @@ export function desktopManager({
         catch(error){if(error.code!=='ENOENT')throw error}
         if(saved){
           mode='custom';
-          profile=await inspect(JSON.parse(saved).library);
-        }else profile=await detect(env);
+          profile=await inspect(JSON.parse(saved).library,multi);
+        }else profile=await detect(env,multi);
       }
       // Expose only the verified directory, never candidate lists or profile contents.
       current=profile.library;

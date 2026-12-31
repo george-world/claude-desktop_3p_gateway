@@ -9,10 +9,11 @@ import { desktopManager } from './desktop.mjs';
 export { listenOnce } from './ports.mjs';
 import { generationId, lookupGeneration, observeResponse } from './request-log.mjs';
 import { createMonitor, freeRoute, resetAt } from './monitor.mjs';
-import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { credentials, childEnvironment } from './credentials.mjs';
 
-import { alias, bind, concreteModel, discovery, free, resolveRoute } from './routes.mjs';
-export { alias };
+import { alias, bind, concreteModel, discovery, entries, free, loadRoutes, resolveRoute, saveRoutes } from './routes.mjs';
+export { alias, loadPicker } from './routes.mjs';
 const upstream = 'https://openrouter.ai/api/v1/messages';
 // Only serve known dashboard files. Never resolve arbitrary request paths.
 const assets = new Map([
@@ -23,23 +24,14 @@ const assets = new Map([
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
 ]);
-// Persist only explicitly added IDs. Missing files default to free only. Reject malformed files.
-// Keep the file URL alongside the IDs so later edits replace the same file.
-export async function loadPicker(file) {
-  let ids = [];
-  try { ids = JSON.parse(await readFile(file,'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!Array.isArray(ids) || !ids.every(concreteModel)) throw Error('Invalid local model list');
-  return { file, ids };
-}
-
 // Create an unbound HTTP server with an injectable upstream for tests.
 // The caller chooses the port so tests can run alongside the desktop gateway.
 // The optional monitor enables management endpoints. A log callback alone
 // lets a caller observe inference without exposing the dashboard.
-export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null) {
+export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null, access = credentials(picker,{})) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
+  if (access.multi) service.providers = { configured:access.configured, error:access.error };
   let closing = false, messages = 0;
   // Once the response ends, only optional accounting remains. A restart can
   // cancel those lookups but must wait for the final JSONL writes to finish.
@@ -68,7 +60,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
   // Duration and HTTP status are frozen before this step. Metadata enrichment
   // must never add time to the reported inference latency or resend the prompt.
   async function finalize(row, sent, auth) {
-    if (sent && monitor){
+    if (sent && row.provider === 'openrouter' && monitor){
       const refresh = track(monitor.afterRequest(auth,send,freeRoute(row.route)));
       // The response has already been forwarded. Only an ambiguous free 429 needs confirmation.
       if(row.status===429&&freeRoute(row.route)&&row.rateLimit==='unknown'){
@@ -77,7 +69,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         if(daily?.remaining===0 && daily.at<resetAt(Date.parse(row.time)))row.rateLimit='daily';
       }
     }
-    if (sent && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
+    if (sent && row.provider === 'openrouter' && row.generationId && row.outcome === 'ok' && (!row.model || (row.route !== free && row.cost == null))) {
       try { await lookupGeneration(row, auth, send, shutdown.signal); }
       catch { /* Keep the generation ID for later checks when metadata is unavailable. */ }
     }
@@ -86,8 +78,9 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
   }
 
-  const routes = () => picker.ids.map(id => bind('openrouter', id));
-  const menu = () => ({ revision, ids:picker.ids });
+  const routes = () => entries(picker);
+  const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
+  const menu = () => ({ revision, ids:routerIds(), ...(access.multi ? {routes:routes()} : {}) });
   // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
   let catalog, pendingCatalog;
   // Exclude models that explicitly lack text output. Older records may omit
@@ -124,7 +117,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Match paths independently of queries. Validate price IDs separately and never forward raw queries.
       const path = req.url.split('?')[0];
       if (closing) return fail(503,'Gateway shutting down');
-      if (monitor && ['/dashboard/model','/dashboard/service'].includes(path) && req.method === 'POST') {
+      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair'].includes(path) && req.method === 'POST') {
         if (req.headers.origin !== 'http://' + req.headers.host ||
             (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
             req.headers['content-type'] !== 'application/json') return fail(403,'Dashboard only');
@@ -139,6 +132,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         try { selection = JSON.parse(Buffer.concat(chunks).toString()); }
         catch { return fail(400,'Invalid JSON'); }
         if (closing) return fail(503,'Gateway shutting down');
+        if (path === '/dashboard/pair') {
+          const session = access.pair?.(selection?.code);
+          return session ? json(200,{session}) : fail(403,'Invalid or expired pairing code');
+        }
+        if (!access.manages(req.headers['x-gateway-session'])) return fail(403,'Pair dashboard first');
         if (path === '/dashboard/service') {
           const action = selection?.action;
           if (!['stop','restart','sync','choose','auto'].includes(action) || selection.confirmed !== true) return fail(400,'Confirmation required');
@@ -168,27 +166,18 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return;
         }
         const id = selection?.model;
-        if (!concreteModel(id) || !['add','remove'].includes(selection.action)) return fail(400,'Invalid model');
+        const provider = access.multi ? selection?.provider : 'openrouter';
+        if (provider !== 'openrouter' || !concreteModel(id) || !['add','remove'].includes(selection.action))
+          return fail(400,'Invalid model');
         const add = selection.action === 'add';
         if (add && selection.confirmed !== true) return fail(400,'Confirmation required');
-        // Reject stale edits and publish a revision only after the file replacement succeeds.
-        if (writing || selection.revision !== revision || picker.ids.includes(id) === add) return fail(409,'Menu changed');
-        const next = add ? [...picker.ids,id] : picker.ids.filter(item=>item!==id);
+        const route = bind(provider,id);
+        const current = routes();
+        if (writing || selection.revision !== revision || !!resolveRoute(current,route.alias) === add)
+          return fail(409,'Menu changed');
         writing = true;
         try {
-          if (picker.file) {
-            // Stage beside the destination so rename stays on the same volume.
-            // Never follow an existing temporary file or truncate another writer's work.
-            const temp = new URL(picker.file.href+'.'+randomUUID()+'.tmp');
-            try {
-              await writeFile(temp,JSON.stringify(next)+'\n',{mode:0o600,flag:'wx'});
-              await rename(temp,picker.file);
-            } catch (error) {
-              if (error.code !== 'EEXIST') await unlink(temp).catch(()=>{});
-              throw error;
-            }
-          }
-          picker.ids = next;
+          await saveRoutes(picker,add ? [...current,route] : current.filter(r=>r.alias !== route.alias));
           revision = randomUUID();
           return json(200,menu());
         } catch { return fail(500,'Cannot save model list'); }
@@ -199,7 +188,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       if (req.headers.origin && (!asset || req.headers.origin!=='http://'+req.headers.host))
         return fail(403,'Local desktop clients only');
       if (path === '/dashboard/identity' && req.method === 'GET') {
-        return json(200,{gateway:'claude-desktop-3p-gateway',port:req.socket.localPort});
+        return json(200,{gateway:'claude-desktop-3p-gateway',port:req.socket.localPort,challenge:access.challenge?.()});
       }
       if (asset || (monitor && req.method === 'GET' && ['/dashboard/data', '/dashboard/models', '/dashboard/price', '/dashboard/config'].includes(path))) {
         if (req.headers['sec-fetch-site'] === 'cross-site') return fail(403,'Local access only');
@@ -207,16 +196,18 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         if (path === '/dashboard/config') {
           // A fixed inferenceModels list overrides discovery. New chats start with the first local model.
-          res.setHeader('Content-Disposition','attachment; filename="OpenRouter-Free.json"');
+          const profile = access.multi ? 'Claude-Gateway' : 'OpenRouter-Free';
+          res.setHeader('Content-Disposition','attachment; filename="'+profile+'.json"');
           return json(200,{
-            inferenceProvider:'gateway', inferenceCredentialKind:'static',
+            inferenceProvider:'gateway', inferenceCredentialKind:access.multi?'helper-script':'static',
+            ...(access.multi ? {inferenceCredentialHelper:fileURLToPath(new URL('../scripts/gateway-token.cmd',import.meta.url))} : {}),
             inferenceGatewayBaseUrl:'http://'+req.headers.host, inferenceGatewayAuthScheme:'bearer',
             alwaysStartWithDefaultModel:true
           });
         }
         if (path === '/dashboard/price') {
           const id = new URL(req.url,'http://127.0.0.1').searchParams.get('model');
-          if (!concreteModel(id) || !picker.ids.includes(id)) return fail(400,'Model not in menu');
+          if (!concreteModel(id) || !routerIds().includes(id)) return fail(400,'Model not in menu');
           // Fetch one public price without credentials or a full catalog fallback.
           try {
             const response = await send('https://openrouter.ai/api/v1/model/'+id, {
@@ -267,10 +258,9 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Only message requests belong in the inference log.
       messages++;
       row = { time: new Date().toISOString(), requestId: randomUUID(), outcome: 'rejected' };
-      // Check the credential format locally. OpenRouter verifies the key.
-      // Use credentials for this request only. Never log request headers.
-      auth = req.headers.authorization || '';
-      if (!/^Bearer sk-or-[a-zA-Z0-9_-]+$/.test(auth)) return fail(401,'OpenRouter bearer key required');
+      if (access.error) return fail(503,'Gateway setup incomplete: '+access.error);
+      if (!access.authorize(req.headers.authorization))
+        return fail(401,access.multi?'Local gateway token required':'OpenRouter bearer key required');
       // Enforce the byte limit even without Content-Length.
       const chunks = [];
       let size = 0;
@@ -286,14 +276,19 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Validate the selected alias and messages array before calling the upstream.
       // Resolve the alias against the current local menu on every request. A removed
       // alias from an old chat must fail instead of changing its route silently.
-      const selected = resolveRoute(routes(),input?.model)?.modelId;
-      if (!selected || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
+      const route = resolveRoute(routes(),input?.model);
+      if (!route || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
       // Forward only client-defined tools with input schemas. Reject unsupported server tools.
       if (input.tools && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
         return fail(400,'Only client-defined tools are supported');
       }
       // Route by the current conversation alias. Never send the free alias to a paid model.
+      const selected = route.modelId;
+      row.provider = route.provider;
       row.route = selected;
+      auth = access.authorization(route.provider,req.headers.authorization);
+      if (!auth) return fail(503,'No API key configured for '+route.provider);
+      if (route.provider !== 'openrouter') return fail(400,'Provider not supported');
       // Only explicitly free routes consult the quota gate. Paid requests never wait for it.
       if(monitor && freeRoute(selected)){
         const reset=await monitor.freeReset(auth,send);
@@ -363,8 +358,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const previous=Number(process.argv.find(arg=>arg.startsWith('--restart-from='))?.split('=')[1]);
-    const picker = await loadPicker(new URL('../config/models.local.json',import.meta.url));
-    const server = bridge(fetch, null, await createMonitor(), picker, process.platform==='win32'?desktopManager():null);
+    const picker = await loadRoutes();
+    const access = credentials(picker,process.env);
+    const desktop = process.platform==='win32' && !access.error ? desktopManager({multi:access.multi}) : null;
+    const server = bridge(fetch,null,await createMonitor(),picker,desktop,access);
     // Start the fixed entry point after releasing the port and avoid duplicate browser tabs.
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {
@@ -380,7 +377,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const dashboard = 'http://127.0.0.1:'+port+'/dashboard';
     // Background launches use the dashboard. npm start keeps foreground diagnostics.
     if (process.platform === 'win32' && (process.argv.includes('--open-dashboard') || (previous && previous!==port))) {
-      exec(`start "" "${dashboard}"`, { windowsHide: true }, error => {
+      exec(`start "" "${dashboard}"`, { windowsHide: true, env:childEnvironment() }, error => {
         if (error) console.warn(`Could not open the browser. Open ${dashboard} manually.`);
       });
     } else {

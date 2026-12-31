@@ -123,6 +123,26 @@ test('sync refuses ambiguous, inactive, malformed, nonlocal and concurrently edi
   assert.equal(await readFile(file,'utf8'),raw+' ');
 });
 
+test('multi-provider sync updates only the active Claude-Gateway helper profile', async t => {
+  const {dir,index,file,meta,raw} = await fixture(t);
+  const library = join(dir,'Claude-3p','configLibrary');
+  await mkdir(library,{recursive:true});
+  const active = join(library,meta.appliedId+'.json');
+  const helper = raw.replace('static','helper-script').replace('"inferenceGatewayApiKey"', '"inferenceCredentialHelper"');
+  await writeFile(active,helper);
+  const entries = [{name:'Claude-Gateway',id:meta.appliedId},{name:'OpenRouter-Free',id:randomUUID()}];
+  await writeFile(join(library,'_meta.json'),JSON.stringify({...meta,entries}));
+  const options = {env:{APPDATA:dir},preference:join(dir,'prefs.json'),running:async()=>false};
+  assert.equal((await desktopManager(options)(38689)).status,'inactive');
+  const manage = desktopManager({...options,multi:true});
+  assert.equal((await manage(38689)).status,'updated');
+  assert.equal(await readFile(active,'utf8'),helper.replace(':6868',':38689'));
+  assert.equal(await readFile(file,'utf8'),raw);
+  assert.deepEqual(JSON.parse(await readFile(index)),meta);
+  await writeFile(active,helper.replace('helper-script','interactive'));
+  assert.equal((await manage(38688)).status,'manual');
+});
+
 // Exercise the real CMD launcher without WScript, a browser or the live port.
 test('Windows launcher passes the dashboard flag and system CA option from a spaced path',
   {skip:process.platform!=='win32'}, async t => {
