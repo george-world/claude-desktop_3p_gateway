@@ -8,6 +8,24 @@ export function menuRows(menu) {
     ...(menu.routes ?? menu.ids.map(modelId=>({provider:'openrouter',modelId})))];
 }
 
+// A completed Desktop selection check can have no upstream completion.
+// Keep its request and unknown cost, but exclude it from successful replies.
+export function requestGroup(row) {
+  if (row.outcome==='running') return 'running';
+  if (row.outcome!=='ok') return 'failed';
+  return row.provider==='openai' && row.upstreamStatus===400 && row.status===200 ? 'limited' : 'ok';
+}
+
+export function requestSummary(rows) {
+  const summary={good:[],limited:0,running:0,failed:0};
+  for (const row of rows) {
+    const group=requestGroup(row);
+    if (group==='ok') summary.good.push(row);
+    else summary[group]++;
+  }
+  return summary;
+}
+
 export function providerSummary(rows) {
   const totals = Object.fromEntries(Object.keys(providers).map(provider=>[provider,
     {requests:0,input:null,output:null,cost:null,unknown:0}]));

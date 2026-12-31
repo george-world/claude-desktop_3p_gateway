@@ -120,7 +120,13 @@
 <div class="flex head"><h2 data-i18n="history">Request history</h2><small id="storage"></small>
 <input class="right" type="search" id="search" data-placeholder="search" placeholder="Search actual model" data-aria-label="search" aria-label="Search actual model">
 <select id="providerFilter" hidden data-aria-label="filterProvider"><option value="" data-i18n="allProviders">All providers</option><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option></select>
-<select id="state" data-aria-label="filterState" aria-label="Filter by status"><option value="" data-i18n="allStates">All statuses</option><option value="running" data-i18n="running">In progress</option><option value="ok" data-i18n="ok">Successful</option><option value="failed" data-i18n="failed">Failed</option></select>
+<select id="state" data-aria-label="filterState" aria-label="Filter by status">
+<option value="" data-i18n="allStates">All statuses</option>
+<option value="running" data-i18n="running">In progress</option>
+<option value="ok" data-i18n="ok">Successful</option>
+<option id="limitedOption" value="limited" data-i18n="limited" hidden>1-token limit</option>
+<option value="failed" data-i18n="failed">Failed</option>
+</select>
 <!-- Use UTC for the calendar day and local time for each displayed request. -->
 <select id="period" data-aria-label="filterTime" aria-label="Filter by time"><option value="all" data-i18n="allTimes">All time</option><option value="today" data-i18n="today">Today (UTC)</option><option value="hour" data-i18n="hour">Last hour</option></select>
 </div>

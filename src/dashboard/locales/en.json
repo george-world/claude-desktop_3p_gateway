@@ -92,6 +92,8 @@
   "providerLimit": "Provider limit",
   "unknownLimit": "Cause unknown",
   "probeLimit": "1-token limit · 400 → 200",
+  "limited": "1-token limit",
+  "limitedCount": "1-token limit × {count}",
   "waitingQuota": "Waiting for the next request",
   "requests": "Requests today",
   "tokens": "Tokens today",

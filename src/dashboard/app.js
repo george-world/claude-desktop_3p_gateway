@@ -1,6 +1,6 @@
 import {initLanguage,locale,t,quotaClock} from './i18n.js';
 
-import {management, menuRows, providers} from './providers.js';
+import {management, menuRows, providers, requestGroup, requestSummary} from './providers.js';
 
 const $ = id => document.getElementById(id);
 // Switch panels without discarding state or letting polling reset the active tab.
@@ -330,7 +330,8 @@ function render(data=displayed){
  nextExpiry=Infinity;
  $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
  $('note').hidden=!$('note').textContent;
- const today=data.rows.filter(r=>r.time.startsWith(renderedDay)), good=today.filter(r=>r.outcome==='ok');
+ const today=data.rows.filter(r=>r.time.startsWith(renderedDay));
+ const {good,limited,running,failed}=requestSummary(today);
  admin.render(today);
  // Exclude missing metrics from each denominator while retaining measured zeroes.
  const values=(list,k)=>list.map(r=>r[k]).filter(Number.isFinite);
@@ -338,18 +339,20 @@ function render(data=displayed){
  const mean=k=>{const a=values(good,k);return a.length?sum(a)/a.length:null};
  const input=sum(values(today,'input')), output=sum(values(today,'output'));
  $('count').textContent=fmt(today.length);
- $('success').textContent=t('counts',{ok:fmt(good.length),running:fmt(today.filter(r=>r.outcome==='running').length),failed:fmt(today.filter(r=>!['ok','running'].includes(r.outcome)).length)});
+ $('success').textContent=t('counts',{ok:fmt(good.length),running:fmt(running),failed:fmt(failed)})+
+   (limited?' · '+t('limitedCount',{count:fmt(limited)}):'');
  $('tokens').textContent=fmt(input==null&&output==null?null:input+output);
  $('parts').textContent=t('parts',{input:fmt(input),output:fmt(output)});
  $('latency').textContent=ms(mean('duration'));
  $('first').textContent=t('avgFirst',{time:ms(mean('first'))});
  $('storage').textContent=decimal(data.bytes/1024,1)+' / '+data.cap/1024+' KiB';
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
+ $('limitedOption').hidden=s!=='limited' && !data.rows.some(r=>requestGroup(r)==='limited');
  // Search and pagination should leave the daily summary cards unchanged.
  const list=data.rows.filter(r=>{
   if(!$('providerFilter').hidden&&$('providerFilter').value&&r.provider!==$('providerFilter').value)return false;
   if(![r.model,r.route].some(value=>value?.toLowerCase().includes(term)))return false;
-  if(s && r.outcome!==s && !(s==='failed'&&!['ok','running'].includes(r.outcome)))return false;
+  if(s && requestGroup(r)!==s)return false;
   if(p==='all')return true;
   if(p==='today')return r.time.startsWith(renderedDay);
   const expires=Date.parse(r.time)+3600000;
@@ -370,9 +373,9 @@ function render(data=displayed){
    const cell=tr.insertCell();
    if(i===3){
     const tag=document.createElement('span');
-    const limited=r.upstreamStatus===400&&r.status===200;
-    tag.className=limited?'':r.outcome;
-    tag.textContent=limited?t('probeLimit'):
+    const probe=requestGroup(r)==='limited';
+    tag.className=probe?'':r.outcome;
+    tag.textContent=probe?t('probeLimit'):
       r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
     cell.append(tag);
    }

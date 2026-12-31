@@ -92,6 +92,8 @@
   "providerLimit": "模型服务商限流",
   "unknownLimit": "原因未知",
   "probeLimit": "1 token 上限 · 400 → 200",
+  "limited": "1 token 上限",
+  "limitedCount": "单 token 截断 {count}",
   "waitingQuota": "等待下一次推理同步",
   "requests": "今日请求",
   "tokens": "今日 Token 合计",

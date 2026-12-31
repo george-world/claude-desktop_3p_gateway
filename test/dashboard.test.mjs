@@ -3,7 +3,20 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bridge, listenOnce } from '../src/free-bridge.mjs';
 import { quotaClock, resolveLanguage, translate } from '../src/dashboard/i18n.js';
-import { providerSummary, menuRows } from '../src/dashboard/providers.js';
+import { providerSummary, menuRows, requestGroup, requestSummary } from '../src/dashboard/providers.js';
+
+test('Luna limit checks have a separate filter and never inflate success or latency statistics',()=>{
+  const limited={provider:'openai',route:'gpt-6-luna',upstreamStatus:400,status:200,outcome:'ok',duration:1};
+  const success={provider:'openai',status:200,outcome:'ok',duration:300};
+  const rows=[success,limited,{...limited,route:'gpt-5.6-luna'},
+    {...limited,status:400,outcome:'error'},{...limited,outcome:'interrupted'},
+    {outcome:'rejected'},{outcome:'running'}];
+  assert.deepEqual(rows.map(requestGroup),['ok','limited','limited','failed','failed','failed','running']);
+  assert.equal(requestGroup({...limited,provider:'deepseek'}),'ok');
+  assert.deepEqual(requestSummary(rows),{good:[success],limited:2,failed:3,running:1});
+  assert.deepEqual(requestSummary([]),{good:[],limited:0,failed:0,running:0});
+  assert.equal(providerSummary(rows).openai.unknown,3);
+});
 
 test('dashboard separates providers, missing charges and legacy menu entries',()=>{
   const summary=providerSummary([
