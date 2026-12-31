@@ -36,7 +36,9 @@ For foreground diagnostics, run `npm start` from the project root. It leaves the
 
 The dashboard opens on **Gateway** with process controls and connection status. Open **Models** to manage the list. Choose a model in the message box in Claude Desktop. **Connection settings** stays collapsed when the address matches and expands when a problem needs attention. Open it to copy the address, download a template or select a configuration folder. Statistics and request history remain visible on all tabs.
 
-Multi-provider mode adds **Providers & costs**. On Windows, select **Unlock controls**. The gateway checks that the browser runs in the same Windows account and session. Unlock before adding or editing models, refreshing prices, checking provider access, changing gateway settings or using Debug. In read-only mode you can still browse the tabs, filter history and copy the address. The tab stays unlocked for 30 minutes, until reloaded or until the gateway restarts. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
+In multi-provider mode, choose **Models → Unlock model settings** to add, remove, reorder or edit entries and change the default. Access lasts until the management session expires, for up to 30 minutes. Reloading or restarting the gateway locks the list again. You can refresh public prices without unlocking.
+
+Use **Providers & costs → Check access**, gateway controls and **Debug** directly. When needed, Windows verifies that the browser and gateway share the same account and sign-in session. These actions keep the model list locked until you explicitly unlock it.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes local totals and history while the model list, quota and countdown continue to update. Filters and pagination affect only the history table.
 
@@ -105,10 +107,10 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Inspect request and response bodies
 
-1. In multi-provider mode, unlock the controls first. Choose **Debug** (调试 in Simplified Chinese) beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
+1. Choose **Debug** (调试 in Simplified Chinese) beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
 2. Reproduce the issue. The newest requests appear first, 12 per page. Search by model, provider, effort or request ID. Enter a three-digit HTTP code such as `400` to match the status returned to Desktop. Choose **Rejected locally** to see requests that never reached the provider. **Partial** describes the saved body, so a successful request can also appear here.
 3. Select a row or **View** to load its request and response. Switch between **Desktop and gateway** and **Gateway and provider** to compare both sides. Choose the readable view, formatted JSON or raw text, including streamed events. Responses appear after completion. **Close** hides the details. Redaction applies to all views. Treat captured text, files and tool output as private.
-4. Select **Stop recording** to finish. Your current selection stays visible. After reloading or restarting the gateway, unlock management access and choose **Debug → View saved records**. While recording, only the tab that started it can view records. Other authorized tabs can stop capture.
+4. Select **Stop recording** to finish. Your current selection stays visible. After reloading or restarting the gateway, choose **Debug → View saved records**. While recording, only the tab that started it can view records. Other authorized tabs can stop capture.
 5. **Clear records** removes all saved Debug records and discards unfinished captures. If recording is on, it continues with new requests. The ordinary request log is unaffected.
 
 Recording ends after 15 minutes at most, when management access expires or on gateway shutdown. Leaving the page also requests a stop. Pausing statistics leaves Debug running. The time limit applies to recording only. The encrypted files rotate by size and can survive many sessions. If you replace the local gateway token, previously saved Debug records can become unreadable. See the [security guide](../SECURITY.md) before sharing anything.

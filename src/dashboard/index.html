@@ -10,13 +10,7 @@
 </select></nav></header>
 <main>
 <button id="debugBanner" hidden></button>
-<div class="flex pageTitle">
- <h1 data-i18n="monitor">Models &amp; connections</h1>
- <div id="pairing" class="flex right" hidden>
-  <span id="pairStatus" role="status"></span>
-  <button id="unlock" disabled data-i18n="unlock">Unlock controls</button>
- </div>
-</div>
+<h1 data-i18n="monitor">Models &amp; connections</h1>
 <p id="pairError" class="priceError" role="alert"></p>
 <p id="serviceNote" role="status"></p>
 <aside id="setupAlert" class="flex" hidden>
@@ -86,6 +80,10 @@
 <div id="modelIntro"><strong data-i18n="modelUsage">Choose a model in Claude Desktop</strong> <small id="modelCount"></small>
 <p id="modelHint"></p>
 <p id="modelSync" role="status" hidden data-i18n="modelsSynced"></p></div>
+ <div id="pairing" class="flex" hidden>
+  <span id="pairStatus" role="status"></span>
+  <button id="unlock" disabled data-i18n="unlock">Unlock model settings</button>
+ </div>
 <button id="refreshPrices" hidden disabled data-i18n="refreshPrices">Refresh prices</button>
 <button class="primary" id="openAdd" disabled data-i18n="add">Add model</button></div>
 <!-- This reminder concerns Claude Desktop after a menu edit, separate from gateway restart. -->
@@ -106,7 +104,7 @@
    <h2 data-i18n="approvalHeading">Project permissions</h2>
    <p data-i18n="approvalIntro">Choose Manual in the Code tab. Decisions run locally without extra model calls.</p>
   </div>
-  <button id="approvalUnlock" class="primary" data-i18n="unlock">Unlock controls</button>
+  <button id="approvalUnlock" class="primary" data-i18n="approvalView">View project permissions</button>
   <button id="approvalReload" data-i18n="approvalReload" hidden>Refresh</button>
  </div>
  <p id="approvalMessage" role="status" hidden></p>

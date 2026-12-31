@@ -234,7 +234,7 @@ export function approvalPanel(admin){
       action==='forget'?{rule}:{});
   };
 
-  $('Unlock').onclick=()=>admin.locked()?document.getElementById('unlock').click():admin.requireSession();
+  $('Unlock').onclick=()=>admin.requireSession();
   $('Reload').onclick=()=>send('list');
   $('Project').onchange=()=>{
     selected=$('Project').value;
@@ -275,9 +275,10 @@ export function approvalPanel(admin){
   $('Next').onclick=()=>{page++;renderHistory()};
 
   function update(version,force=false){
-    if(!admin.authenticated||admin.locked()||version==null){
+    if(!admin.authenticated||!admin.available()||version==null){
       if(state||request||force||$('Unlock').hidden)reset();
-      $('Unlock').disabled=admin.unlocking||version==null;
+      $('Unlock').disabled=admin.unlocking||!admin.available()||version==null;
+      $('Unlock').textContent=t(admin.unlocking?'checking':'approvalView');
       return;
     }
     if(document.getElementById('approvals').hidden)return;
@@ -289,6 +290,12 @@ export function approvalPanel(admin){
       send('list',{},!force);
     }
   }
+  function open(version){
+    update(version,true);
+    // Verify only when the owner explicitly opens this tab. Background polls
+    // must neither renew expired sessions nor unlock model editing.
+    if(!admin.authenticated&&!$('Unlock').disabled)admin.requireSession();
+  }
   window.addEventListener('pagehide',reset);
-  return {update};
+  return {update,open};
 }

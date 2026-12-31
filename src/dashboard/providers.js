@@ -72,15 +72,17 @@ export function providerSummary(rows) {
 
 // Pairing is tab-local. Do not put a credential in the DOM, URL or browser storage.
 export function management(changed) {
-  let session, timer, instance, settings, unlocking=false, totals=providerSummary([]);
+  let session, timer, instance, settings, unlocking=false, modelsUnlocked=false, totals=providerSummary([]);
   const checks=new Map();
-  // Legacy OpenRouter keeps its public controls. Multi-provider tabs must
-  // explicitly unlock before any management action, including Debug.
-  const locked=()=>!instance||Boolean(settings&&(!session||settings.error));
+  // Account verification also protects service and Debug operations. Only
+  // the explicit model button grants permission to edit the menu in this tab.
+  const available=()=>Boolean(instance&&!settings?.error);
+  const modelLocked=()=>!available()||Boolean(settings&&!modelsUnlocked);
 
   function reset() {
     clearTimeout(timer);
     session=undefined;
+    modelsUnlocked=false;
     $('pairError').textContent='';
   }
 
@@ -103,9 +105,9 @@ export function management(changed) {
     });
   }
 
-  async function unlock() {
+  async function requireSession() {
+    if (!available()||unlocking) return false;
     if (session)return true;
-    if (!instance||settings?.error||unlocking) return false;
     const owner=instance;
     // Only older non-Windows workflows need the one-time code.
     const legacy=settings?.localUnlock===false;
@@ -134,28 +136,34 @@ export function management(changed) {
     }
     return !!session;
   }
-  $('unlock').onclick=unlock;
-  // Only legacy mode has no explicit unlock button. Its sensitive actions
-  // still require account verification before opening an editor or archive.
-  const requireSession=()=>!locked()&&(Boolean(session)||(!settings&&unlock()));
+  $('unlock').onclick=async()=>{
+    if(!await requireSession()||!session)return;
+    modelsUnlocked=true;
+    changed();
+    $('openAdd').focus({preventScroll:true});
+  };
+  // Legacy service commands do not require a session. Debug and sensitive
+  // legacy model edits still call requireSession directly.
+  const authorizeService=()=>available()&&(!settings||requireSession());
 
   async function catalog(provider,refresh=false) {
-    if(locked()||!settings?.configured[provider])throw Error('403');
+    if(!available()||!settings?.configured[provider])throw Error('403');
     if(checks.get(provider)?.label==='checking')throw Error('409');
     const owner=instance;
     const status={label:'checking'};
     checks.set(provider,status);
     render();
     try {
+      if(!await requireSession())throw Error('403');
       const res=await post('catalog',{provider,refresh},12000);
       if(!res.ok) throw Error(res.status);
       const value=await res.json();
-      if(owner!==instance||locked())throw Error('403');
+      if(owner!==instance||!session)throw Error('403');
       status.label=provider==='openrouter'?'keyVerified':'catalogVerified';
       status.time=value.updatedAt;
       return value;
     } catch (error) {
-      if(locked()||instance!==owner){
+      if(!session||instance!==owner){
         if(checks.get(provider)===status)checks.delete(provider);
         throw error;
       }
@@ -173,11 +181,11 @@ export function management(changed) {
     $('brand').textContent=settings?'/ '+t('multi'):'/ OpenRouter';
     $('template').download=(settings?'Claude-Gateway':'OpenRouter-Free')+'.json';
     if (!settings) return;
-    $('unlock').hidden=!!session||!!settings.error;
+    $('unlock').hidden=modelsUnlocked||!!settings.error;
     $('unlock').disabled=unlocking||!instance;
     $('unlock').setAttribute('aria-busy',String(unlocking));
     $('unlock').textContent=t(unlocking?'checking':'unlock');
-    $('pairStatus').textContent=t(!instance?'disconnected':settings.error||(session?'paired':unlocking?(settings.localUnlock?'unlocking':'checking'):'pairHint'));
+    $('pairStatus').textContent=t(!instance?'disconnected':settings.error||(modelsUnlocked?'paired':'pairHint'));
     $('pairStatus').classList.toggle('priceError',!!settings.error);
     const value=n=>n==null?'—':n.toLocaleString(locale,{maximumSignificantDigits:10});
     for(const [provider,name] of Object.entries(providers)) {
@@ -207,7 +215,7 @@ export function management(changed) {
       if (stats.unknown) fee.textContent=(stats.cost==null?'':fee.textContent+' · ')+t('unpriced',{count:value(stats.unknown)});
       action.firstChild.textContent=t('check');
       action.firstChild.setAttribute('aria-label',t('checkProvider',{name}));
-      action.firstChild.disabled=!configured||locked()||label==='checking';
+      action.firstChild.disabled=!configured||!available()||unlocking||label==='checking';
       const option=$('source').querySelector('[value="'+provider+'"]');
       option.disabled=!configured;
       option.textContent=configured?name:name+' · '+t('notConfigured');
@@ -224,6 +232,6 @@ export function management(changed) {
     }
     render();
   }
-  return {update,post,request,locked,requireSession,render,catalog,
+  return {update,post,request,available,modelLocked,requireSession,authorizeService,render,catalog,
     get unlocking(){return unlocking},get authenticated(){return !!session}};
 }

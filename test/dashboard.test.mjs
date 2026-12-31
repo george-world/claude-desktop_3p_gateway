@@ -452,6 +452,8 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   assert.match(html,/<div id="approvals" role="tabpanel" aria-labelledby="approvalTitle" hidden>/);
   assert.match(html,/id="approvalHistoryTab"[^>]*aria-controls="approvalHistory"/);
   assert.match(html,/id="approvalEditor"[^>]*hidden/);
+  assert.match(html,/id="approvalUnlock"[^>]*data-i18n="approvalView"/);
+  assert.match(html,/id="routing"[^]*?id="unlock"[^>]*data-i18n="unlock"/);
   assert.match(html,/<link rel="icon"[^>]*href="\/dashboard\/favicon.svg"/);
   assert.match(html,/<nav><img src="\/dashboard\/favicon.svg"/);
   assert.equal((await get('app.js',{origin:'https://example.org'})).status,403);
