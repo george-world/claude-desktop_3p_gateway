@@ -274,7 +274,14 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   const idle=connect(server.address().port,'127.0.0.1');
   t.after(()=>idle.destroy());
   await once(idle,'connect');
+  // Linux can reset a deliberately unfinished HTTP connection when the
+  // listener destroys it with unread bytes. Only this idle socket may reset.
+  const idleClosed=new Promise((resolve,reject)=>{
+    idle.once('close',resolve);
+    idle.on('error',error=>{if(error.code!=='ECONNRESET')reject(error)});
+  });
   idle.write('GET /dashboard HTTP/1.1\r\n');
+  idle.resume();
   // Subscribe before sending the command. A fast close can precede receipt of the body.
   const closed=once(server,'close');
   let result;
@@ -287,7 +294,7 @@ for (const action of ['stop','restart']) test('dashboard controls only the curre
   assert.deepEqual(await result.json(),{action});
   let timedOut=false;
   const deadline=setTimeout(()=>{timedOut=true;idle.destroy()},2000);
-  await closed;
+  await Promise.all([closed,idleClosed]);
   clearTimeout(deadline);
   assert.equal(timedOut,false,'gateway waited for the client to disconnect');
   assert.equal(server.listening,false);
