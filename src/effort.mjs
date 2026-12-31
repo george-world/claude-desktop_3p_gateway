@@ -1,4 +1,4 @@
-const levels=['low','medium','high','xhigh','max'];
+export const levels=['low','medium','high','xhigh','max'];
 
 // The first option preserves the behavior of an unmodified installation.
 // This controls reasoning only, never admission to the provider catalog.

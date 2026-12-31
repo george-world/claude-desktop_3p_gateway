@@ -574,6 +574,45 @@ test('per-model effort governs Responses requests without raising the one-token 
   assert.equal(calls.length,9);
 });
 
+test('Code keeps inline system text in place and honors effort changes without downgrading the request',async t=>{
+  const sol=bind('openai','gpt-6.2-sol'), calls=[];
+  const {post,manage,get,unlock}=await fixture(t,async (url,options)=>{
+    assert.ok(url.endsWith('/responses'));
+    const body=JSON.parse(options.body);
+    calls.push(body);
+    return Response.json({...base,model:body.model,output:[outputText('ok')]});
+  },[sol,luna56,deep]);
+  await unlock();
+  const saved=await manage('model',{action:'definition',confirmed:true,provider:'openai',model:sol.modelId,
+    definition:'claude-sonnet-5-6',effort:'desktop',revision:(await get('/dashboard/data')).menu.revision});
+  const model=(await saved.json()).items[1].alias;
+  const user={role:'user',content:'Example'},system={role:'system',content:'Use concise text'};
+  const assistant={role:'assistant',content:'OK'};
+  const effort=level=>({role:'system',content:[],output_config:{effort:level}});
+  const request={model,system:'Earlier instruction',output_config:{effort:'high'},thinking:{type:'adaptive'},
+    tools:[tool,{...tool,name:'hidden',defer_loading:true}],messages:[user,system]};
+  assert.equal((await post(request)).status,200);
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].input,[user,system]);
+  assert.equal(calls[0].instructions,request.system);
+  assert.deepEqual(calls[0].reasoning,{effort:'high'});
+  assert.deepEqual(calls[0].tools.map(x=>x.name),['greet']);
+  const later={...request,messages:[user,system,{...system,content:'Temporary',clear_at:'next_user_message'},
+    assistant,effort('medium'),user,effort('low')]};
+  assert.equal((await post(later)).status,200);
+  assert.deepEqual(calls.at(-1).input,[user,system,assistant,user]);
+  assert.deepEqual(calls.at(-1).reasoning,{effort:'low'});
+  assert.equal((await post({...later,model:luna56.alias,thinking:undefined})).status,200);
+  assert.deepEqual(calls.at(-1).reasoning,{effort:'none'});
+  for(const messages of [[system,user],[user,system,user],[user,assistant,system],
+    [user,{...system,content:[{type:'tool_addition',tool}]}],
+    [user,{...system,clear_at:'unsupported'}],[user,effort('unsupported')],[effort('max')]]){
+    assert.equal((await post({...request,messages})).status,400);
+  }
+  assert.equal((await post({...request,model:deep.alias,thinking:undefined})).status,400);
+  assert.equal(calls.length,3);
+});
+
 test('Desktop definitions can change without rebinding old sessions or switching providers',async t=>{
   const models=[];
   const {manage,get,unlock,post}=await fixture(t,async(_,opts)=>{

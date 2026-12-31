@@ -22,7 +22,7 @@ export function textContent(value) {
 const object = value => value && typeof value==='object' && !Array.isArray(value);
 const validId = id => typeof id==='string' && /^[\w-]{1,128}$/.test(id);
 
-export function directInput(input,{adaptive=false,deepThinking=false}={}) {
+export function directInput(input,{adaptive=false,deepThinking=false,systemTurns=false}={}) {
   requireValid(input.messages.length>0 && (input.stream===undefined || typeof input.stream==='boolean') &&
     (input.max_tokens===undefined || (Number.isSafeInteger(input.max_tokens) && input.max_tokens>0)),
     'Invalid Messages parameters');
@@ -58,6 +58,12 @@ export function directInput(input,{adaptive=false,deepThinking=false}={}) {
   const calls = new Set();
   for (const message of input.messages) {
     const role = message?.role;
+    // Only the Responses adapter normalizes inline system turns. Never
+    // accept tool calls or let an instruction interrupt a pending result.
+    if(systemTurns&&role==='system'){
+      requireValid(!pending.size&&typeof message.content==='string','Invalid system message');
+      continue;
+    }
     requireValid(role==='assistant' || role==='user','Unsupported message role');
     const results = pending.size>0;
     const content = typeof message.content==='string' ? [{type:'text',text:message.content}] : message.content;

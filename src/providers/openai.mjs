@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Unsupported, checkedMessage, messageStream, readDiagnostic, textContent } from './messages.mjs';
+import { levels } from '../effort.mjs';
 const isLuna = model => /-luna(?:-|$)/.test(model);
 // Reasoning models such as Sol can reject sampling controls and effort=none.
 function sampling(input,model) {
@@ -9,6 +10,38 @@ function sampling(input,model) {
 
 const endpoint = 'https://api.openai.com/v1/responses';
 export const models = 'https://api.openai.com/v1/models';
+
+// Code can append instructions after a user turn and keep older effort
+// changes in the conversation. Preserve the role and position of text.
+// An effort-only marker changes the next generation, not the prompt.
+export function desktopTurns(input) {
+  if(!input.messages.some(m=>m?.role==='system'))return input;
+  const messages=[];
+  const lastUser=input.messages.findLastIndex(m=>m?.role==='user');
+  let previous,output_config=input.output_config;
+  for(const [index,message] of input.messages.entries()){
+    if(message?.role!=='system'){
+      if(previous==='system'&&message?.role!=='assistant')throw new Unsupported('Invalid system turn placement');
+      messages.push(message);
+      previous=message?.role;
+      continue;
+    }
+    const {content,output_config:config,clear_at:clear}=message;
+    if(config!==undefined){
+      if(!levels.includes(config?.effort)||Object.keys(config).length!==1||clear!==undefined)
+        throw new Unsupported('Invalid per-message effort');
+      output_config={...output_config,effort:config.effort};
+      if(content===''||Array.isArray(content)&&!content.length)continue;
+    }
+    if(previous!=='user'&&previous!=='system')throw new Unsupported('Invalid system turn placement');
+    if(clear!==undefined&&clear!=='next_user_message')throw new Unsupported('Unsupported system message scope');
+    const text=textContent(content);
+    if(!text)throw new Unsupported('Empty system message');
+    if(!clear||index>lastUser)messages.push({role:'system',content:text});
+    previous='system';
+  }
+  return {...input,messages,output_config};
+}
 
 // Desktop checks a model change with a one-token, non-streaming text request.
 // Choose the API before sending. Never raise that budget or replay a failed call.

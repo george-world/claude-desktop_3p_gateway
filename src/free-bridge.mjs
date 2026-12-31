@@ -377,6 +377,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       row.route = selected;
       auth = access.authorization(route.provider,req.headers.authorization);
       if (!auth) return fail(503,'No API key configured for '+route.provider);
+      if(route.provider==='openai')input=openai.desktopTurns(input);
       const provider = route.provider==='openai' ? openai.operation(input) : providers[route.provider];
       const router = route.provider === 'openrouter';
       if (!provider) return fail(400,'Provider not supported');
@@ -384,6 +385,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       const effort=requestEffort(route,setting,input);
       if(!effort)throw new Unsupported('Unsupported reasoning effort');
       const request = router ? input : directInput(input,{
+        systemTurns:route.provider==='openai',
         adaptive:!!setting||/\/claude-\w+-5(?:-|$)/.test(input.model),
         deepThinking:route.provider==='deepseek'&&effort!=='none'
       });
