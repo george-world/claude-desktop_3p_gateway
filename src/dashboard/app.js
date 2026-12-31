@@ -221,7 +221,7 @@ function showMenu(value){
  $('refreshPrices').disabled=$('openAdd').disabled||admin.locked();
  const rows=menu?menuRows(menu):[];
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(rows.length)}):'';
- $('orderHint').hidden=!rows.length;
+ $('orderHint').hidden=rows.length<3;
  $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
    settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
    rows[0].modelId==='openrouter/free'?t('freeHint'):t('customDefault',{model:routeName(rows[0])});
@@ -249,7 +249,8 @@ function showMenu(value){
    info.append(effort);
   }
   const fee=document.createElement('div');
-  if(missing){fee.className='priceError';fee.textContent=t('unavailable')}
+  fee.className='modelFee';
+  if(missing){fee.classList.add('priceError');fee.textContent=t('unavailable')}
   else if(router){feeCells.set(id,fee);showPrice(id)}
   else fee.textContent=t('directFee',{provider:providers[provider]});
   const controls=document.createElement('div');
@@ -263,6 +264,21 @@ function showMenu(value){
    button.title=button.getAttribute('aria-label');
    button.onclick=()=>action==='definition'||action==='edit'?editModel(item,index===0):changeModel(id,action,provider);
    return button;
+  }
+  if(rows.length>2){
+   const order=document.createElement('div');
+   order.className='modelOrder';
+   if(!index){
+    order.title=t('defaultModel');
+    order.append($('defaultPin').content.cloneNode(true));
+   }else{
+    for(const action of ['up','down']){
+     const button=control(action,'',action==='up'?index===1:index===rows.length-1);
+     button.append($('orderArrow').content.cloneNode(true));
+     order.append(button);
+    }
+   }
+   row.append(order);
   }
   const profile=document.createElement('div');
   profile.className='desktopProfile';
@@ -283,7 +299,6 @@ function showMenu(value){
    badge.textContent=t('defaultModel');
    controls.append(badge);
   }else{
-   if(rows.length>2)controls.append(control('up',t('up'),index===1),control('down',t('down'),index===rows.length-1));
    controls.append(control('default',t('makeDefault'),!!missing));
    if(!free){
     const remove=control('remove',t('remove'));
@@ -472,7 +487,7 @@ async function changeModel(model,action,provider=source(),definition){
   showMenu(menu);
   if(menu&&(action==='up'||action==='down')){
    const index=menuRows(menu).findIndex(r=>r.provider===provider&&r.modelId===model);
-   const controls=$('items').children[index]?.querySelector('.modelActions');
+   const controls=$('items').children[index]?.querySelector('.modelOrder');
    const button=controls?.querySelector('[data-action="'+action+'"]');
    (button?.disabled?controls.querySelector('button:enabled'):button)?.focus();
   }
