@@ -225,3 +225,181 @@ test('truncated and failed direct streams end with a sanitized error instead of 
   await monitor.drain();
   assert.ok(monitor.snapshot().rows.every(row=>row.outcome==='error'));
 });
+
+const ai = bind('openai','gpt-4.1-mini');
+const ask = {...prompt,model:ai.alias};
+const base = {id:'resp_123',model:'gpt-4.1-mini-2025-04-14',status:'completed',usage:{input_tokens:23,output_tokens:8}};
+const outputText = text => ({type:'message',role:'assistant',content:[{type:'output_text',text}]});
+const functionCall = (id,args) => ({type:'function_call',id:'fc_'+id,call_id:'call_'+id,name:'greet',arguments:args});
+test('OpenAI binds to Responses, keeps the full system and tool history and returns a Messages reply', async t => {
+  const calls = [];
+  const {post,monitor,get,unlock,manage} = await fixture(t,async (url,opts)=>{
+    calls.push({url,auth:opts.headers.authorization,body:opts.body&&JSON.parse(opts.body),redirect:opts.redirect});
+    if (url.endsWith('/models')) return Response.json({data:[{id:'gpt-4.1-mini'},{id:'whisper-1'},{id:'other'}]});
+    return Response.json({...base,output:[outputText('你好'),functionCall(2,'{"name":"Lee"}')]});
+  });
+  await unlock();
+  const models = await (await manage('catalog',{provider:'openai'})).json();
+  assert.deepEqual(models.models,[{id:'gpt-4.1-mini',name:'gpt-4.1-mini'}]);
+  const {menu} = await get('/dashboard/data');
+  assert.equal((await manage('model',{provider:'openai',model:ai.modelId,action:'add',
+    confirmed:true,revision:menu.revision})).status,200);
+  const res = await post({...ask,messages:toolHistory,tools:[tool],system:[{type:'text',text:'first'},{type:'text',text:'second'}],
+    tool_choice:{type:'tool',name:'greet',disable_parallel_tool_use:true},temperature:0,
+    store:true,previous_response_id:'must-not-leave',url:'https://untrusted.invalid',metadata:{user_id:'secret'}});
+  assert.equal(res.status,200);
+  assert.deepEqual(await res.json(),{
+    type:'message',id:base.id,role:'assistant',model:base.model,stop_reason:'tool_use',stop_sequence:null,usage:base.usage,
+    content:[{type:'text',text:'你好'},{type:'tool_use',name:'greet',id:'call_2',input:{name:'Lee'}}]
+  });
+  await monitor.drain();
+  assert.deepEqual(calls,[
+    {url:'https://api.openai.com/v1/models',auth:'Bearer sk-test-o',redirect:'error',body:undefined},
+    {url:'https://api.openai.com/v1/responses',auth:'Bearer sk-test-o',redirect:'error',body:{
+      model:'gpt-4.1-mini',store:false,instructions:'first\nsecond',temperature:0,max_output_tokens:64,
+      input:[{role:'user',content:'Test'},{type:'function_call',call_id:'call_1',name:'greet',arguments:'{}'},
+        {type:'function_call_output',call_id:'call_1',output:'ok'}],
+      tools:[{type:'function',name:'greet',parameters:tool.input_schema,strict:false}],
+      tool_choice:{type:'function',name:'greet'},parallel_tool_calls:false
+    }}
+  ]);
+  const row = monitor.snapshot().rows[0];
+  assert.equal(row.provider,'openai');
+  assert.equal(row.model,base.model);
+  assert.equal(row.input,23);
+  assert.equal(row.output,8);
+  assert.equal(row.cost,undefined);
+});
+
+test('OpenAI rejects unsupported inputs locally, normalizes refusal and length, never executes partial tools', async t => {
+  const results = [
+    {...base,status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output:[outputText('part'),functionCall(3,'{')]},
+    {...base,output:[{type:'message',content:[{type:'refusal',refusal:'Cannot do this'}]}]},
+    {...base,output:[functionCall(4,'not-json')]},
+    {...base,status:'failed',error:{message:'private'}}
+  ];
+  const {post} = await fixture(t,async()=>Response.json(results.shift()),[ai]);
+  assert.equal((await post({...ask,stop_sequences:['stop']})).status,400);
+  assert.equal((await post({...ask,thinking:{type:'enabled'}})).status,400);
+  assert.equal(results.length,4);
+  const partial = await (await post(ask)).json();
+  assert.equal(partial.stop_reason,'max_tokens');
+  assert.deepEqual(partial.content,[{type:'text',text:'part'}]);
+  const refusal = await (await post(ask)).json();
+  assert.equal(refusal.content[0].text,'Cannot do this');
+  for (let i=0;i<2;i++) {
+    const res = await post(ask);
+    assert.equal(res.status,502);
+    assert.doesNotMatch(await res.text(),/private|not-json/);
+  }
+});
+
+const started = {type:'response.created',response:{...base,status:'in_progress',output:[],usage:null}};
+const textDelta = {type:'response.output_text.delta',output_index:0,content_index:0,delta:'早安'};
+const done = output => ({type:'response.completed',response:{...base,output}});
+test('OpenAI streaming delivers text before completion and maps interleaved argument chunks by output index', {timeout:15000}, async t => {
+  const a = functionCall(1,'{"a":1}'), b = functionCall(2,'{"b":2}');
+  let controller;
+  const {post,monitor} = await fixture(t,async()=>new Response(new ReadableStream({start(c) { controller=c;
+    for (const e of [started,textDelta]) c.enqueue(Buffer.from('data: '+JSON.stringify(e)+'\n\n'));
+  }}),{headers:{'content-type':'text/event-stream'}}),[ai]);
+  const res = await post({...ask,stream:true,tools:[tool]});
+  assert.equal(res.status,200);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let received = '';
+  while (!received.includes('早安')) {
+    const next = await reader.read();
+    assert.equal(next.done,false);
+    received+=next.value;
+  }
+  const chunk=(output_index,delta)=>({type:'response.function_call_arguments.delta',output_index,delta});
+  for (const e of [
+    {type:'response.output_text.done',output_index:0,content_index:0,text:'早安'},
+    {type:'response.output_item.added',output_index:1,item:{...a,arguments:''}},
+    {type:'response.output_item.added',output_index:2,item:{...b,arguments:''}},
+    chunk(1,'{"a":'),chunk(2,'{"b":'),chunk(2,'2}'),chunk(1,'1}'),
+    done([outputText('早安'),a,b])
+  ]) controller.enqueue(Buffer.from('data: '+JSON.stringify(e)+'\r\n\r\n'));
+  controller.close();
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    received += part.value;
+  }
+  const frames = received.split('\n').filter(l=>l.startsWith('data:')).map(l=>JSON.parse(l.slice(5)));
+  assert.equal(frames[0].type,'message_start');
+  assert.equal(frames.at(-1).type,'message_stop');
+  assert.equal(frames.at(-2).delta.stop_reason,'tool_use');
+  assert.deepEqual(frames.at(-2).usage,base.usage);
+  const blocks = frames.filter(e=>e.type==='content_block_start');
+  assert.deepEqual(blocks.map(b=>b.content_block.id),[undefined,'call_1','call_2']);
+  assert.deepEqual(frames.filter(e=>e.type==='content_block_stop').map(e=>e.index),[0,1,2]);
+  for(const [index,expected] of [[0,'早安'],[1,a.arguments],[2,b.arguments]]) {
+    const deltas = frames.filter(e=>e.type==='content_block_delta' && e.index===index);
+    assert.equal(deltas.map(e=>e.delta.text ?? e.delta.partial_json).join(''),expected);
+  }
+  await monitor.drain();
+  assert.equal(monitor.snapshot().rows[0].output,8);
+});
+
+test('OpenAI incomplete, failed, malformed and disconnected SSE streams cannot execute a partial tool', async t => {
+  const added = {type:'response.output_item.added',output_index:1,item:functionCall(1,'')};
+  const pieces = [started,textDelta,added,{type:'response.function_call_arguments.delta',output_index:1,delta:'{'}];
+  const cases = [
+    [...pieces,{type:'response.incomplete',response:{...base,status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+      output:[outputText('早安'),functionCall(1,'{')]}}],
+    [...pieces,{type:'response.failed',response:{error:{message:'sensitive'}}}],
+    [...pieces,done([outputText('早安'),functionCall(1,'bad json')])],
+    [...pieces,{type:'error',message:'sensitive'}],
+    pieces
+  ];
+  const {post} = await fixture(t,async()=>streamResponse(cases.shift(),3),[ai]);
+  for(let i=0;i<5;i++){
+    const frames=await readEvents(await post({...ask,stream:true,tools:[tool]}));
+    assert.equal(frames.at(-1).type,i===0?'message_stop':'error');
+    if(!i) assert.equal(frames.at(-2).delta.stop_reason,'max_tokens');
+    assert.doesNotMatch(JSON.stringify(frames),/sensitive|tool_use/);
+  }
+});
+
+for (const route of [ai,deep]) {
+  test(route.provider+' preserves HTTP failures without retry, body leakage or account crossover',async t=>{
+    let attempts=0;
+    const queue = [401,403,429,500,503,0];
+    const {post,get,monitor}=await fixture(t,async (url,opts)=>{
+      attempts++;
+      const status=queue.shift();
+      if (!status) throw Error('private network detail');
+      return new Response('private provider detail',{status,headers:{'retry-after':'8'}});
+    },[route]);
+    for(const status of [...queue]){
+      const res = await post({...ask,model:route.alias,stream:true});
+      assert.equal(res.status,status || 502);
+      assert.equal((await res.json()).type,'error');
+    }
+    await monitor.drain();
+    const data = await get('/dashboard/data');
+    assert.equal(data.rows.length,6);
+    assert.doesNotMatch(JSON.stringify(data),/private|sk-test/);
+    assert.equal(attempts,6);
+  });
+
+  test(route.provider+' cancels the upstream on a downstream disconnect', {timeout:10000},async t=>{
+    let cancelled;
+    const aborted = new Promise(resolve=>{cancelled=resolve});
+    let attempts=0;
+    const {post} = await fixture(t,async (url,opts)=>{
+      attempts++;
+      return new Response(new ReadableStream({start(c) {
+        c.enqueue(Buffer.from('data: '+JSON.stringify(route===ai?started:events[0])+'\n\n'));
+        opts.signal.addEventListener('abort',()=>{cancelled();c.error(Error('aborted'))},{once:true});
+      }}),{headers:{'content-type':'text/event-stream'}});
+    },[route]);
+    const res=await post({...ask,model:route.alias,stream:true});
+    const reader=res.body.getReader();
+    assert.equal((await reader.read()).done,false);
+    await reader.cancel();
+    await aborted;
+    assert.equal(attempts,1);
+  });
+}

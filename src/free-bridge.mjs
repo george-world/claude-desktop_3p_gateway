@@ -16,10 +16,11 @@ import { alias, bind, concreteModel, discovery, entries, loadRoutes, resolveRout
 export { alias, loadPicker } from './routes.mjs';
 import * as openrouter from './providers/openrouter.mjs';
 import * as deepseek from './providers/deepseek.mjs';
+import * as openai from './providers/openai.mjs';
 import { catalogs } from './providers/catalog.mjs';
 import { validateDirect, failure, Unsupported } from './providers/messages.mjs';
 
-const providers = {openrouter,deepseek};
+const providers = {openrouter,deepseek,openai};
 // Only serve known dashboard files. Never resolve arbitrary request paths.
 const assets = new Map([
   ['/dashboard', ['index.html','text/html']],
@@ -290,7 +291,8 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       let response = await send(provider.endpoint, {
         method:'POST', redirect:'error', signal: AbortSignal.any([abort.signal,AbortSignal.timeout(300000)]),
         // Rebuild minimal headers to exclude cookies, local hosts and arbitrary client headers.
-        headers:{authorization:auth,'content-type':'application/json','anthropic-version':'2023-06-01'},
+        headers:{authorization:auth,'content-type':'application/json',
+          ...(route.provider==='openai'?{}:{'anthropic-version':'2023-06-01'})},
         body: JSON.stringify(body)
       });
       if (!router && !response.ok) {
