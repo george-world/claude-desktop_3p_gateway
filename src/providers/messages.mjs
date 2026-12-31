@@ -108,14 +108,34 @@ async function* events(body) {
 export function messageStream(body, convert) {
   const frame = event => Buffer.from('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
   async function* encode() {
-    let started = false;
+    let started = false, open = false, finished = false, index = 0;
     try {
       for await (const event of convert(events(body))) {
         if (event.type==='ping') { yield frame({type:'ping'}); continue; }
-        if (!['message_start','content_block_start','content_block_delta','content_block_stop','message_delta','message_stop'].includes(event.type))
-          throw Error();
         if ((event.type==='message_start') === started) throw Error();
-        started = true;
+        // A terminal frame alone cannot prove that a block was complete.
+        switch (event.type) {
+          case 'message_start':
+            started = true;
+            break;
+          case 'content_block_start':
+            if (finished || open || event.index!==index) throw Error();
+            open = true;
+            break;
+          case 'content_block_delta':
+          case 'content_block_stop':
+            if (!open || event.index!==index) throw Error();
+            if (event.type==='content_block_stop') { open=false; index++; }
+            break;
+          case 'message_delta':
+            if (open) throw Error();
+            if (event.delta?.stop_reason) finished=true;
+            break;
+          case 'message_stop':
+            if (!finished) throw Error();
+            break;
+          default: throw Error();
+        }
         yield frame(event);
         if (event.type==='message_stop') return;
       }

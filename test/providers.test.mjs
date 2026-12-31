@@ -245,15 +245,39 @@ test('concurrent free and DeepSeek chats keep separate keys and usage across spl
 });
 
 test('truncated and failed direct streams end with a sanitized error instead of success', async t => {
-  const bad = [events.slice(0,3),[events[0],{type:'error',error:{message:'private upstream'}}]];
+  const bad = [events.slice(0,3),[events[0],{type:'error',error:{message:'private upstream'}}],
+    [events[0],events[5]], [...events.slice(0,3),events[4],events[5]],
+    [events[0],events[2],...events.slice(3)], events.map((e,i)=>i===2?{...e,index:1}:e)];
   const {post,monitor} = await fixture(t,async()=>streamResponse(bad.shift()),[deep]);
-  for (let i=0;i<2;i++) {
+  while (bad.length) {
     const received = await readEvents(await post({...prompt,stream:true}));
     assert.equal(received.at(-1).type,'error');
     assert.doesNotMatch(JSON.stringify(received),/private upstream/);
   }
   await monitor.drain();
   assert.ok(monitor.snapshot().rows.every(row=>row.outcome==='error'));
+});
+
+test('removal blocks new calls immediately and preserves an already selected in-flight route',{timeout:15000},async t=>{
+  const calls=[];
+  const started=Promise.withResolvers(), finish=Promise.withResolvers();
+  const {get,post,manage,unlock}=await fixture(t,async (url,opts)=>{
+    calls.push([url,JSON.parse(opts.body).model,opts.headers.authorization]);
+    started.resolve();
+    await finish.promise;
+    return Response.json({type:'message',role:'assistant',model:deep.modelId,content:[{type:'text',text:'done'}]});
+  },[deep]);
+  await unlock();
+  const {menu}=await get('/dashboard/data');
+  const pending=post(prompt);
+  await started.promise;
+  try {
+    const res=await manage('model',{action:'remove',model:deep.modelId,provider:'deepseek',revision:menu.revision});
+    assert.equal(res.status,200);
+    assert.equal((await post(prompt)).status,400);
+  } finally { finish.resolve(); }
+  assert.equal((await (await pending).json()).content[0].text,'done');
+  assert.deepEqual(calls,[['https://api.deepseek.com/anthropic/v1/messages',deep.modelId,'Bearer '+env.DEEPSEEK_API_KEY]]);
 });
 
 const ai = bind('openai','gpt-4.1-mini');
