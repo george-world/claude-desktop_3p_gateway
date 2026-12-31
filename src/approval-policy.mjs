@@ -122,9 +122,10 @@ function guarded(result){
 function review(project,kind,tool,target,fingerprint) {
   const item={kind,tool,target,fingerprint};
   const action=project.rules[kind]??'inherit';
-  const saved=target&&project.exceptions.find(rule=>sameTarget(item,rule));
+  const matches=target?project.exceptions.filter(rule=>sameTarget(item,rule)):[];
+  const saved=matches.find(r=>r.decision==='deny')??matches[0];
   if(action==='deny')return {...item,decision:action,reason:'category'};
-  if(saved?.decision==='deny')return {...item,decision:'deny',reason:'exception'};
+  if(saved?.decision==='deny')return {...item,decision:'deny',reason:'exception',applied:saved.id};
   if(kind==='test'){
     if(fingerprint&&!saved&&project.mode==='autonomous'&&action==='allow')
       return {...item,decision:'allow',reason:'mode'};
@@ -132,7 +133,7 @@ function review(project,kind,tool,target,fingerprint) {
       return {...item,decision:'ask',reason:saved?'changed':'unconfirmed'};
     if(action!=='allow')return {...item,decision:action,reason:'category'};
   }
-  if(saved)return {...item,decision:saved.decision,reason:'exception'};
+  if(saved)return {...item,decision:saved.decision,reason:'exception',applied:saved.id};
   return {...item,decision:action,reason:kind==='other'?'unmatched':'category'};
 }
 

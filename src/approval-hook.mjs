@@ -9,11 +9,11 @@ async function check(){
     raw+=chunk;
     if(raw.length>16*1024*1024)throw Error('size');
   }
-  const {hook_event_name,permission_mode,cwd,tool_name,tool_input}=JSON.parse(raw);
+  const {hook_event_name,permission_mode,cwd,tool_name,tool_input,session_id}=JSON.parse(raw);
   if(hook_event_name!=='PreToolUse'||permission_mode!=='default')return 'inherit';
   // File text and transcript data are never needed for the policy.
   const input=['Read','Edit','Write'].includes(tool_name)?{file_path:tool_input?.file_path}:tool_input;
-  return consult(process.argv[2],process.argv[3],{hook_event_name,permission_mode,cwd,tool_name,tool_input:input});
+  return consult(process.argv[2],process.argv[3],{hook_event_name,permission_mode,cwd,tool_name,tool_input:input,session_id});
 }
 
 const decision=await check().catch(()=>'ask');

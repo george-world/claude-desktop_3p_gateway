@@ -11,8 +11,12 @@ const validRules=x=>object(x)&&Object.keys(x).length===Object.keys(defaults).len
   Object.keys(defaults).every(k=>decision(x[k]));
 const canSave=r=>['read','edit','test'].includes(r.kind)&&typeof r.target==='string'&&
   r.target.length>0&&r.target.length<=260&&(r.kind!=='test'||!!r.fingerprint);
-const validRule=r=>object(r)&&id(r.id)&&canSave(r)&&decision(r.decision);
-const visible=({fingerprint,...fields})=>fields;
+const validRule=r=>object(r)&&id(r.id)&&canSave(r)&&decision(r.decision)&&
+  (r.scope==='day'?Number.isSafeInteger(r.expiresAt):r.scope===undefined||r.scope==='project');
+const visible=({fingerprint,session,...fields})=>fields;
+const active=r=>r.scope!=='day'||r.expiresAt>Date.now();
+const scopeRank={once:0,session:1,day:2,project:3};
+const emptyCounts=()=>({allow:0,ask:0,deny:0});
 function validProject(p){
   return object(p)&&id(p.id)&&typeof p.root==='string'&&typeof p.enabled==='boolean'&&
     (p.mode===undefined||validMode(p.mode))&&validRules(p.rules)&&Array.isArray(p.exceptions)&&
@@ -26,53 +30,98 @@ export function createApprovals(directory,config=directory){
   const audit=join(directory,'approval-history.local.json');
   let raw,projects=[],revision=randomUUID(),version=0,port,channel,warning;
   let history=[],historyWarning=false;
+  let day=new Date().toDateString(),counts={};
+  function refreshTime(){
+    const today=new Date().toDateString();
+    if(today!==day){day=today;counts={};version++}
+    for(const p of projects)if(p.exceptions.some(r=>!active(r))){
+      p.exceptions=p.exceptions.filter(active);
+      version++;
+    }
+  }
+  // Session IDs never enter either file or any Dashboard response.
+  const sessions=new Map();
+  let temporary=[];
+  function grants(p){
+    return [...temporary.filter(r=>r.project===p.id),...p.exceptions.filter(active)]
+      .sort((a,b)=>scopeRank[a.scope??'project']-scopeRank[b.scope??'project']);
+  }
+  function changed(){
+    revision=randomUUID();
+    version++;
+  }
   const hook=p=>projectHook(directory,p.id);
   const status=p=>hookStatus(p.root,hook(p));
   try{
     raw=localText(file);
     if(raw!==undefined){
       const data=JSON.parse(raw);
-      if(data.version!==1||!Array.isArray(data.projects)||!data.projects.every(validProject))throw Error();
+      if(![1,2].includes(data.version)||!Array.isArray(data.projects)||!data.projects.every(validProject))throw Error();
       // Existing folders retain their original scope until the owner opts in.
       projects=data.projects.map(p=>({mode:'cautious',...p}));
     }
   }catch{warning='storage'}
   try{
-    const saved=JSON.parse(localText(audit)??'[]');
+    const log=JSON.parse(localText(audit)??'[]');
+    const saved=Array.isArray(log)?log:log.history;
     if(!Array.isArray(saved)||saved.some(r=>!object(r)||!id(r.project)||!id(r.id)))throw Error();
     history=saved.filter(r=>projects.some(p=>p.id===r.project)).slice(0,200);
+    if(log.day===day&&object(log.counts)){
+      for(const p of projects){
+        const c=log.counts[p.id];
+        if(c&&Object.keys(emptyCounts()).every(key=>Number.isSafeInteger(c[key])&&c[key]>=0))
+          counts[p.id]={allow:c.allow,ask:c.ask,deny:c.deny};
+      }
+    }else if(Array.isArray(log)){
+      for(const r of history)if(new Date(r.time).toDateString()===day)count(r);
+    }
   }catch{historyWarning=true}
+  function count({project,decision}){
+    if(['allow','ask','deny'].includes(decision))(counts[project]??=emptyCounts())[decision]++;
+  }
   // Only policy summaries are written. No commands, URLs, transcripts, input
   // bodies, credentials or hook envelopes. Ignore stale projects on reload.
   function record(rows){
     history=rows.slice(0,200);
+    for(const row of sessions.keys())if(!history.some(item=>item.id===row))sessions.delete(row);
     version++;
-    try{publish(audit,JSON.stringify(history)+'\n');historyWarning=false}
+    try{publish(audit,JSON.stringify({day,counts,history})+'\n');historyWarning=false}
     catch{historyWarning=true}
   }
   function save(next){
-    const text=JSON.stringify({version:1,projects:next})+'\n';
+    // A previous gateway must never interpret a 24-hour grant as permanent.
+    const text=JSON.stringify({version:2,projects:next})+'\n';
     if(Buffer.byteLength(text)>1024*1024)throw Error('limit');
     publish(file,text,raw);
     raw=text;
     projects=next;
-    revision=randomUUID();
-    version++;
+    changed();
   }
   function snapshot(notice){
     return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
-      projects:projects.map(p=>({...p,hook:status(p),exceptions:p.exceptions.map(r=>({...visible(r),
+      projects:projects.map(p=>({...p,today:counts[p.id]??emptyCounts(),hook:status(p),exceptions:grants(p).map(r=>({scope:'project',...visible(r),
         changed:r.kind==='test'&&taskFingerprint(p.root,r.target,p.mode)!==r.fingerprint}))})),
-      history:history.map(r=>({...visible(r),canSave:canSave(r)}))}];
+      history:history.map(r=>({...visible(r),canSave:canSave(r),canSession:sessions.has(r.id)}))}];
   }
   function review(project,event){
+    refreshTime();
     const p=projects.find(item=>item.id===project);
     if(!p?.enabled)return;
     try{
       if(warning||localText(file)!==raw||status(p)!=='installed')return 'ask';
-      const result=inspectAction(p,event);
+      const session=typeof event?.session_id==='string'&&/^[\w.-]{1,160}$/.test(event.session_id)?event.session_id:undefined;
+      const exceptions=grants(p).filter(r=>!r.session||r.session===session);
+      const result=inspectAction({...p,exceptions},event);
       if(!result)return;
-      record([{id:randomUUID(),project,time:new Date().toISOString(),...result},...history]);
+      const {applied,...summary}=result;
+      if(applied&&temporary.some(r=>r.id===applied&&r.scope==='once')){
+        temporary=temporary.filter(r=>r.id!==applied);
+        changed();
+      }
+      const row={id:randomUUID(),project,time:new Date().toISOString(),...summary};
+      if(session&&canSave(row))sessions.set(row.id,session);
+      count(row);
+      record([row,...history]);
       return result.decision;
     }catch{return 'ask'}
   }
@@ -87,6 +136,7 @@ export function createApprovals(directory,config=directory){
     channel=undefined;
   }
   function command(body){
+    refreshTime();
     if(body.action==='list')return snapshot();
     if(warning&&!(warning==='channel'&&body.action==='disable'))return [503];
     if(body.confirmed!==true)return [400];
@@ -121,6 +171,8 @@ export function createApprovals(directory,config=directory){
         case 'disable':
           // Revoke the grant before touching a file another program can change.
           replace({...p,enabled:false});
+          temporary=temporary.filter(r=>r.project!==p.id);
+          for(const row of history)if(row.project===p.id)sessions.delete(row.id);
           if(!projects.some(item=>item.enabled)){
             close();
             warning=undefined;
@@ -130,6 +182,7 @@ export function createApprovals(directory,config=directory){
         case 'remove':
           if(p.enabled||status(p)==='installed')return [409];
           save(projects.filter(item=>item!==p));
+          delete counts[p.id];
           record(history.filter(r=>r.project!==p.id));
           break;
         case 'rules':
@@ -141,16 +194,35 @@ export function createApprovals(directory,config=directory){
           if(!r||!canSave(r)||!decision(body.decision))return [400];
           if(r.kind==='test'&&taskFingerprint(p.root,r.target,p.mode)!==r.fingerprint)return [409];
           const {kind,tool,target,fingerprint}=r;
-          const others=p.exceptions.filter(item=>!sameTarget(item,r));
-          if(others.length>=100)return [409];
-          replace({...p,exceptions:[{id:randomUUID(),kind,tool,target,fingerprint,decision:body.decision},...others]});
+          const scope=body.scope===undefined?'project':body.scope;
+          const session=sessions.get(r.id);
+          if(!['once','session','day','project'].includes(scope)||(scope==='session'&&!session))return [400];
+          const rule={id:randomUUID(),kind,tool,target,fingerprint,decision:body.decision,scope};
+          const memory=scope==='once'||scope==='session';
+          if(memory&&!p.enabled)return [400];
+          const remaining=item=>!sameTarget(item,r)||(item.scope??'project')!==scope||(memory&&item.session!==session);
+          if(grants(p).filter(remaining).length>=100)return [409];
+          if(memory){
+            temporary=[{...rule,project:p.id,session},...temporary.filter(x=>x.project!==p.id||remaining(x))];
+            changed();
+          }else{
+            if(scope==='day')rule.expiresAt=Date.now()+86400000;
+            const others=p.exceptions.filter(active).filter(remaining);
+            replace({...p,exceptions:[rule,...others]});
+          }
           break;
         }
         case 'forget':
+          if(temporary.some(r=>r.project===p.id&&r.id===body.rule)){
+            temporary=temporary.filter(r=>r.id!==body.rule);
+            changed();
+            break;
+          }
           if(!p.exceptions.some(r=>r.id===body.rule))return [404];
           replace({...p,exceptions:p.exceptions.filter(r=>r.id!==body.rule)});
           break;
         case 'clear':
+          delete counts[p.id];
           record(history.filter(r=>r.project!==p.id));
           break;
         default:return [400];
@@ -158,5 +230,5 @@ export function createApprovals(directory,config=directory){
       return snapshot();
     }catch{return [422]}
   }
-  return {listen,close,command,handle:data=>channel?.handle(data),get version(){return version}};
+  return {listen,close,command,handle:data=>channel?.handle(data),get version(){refreshTime();return version}};
 }
