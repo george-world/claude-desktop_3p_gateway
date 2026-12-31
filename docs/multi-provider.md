@@ -70,6 +70,8 @@ If the helper cannot run, Desktop also accepts a static local gateway token. Thi
 
 ## Daily use
 
+**Usage today (UTC)** combines retained requests across providers. Use **Providers & costs** for individual totals or filter **Request history** by provider. With only direct providers configured, the dashboard hides the OpenRouter quota card.
+
 - **Switch in Desktop.** Select a listed model in a chat. Changing the selection needs no gateway restart. Start a fresh conversation to keep earlier messages and tool results with their original provider. Desktop can send a one-token check when switching, and a rejected check can leave the old model selected. Check the label before sending. One turn can also generate separate background requests on the selected or default route.
 - **Read a Luna or Sol selection check.** The dashboard label **Selection check** means OpenAI reported that the check exhausted its output budget. For this exact error, the gateway returns an empty message with `stop_reason: max_tokens`. It keeps the cap, makes no retry and leaves unreported usage and cost unknown. This allows Desktop to switch models. The **Selection checks** filter isolates these checks. They count toward total requests and stay out of successful replies and average latency. Other errors still reach Desktop as errors.
 - **Change the list.** After changing the list, default, order or Desktop profiles in the dashboard, leave the gateway running, fully quit Claude from the tray and reopen it. Removal blocks the next request to that route. Re-adding the same provider, model and profile restores the same ID. Removing an entry clears its previous profile history.

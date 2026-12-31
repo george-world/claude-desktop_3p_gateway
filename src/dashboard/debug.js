@@ -162,6 +162,8 @@ export function debugPanel(admin){
     body.replaceChildren(drawer);
     $('debugList').hidden=true;
   }
+  // The public snapshot describes recording and storage. Only an unlocked
+  // tab that opened the archive can display individual records.
   function draw(){
     const enabled=state.enabled;
     const saved=!!state.bytes||state.warning;
@@ -175,7 +177,7 @@ export function debugPanel(admin){
     $('debugStorageWarning').hidden=!state.warning;
     $('debugStorage').textContent=state.cap?t('debugStorage',{size:size(state.bytes),limit:state.cap/1048576}):'';
     $('debugHelp').textContent=state.fileLimit?t('debugHelp',{perFile:size(state.fileLimit)}):'';
-    $('debugTab').textContent=enabled?t('debugActive'):'Debug';
+    $('debugTab').textContent=enabled?t('debugActive'):t('debugTab');
     $('debugBanner').hidden=!enabled;
     $('debugBanner').textContent=t('debugBanner',{time:enabled?time(state.expiresAt):''});
     $('debugStatus').textContent=enabled?t('debugUntil',{time:time(state.expiresAt)}):
@@ -305,6 +307,7 @@ export function debugPanel(admin){
   async function load(){
     if(!opened||!admin.authenticated||$('debugPanel').hidden||loaded===state.version||busy)return;
     const seq=++listSequence;
+    // A later refresh or an expired session invalidates an in-flight list.
     try{
       const result=await call('list');
       if(seq!==listSequence||!opened||!admin.authenticated)return;
@@ -324,6 +327,8 @@ export function debugPanel(admin){
   function update(next,force=false){
     next=next??{};
     if(!force&&next.version===state.version&&next.enabled===state.enabled&&
+    // Language changes and lost authorization require a redraw even when
+    // the server has not published a new version.
       next.bytes===state.bytes&&(!opened||admin.authenticated))return;
     state=next;
     clearTimeout(expiry);

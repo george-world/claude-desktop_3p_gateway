@@ -4,6 +4,8 @@ export const providers = {openrouter:'OpenRouter',openai:'OpenAI',deepseek:'Deep
 export const effortLabel=level=>level?t(`effort_${level}`):'—';
 const $ = id=>document.getElementById(id);
 
+// New snapshots include the ordered free route and its profile in items.
+// Older snapshots provide only the added routes or their OpenRouter IDs.
 export function menuRows(menu) {
   if(menu.items)return menu.items;
   return [{provider:'openrouter',modelId:'openrouter/free'},
@@ -51,6 +53,8 @@ export function requestSummary(rows) {
   return summary;
 }
 
+// Keep a separate total for each billing channel. A missing cost cannot
+// be inferred from a model's current catalog price.
 export function providerSummary(rows) {
   const totals = Object.fromEntries(Object.keys(providers).map(provider=>[provider,
     {requests:0,input:null,output:null,cost:null,unknown:0}]));
@@ -162,6 +166,8 @@ export function management(changed) {
         row=$('providerBody').insertRow();
         row.id=provider+'Row';
         for (let i=0;i<7;i++) row.insertCell();
+    // A language change or access check can redraw the table without a
+    // new history snapshot. Reuse the totals shown while stats are paused.
         const button=document.createElement('button');
         button.onclick=()=>catalog(provider,true).catch(()=>{});
         row.cells[6].append(button);

@@ -197,6 +197,7 @@ async function publish(file, data) {
   }
 }
 
+// Import the legacy menu once. Keep the source file available for rollback.
 export async function initializeRoutes(dir = configDir) {
   const picker = await loadRoutes(dir);
   if (picker.error) throw Error('Invalid routes.local.json. Restore it before setup.');
@@ -208,6 +209,8 @@ export async function initializeRoutes(dir = configDir) {
   return true;
 }
 
+// Validate the complete layout before publishing it. Update the in-memory
+// picker only after the corresponding file write succeeds.
 export async function saveRoutes(picker, next, freeIndex=0, profiles=picker.profiles, efforts=picker.efforts) {
   if (picker.error) throw Error('Invalid routes');
   const routes = validate(next);

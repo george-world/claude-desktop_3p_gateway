@@ -226,6 +226,8 @@ function showMenu(value){
  $('orderHint').hidden=rows.length<3;
  const paidHelper=rows.some(r=>r.definition?.startsWith('claude-haiku-')&&
    settings?.configured[r.provider]&&r.provider!=='openrouter');
+ // Desktop may call a Haiku profile for background work even when
+ // the selected default is free. Surface that billing risk separately.
  $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
    settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
    rows[0].modelId==='openrouter/free'?t(paidHelper?'freeWithHelper':'freeHint'):t('customDefault',{model:routeName(rows[0])});
@@ -241,6 +243,8 @@ function showMenu(value){
   const router=provider==='openrouter';
   const missing=menu.routes&&!data.service?.providers?.configured[provider];
   const free=id==='openrouter/free';
+  // Keep unavailable routes visible so users can identify the default
+  // and repair the configuration without losing the saved order.
   const row=document.createElement('div');
   row.className='modelRow';
   const info=document.createElement('div'), title=document.createElement('b'), detail=document.createElement('small');
@@ -271,6 +275,7 @@ function showMenu(value){
   }
   if(rows.length>2){
    const order=document.createElement('div');
+  // With only one non-default row, neither arrow could change the order.
    order.className='modelOrder';
    if(!index){
     order.title=t('defaultModel');
@@ -286,6 +291,8 @@ function showMenu(value){
   }
   const profile=document.createElement('div');
   profile.className='desktopProfile';
+  // The profile controls Desktop compatibility. The provider and model
+  // above identify the actual destination and billing channel.
   const caption=document.createElement('small');
   caption.textContent=t('definition');
   const label=desktopDefinition(item.alias);
@@ -509,7 +516,13 @@ function updateQuota(){
  const settings=data.service?.providers;
  const unavailable=settings&&!settings.configured.openrouter;
  const q=unavailable?null:data.quota,current=quotaClock(q?.at);
- $('quotaCard').firstElementChild.textContent=settings?t('routerQuota'):t('remaining');
+ // A saved snapshot can outlive the OpenRouter key. Hide the entire card
+ // in direct-only mode, including any stale countdown or exhaustion alert.
+ const card=$('quotaCard');
+ card.hidden=!!unavailable;
+ // Avoid replacing the label text node on every countdown tick.
+ const label=settings?t('routerQuota'):t('remaining');
+ if(card.firstElementChild.textContent!==label)card.firstElementChild.textContent=label;
  if(current)$('countdown').textContent=t('timeLeft',{time:current.countdown});
  // The countdown changes every second. Rebuild labels only when the snapshot,
  // language or validity of the UTC window changes.
@@ -518,7 +531,7 @@ function updateQuota(){
  shownLocale=locale;
  const exhausted=!!current&&q.remaining===0;
  $('quotaAlert').hidden=!exhausted;
- $('quotaCard').classList.toggle('exhausted',exhausted);
+ card.classList.toggle('exhausted',exhausted);
  $(exhausted?'quotaAlert':'quotaCard').append($('resetInfo'));
  $('resetInfo').hidden=!current;
  if(current){
@@ -548,7 +561,9 @@ function render(data=displayed){
  const now=Date.now();
  renderedDay=day();
  nextExpiry=Infinity;
- $('note').textContent=[data.quotaError?t('quotaError'):'',data.warning?t('logError'):''].join('');
+ // Quota and log writes fail independently. Keep both warnings readable.
+ $('note').textContent=[data.quotaError&&!$('quotaCard').hidden?t('quotaError'):'',data.warning?t('logError'):'']
+   .filter(Boolean).join('\n');
  $('note').hidden=!$('note').textContent;
  const today=data.rows.filter(r=>r.time.startsWith(renderedDay));
  const {good,limited,running,failed}=requestSummary(today);
@@ -570,11 +585,13 @@ function render(data=displayed){
  $('emptyHistory').hidden=!!data.rows.length;
  $('firstRequest').textContent=t(data.service?.providers?.configured.openrouter===false?'directFirst':'firstRequest');
  const s=$('state').value,p=$('period').value,term=$('search').value.trim().toLowerCase();
- $('resetFilters').hidden=!s&&p==='all'&&!term&&!$('providerFilter').value;
+ // A hidden provider filter must not leave a visible reset button.
+ const provider=$('providerFilter').hidden?'':$('providerFilter').value;
+ $('resetFilters').hidden=!s&&p==='all'&&!term&&!provider;
  $('limitedOption').hidden=s!=='limited' && !data.rows.some(r=>requestGroup(r)==='limited');
  // Search and pagination should leave the daily summary cards unchanged.
  const list=data.rows.filter(r=>{
-  if(!$('providerFilter').hidden&&$('providerFilter').value&&r.provider!==$('providerFilter').value)return false;
+  if(provider&&r.provider!==provider)return false;
   if(term&&![r.model,r.route].some(value=>value?.toLowerCase().includes(term)))return false;
   if(s && requestGroup(r)!==s)return false;
   if(p==='all')return true;

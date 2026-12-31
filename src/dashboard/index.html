@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title data-i18n="title">Models &amp; connections · Claude Gateway</title>
+<title data-i18n="title">Claude Gateway · Dashboard</title>
 <link rel="stylesheet" href="/dashboard/style.css">
 <header><nav><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1c4953"/><path d="M4 17h6l4-10 5 18 4-10h5" stroke="#72ead0" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>Claude Gateway <small id="brand">/ OpenRouter</small><span id="live" class="right" role="status" data-i18n="connecting">Connecting</span><select id="language" data-aria-label="language" aria-label="Language">
 <option value="auto" data-i18n="auto">Auto</option><option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">简体中文</option>
@@ -28,7 +28,7 @@
  <div><strong role="alert" data-i18n="exhausted">Daily free quota used up</strong>
  <p data-i18n="paidHint">You can select a paid model manually. The gateway never switches automatically.</p></div>
 </aside>
-<!-- Keep both panels mounted to preserve form state during polling and tab changes. -->
+<!-- Keep all panels mounted to preserve form state during polling and tab changes. -->
 <section id="management" data-aria-label="management" aria-label="Gateway management">
 <div id="tabs" role="tablist" data-aria-label="tabs" aria-label="Management tabs">
 <button id="serviceTitle" role="tab" aria-selected="false" aria-controls="service" tabindex="-1" data-i18n="gateway">Gateway</button>
@@ -93,7 +93,7 @@
 <button id="dismiss" data-i18n="dismiss">I’ve restarted</button>
 </div>
 <p id="feedback" role="alert" hidden></p>
-<p id="orderHint" data-i18n="orderHint"></p>
+<p id="orderHint" hidden data-i18n="orderHint"></p>
 <div id="items" data-aria-label="savedModels" aria-label="Added models"></div>
 <template id="orderArrow"><svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4m-5.5 5.5L10 4l5.5 5.5"/></svg></template>
 <template id="defaultPin"><svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8m-7 0v5l-3 4h12l-3-4V3m-3 9v5"/></svg></template>
@@ -146,19 +146,20 @@
 <div class="flex"><button class="right" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" id="apply" disabled data-i18n="apply">Add model</button></div>
 </dialog>
 <!-- Quota comes from the account snapshot. Daily totals cover only retained local records. -->
-<div class="flex usageHead"><h2 data-i18n="usage">Usage today</h2><small id="updated" class="right"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
+<div class="flex usageHead"><h2 data-i18n="usage">Usage today (UTC)</h2><small id="updated" class="right"></small><button id="pause" data-i18n="pause">Pause stats</button></div>
 <div class="grid">
 <article id="quotaCard"><span data-i18n="remaining">Free requests left today</span> <b id="quota">—</b><meter min="0" max="1" value="0" id="meter" hidden></meter><small id="quotaInfo" data-i18n="waitingQuota">Waiting for the next request</small>
+<!-- Direct-only setups have no OpenRouter allowance to display. -->
 <small id="resetInfo" hidden><span id="resetTime"></span> · <strong id="countdown"></strong></small></article>
-<article><span data-i18n="requests">Requests today</span> <b id="count">—</b><small id="success"></small></article>
-<article><span data-i18n="tokens">Tokens today</span> <b id="tokens">—</b><small id="parts"></small></article>
+<article><span data-i18n="requestCount">Requests</span> <b id="count">—</b><small id="success"></small></article>
+<article><span data-i18n="tokens">Tokens</span> <b id="tokens">—</b><small id="parts"></small></article>
 <article><span data-i18n="latency">Average response time</span> <b id="latency">—</b><small id="first"></small></article>
 </div>
-<p id="note" hidden></p>
+<p id="note" role="status" hidden></p>
 <section id="history">
 <div id="historyTabs" role="tablist" data-aria-label="history">
  <button id="historyTitle" role="tab" aria-selected="true" aria-controls="requestsPanel" data-i18n="history">Request history</button>
- <button id="debugTab" role="tab" aria-selected="false" aria-controls="debugPanel" tabindex="-1">Debug</button>
+ <button id="debugTab" role="tab" aria-selected="false" aria-controls="debugPanel" tabindex="-1" data-i18n="debugTab">Debug</button>
 </div>
 <div id="requestsPanel" role="tabpanel" aria-labelledby="historyTitle">
 <div class="flex head" id="filterBar" hidden>

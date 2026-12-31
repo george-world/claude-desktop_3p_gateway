@@ -38,7 +38,7 @@ The dashboard opens on **Models**. Choose models in the message box in Claude De
 
 Multi-provider mode adds **Providers & costs**. On Windows, select **Unlock controls**. The gateway checks that the browser runs in the same Windows account and session. **Add model** runs this check automatically when needed. The tab stays unlocked for 30 minutes, until reloaded or until the gateway restarts. Use **Check access** for authenticated checks. Select models in Desktop. The model source field in the dashboard only chooses a catalog when adding an entry.
 
-Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes the summary and history while the model list continues to sync. Filters and pagination affect only the history table.
+Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes local totals and history while the model list, quota and countdown continue to update. Filters and pagination affect only the history table.
 
 ### Dashboard language
 
@@ -98,14 +98,14 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Read request statistics
 
-- **Free requests left today** shows the latest account snapshot and its timestamp. The countdown continues while history is paused. A failed refresh can leave an older reading on screen.
-- **Local totals** include only retained requests, grouped by start date in UTC. Input tokens include separately reported cache reads and writes. Streaming output uses cumulative counts. Missing historical metrics appear as a dash.
+- **Free requests left today** shows the latest OpenRouter snapshot and its timestamp. In multi-provider mode the card is labeled **OpenRouter free requests left** and appears only when an OpenRouter key is configured. The countdown continues while history is paused. A failed refresh can leave an older reading on screen.
+- **Usage today (UTC)** totals include only retained requests, grouped by start date in UTC. Input tokens include separately reported cache reads and writes. Streaming output uses cumulative counts. Missing historical metrics appear as a dash.
 - **Duration** runs from request arrival through response forwarding. It excludes later model and quota lookups. Time to first chunk measures the wait for the first streaming content delta. Output speed divides output tokens by total seconds, including wait time.
-- **History** shows local time and up to 12 requests per page. One chat can trigger multiple requests. The oldest records disappear as logs rotate.
+- **Request history** shows local time and up to 12 requests per page. **Today (UTC)** uses the same day boundary as the summary. One chat can trigger multiple requests. The oldest records disappear as logs rotate.
 
 ### Inspect request and response bodies
 
-1. Choose **Debug** beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
+1. Choose **Debug** (调试 in Simplified Chinese) beside **Request history**. Select **Start Debug** and confirm. Capture includes new authenticated message requests across this gateway, including other chats and background checks. It cannot recover bodies from requests made while recording was off.
 2. Reproduce the issue. The newest requests appear first, 12 per page. Search by model, provider, effort or request ID. Enter a three-digit HTTP code such as `400` to match the status returned to Desktop. Choose **Rejected locally** to see requests that never reached the provider. **Partial** describes the saved body, so a successful request can also appear here.
 3. Select a row or **View** to load its request and response. Switch between **Desktop and gateway** and **Gateway and provider** to compare both sides. Choose the readable view, formatted JSON or raw text, including streamed events. Responses appear after completion. **Close** hides the details. Redaction applies to all views. Treat captured text, files and tool output as private.
 4. Select **Stop recording** to finish. Your current selection stays visible. After reloading the page or restarting the gateway, choose **Debug → View saved records** and unlock management access. While recording, only the tab that started it can view records. Other authorized tabs can stop capture.
