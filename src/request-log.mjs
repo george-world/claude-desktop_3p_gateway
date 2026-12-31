@@ -31,7 +31,7 @@ function usage(row, data) {
 
 // Accept only provider/model IDs as resolved models and ignore arbitrary text.
 function modelName(value) {
-  if (typeof value !== 'string' || value.length > 200 || /sk-or-/i.test(value)) return;
+  if (typeof value !== 'string' || value.length > 200 || /(?:^|\/)sk-|sk-or-/i.test(value)) return;
   if (/^(openrouter|openrouter-free)\//i.test(value)) return;
   if (/^[\w.-]+\/[\w.:@+/-]+$/.test(value)) return value;
 }

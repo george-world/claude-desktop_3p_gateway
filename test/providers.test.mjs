@@ -150,9 +150,39 @@ test('unsupported direct features and inconsistent tool histories fail before an
     {thinking:{type:'enabled'}}, {messages:toolHistory.slice(0,2)},
     {messages:[toolHistory[2]]}, {messages:[{role:'system',content:'unknown'}]},
     {messages:[]}, {tools:[{type:'web_search'}]}, {stream:'yes'}, {max_tokens:-1},
+    {tools:false}, {tools:[{...tool,strict:true}]}, {temperature:'warm'}, {top_p:2}, {top_k:2},
+    {output_config:{format:{type:'json_schema',schema:{}}}}, {mcp_servers:[{}]},
     {tool_choice:{type:'tool',name:'wrong'},tools:[tool]}
   ]) assert.equal((await post({...prompt,...extra})).status,400,JSON.stringify(extra));
   assert.equal(calls,0);
+});
+
+test('multi-provider OpenRouter failures keep quota categories without exposing provider diagnostics', async t => {
+  const model = bind('openrouter','other/free:free');
+  const {post,monitor} = await fixture(t,async url=>{
+    if (url.endsWith('/key')) return Response.json({});
+    return Response.json({error:{message:'daily limit: '+env.OPENROUTER_API_KEY}},{
+      status:429,headers:{'retry-after':'12'}
+    });
+  },[model]);
+  const res = await post({...prompt,model:model.alias});
+  assert.equal(res.status,429);
+  assert.equal(res.headers.get('retry-after'),'12');
+  const body = await res.json();
+  assert.ok(!JSON.stringify(body).includes(env.OPENROUTER_API_KEY));
+  assert.equal(body.error.type,'rate_limit_error');
+  await monitor.drain();
+  assert.equal(monitor.snapshot().rows[0].rateLimit,'daily');
+});
+
+test('multi-provider OpenRouter stream errors are sanitized and cannot masquerade as success', async t => {
+  const {post,monitor} = await fixture(t,async url=>url.endsWith('/key') ? Response.json({}) :
+    streamResponse([events[0],{type:'error',error:{message:env.OPENROUTER_API_KEY}}]));
+  const data = await readEvents(await post({...free,stream:true}));
+  assert.equal(data.at(-1).type,'error');
+  assert.ok(!JSON.stringify(data).includes(env.OPENROUTER_API_KEY));
+  await monitor.drain();
+  assert.equal(monitor.snapshot().rows[0].outcome,'error');
 });
 
 test('DeepSeek 429 stays per provider, passes retry timing and sanitizes the upstream error', async t => {

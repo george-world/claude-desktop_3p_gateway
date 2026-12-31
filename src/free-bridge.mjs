@@ -18,7 +18,7 @@ import * as openrouter from './providers/openrouter.mjs';
 import * as deepseek from './providers/deepseek.mjs';
 import * as openai from './providers/openai.mjs';
 import { catalogs } from './providers/catalog.mjs';
-import { validateDirect, failure, Unsupported } from './providers/messages.mjs';
+import { validateDirect, failure, messageStream, Unsupported } from './providers/messages.mjs';
 
 const providers = {openrouter,deepseek,openai};
 // Only serve known dashboard files. Never resolve arbitrary request paths.
@@ -262,7 +262,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       const route = resolveRoute(routes(),input?.model);
       if (!route || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
       // Forward only client-defined tools with input schemas. Reject unsupported server tools.
-      if (input.tools && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
+      if (input.tools !== undefined && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
         return fail(400,'Only client-defined tools are supported');
       }
       // Route by the current conversation alias. Never send the free alias to a paid model.
@@ -299,15 +299,18 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           ...(route.provider==='openai'?{}:{'anthropic-version':'2023-06-01'})},
         body: JSON.stringify(body)
       });
-      if (!router && !response.ok) {
-        await response.body?.cancel();
+      if (access.multi && !response.ok) {
+        if (router && response.status===429) row.rateLimit = await openrouter.rateLimit(response,selected);
+        else await response.body?.cancel();
         response = failure(response.status,response.headers.get('retry-after'));
       } else if (!router) response = await provider.adapt(response,input.stream);
+      else if (access.multi && /^text\/event-stream/i.test(response.headers.get('content-type')))
+        response = messageStream(response.body,events=>events);
       // Keep the JSON or SSE media type. Decompression may invalidate the original length.
       row.outcome = response.ok ? 'ok' : 'error';
       if(response.status===429){
         row.status=429;
-        row.rateLimit='unknown';
+        row.rateLimit ??= 'unknown';
       }
       if (router) row.generationId = generationId(response.headers.get('x-generation-id'));
       const headers = {'content-type':response.headers.get('content-type') || 'application/json','cache-control':'no-store'};

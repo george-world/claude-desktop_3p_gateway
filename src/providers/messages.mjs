@@ -26,12 +26,17 @@ export function validateDirect(input) {
   requireValid(input.messages.length>0 && (input.stream===undefined || typeof input.stream==='boolean') &&
     (input.max_tokens===undefined || (Number.isSafeInteger(input.max_tokens) && input.max_tokens>0)),
     'Invalid Messages parameters');
+  requireValid((input.temperature===undefined || (Number.isFinite(input.temperature) && input.temperature>=0 && input.temperature<=1)) &&
+    (input.top_p===undefined || (Number.isFinite(input.top_p) && input.top_p>=0 && input.top_p<=1)) &&
+    input.top_k===undefined, 'Unsupported sampling parameters');
+  requireValid(input.output_config?.format===undefined && input.output_format===undefined &&
+    input.mcp_servers===undefined, 'Structured output and server tools are not supported on this route');
   requireValid(!input.thinking || input.thinking.type==='disabled','Extended thinking is not available on this route');
   if (input.system!==undefined) textContent(input.system);
   const names = new Set();
   for (const tool of input.tools ?? []) {
     requireValid(validId(tool.name) && !names.has(tool.name) && object(tool.input_schema) &&
-      tool.input_schema.type==='object' && !tool.defer_loading, 'Invalid client tool schema');
+      tool.input_schema.type==='object' && !tool.defer_loading && !tool.strict, 'Invalid client tool schema');
     names.add(tool.name);
   }
   const choice = input.tool_choice;

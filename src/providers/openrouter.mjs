@@ -1,10 +1,25 @@
 import { concreteModel } from '../routes.mjs';
-import { lookupGeneration } from '../request-log.mjs';
+import { classify429, lookupGeneration } from '../request-log.mjs';
 import { freeRoute, resetAt } from '../monitor.mjs';
 
 export const endpoint = 'https://openrouter.ai/api/v1/messages';
 
 export { messagesBody as prepare } from './messages.mjs';
+
+// Keep only the quota category. Embedded diagnostics may echo the upstream credential.
+export async function rateLimit(response, route) {
+  if (!response.body) return 'unknown';
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 65536) return 'unknown';
+      chunks.push(chunk);
+    }
+    return classify429(JSON.parse(Buffer.concat(chunks).toString()),freeRoute(route));
+  } catch { return 'unknown'; }
+}
 
 export async function catalog(send) {
   const response = await send('https://openrouter.ai/api/v1/models', {
