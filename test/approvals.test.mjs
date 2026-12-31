@@ -457,3 +457,89 @@ test('an unavailable hook channel does not prevent the owner from disabling appr
   assert.equal(disabled.projects[0].hook,'missing');
   assert.equal(disabled.warning,undefined);
 });
+
+test('new projects default to development and legacy projects keep cautious permissions',async t=>{
+  const {dir,root}=await fixture(t);
+  const api=await live(t,dir);
+  await api.act('list');
+  let state=await api.act('add',{root});
+  assert.equal(state.projects[0].mode,'development');
+  assert.equal(state.projects[0].enabled,false);
+  const check=mode=>api.act('rules',{rules:{...defaults,edit:'ask'},mode});
+  state=await check('autonomous');
+  assert.equal(state.projects[0].mode,'autonomous');
+  assert.equal((await api.post({action:'rules',rules:defaults,mode:'unknown',revision:state.revision,project:state.projects[0].id,confirmed:true})).status,400);
+  await api.close();
+  const config=join(dir,'approvals.local.json');
+  const saved=JSON.parse(await readFile(config,'utf8'));
+  delete saved.projects[0].mode;
+  await writeFile(config,JSON.stringify(saved));
+  const restarted=await live(t,dir);
+  const [legacy]=(await restarted.act('list')).projects;
+  assert.equal(legacy.mode,'cautious');
+  assert.equal(legacy.rules.edit,'ask');
+  assert.equal((await restarted.act('rules',{rules:defaults,mode:'development'})).projects[0].mode,'development');
+});
+
+test('development opens ordinary project data and public web tools while protecting private files and internal URLs',async t=>{
+  const {root,check,project}=await fixture(t);
+  for(const folder of ['config','scripts','build'])await mkdir(join(root,folder));
+  const ordinary=['config/ui.yaml','scripts/check.js','build/report.txt','vite.config.ts','src/labels.json','notes.csv','app.toml','manifest.yml','package.json'];
+  for(const mode of ['development','autonomous']){
+    project.mode=mode;
+    for(const file_path of ordinary)assert.equal(check('Write',{file_path}).decision,'allow',file_path);
+    for(const file_path of ['config/secrets.json','src/token.json','.env','.git/config','.claude/settings.json',
+      '.github/workflows/ci.yml','logs/private.json','credentials.yaml','../parent.txt','config/key.pem','node_modules/x.js','src/missing/a.js'])
+      assert.equal(check('Write',{file_path}).decision,'ask',file_path);
+    assert.equal(check('WebSearch',{query:'How to make a Node.js test'}).decision,'allow');
+    assert.equal(check('WebFetch',{url:'https://nodejs.org/api/test.html'}).decision,'allow');
+    for(const url of ['http://example.org','https://name@example.org/','https://127.0.0.1/admin','https://[::1]','https://internal.local','file:///a.md'])
+      assert.equal(check('WebFetch',{url}).decision,'ask',url);
+    assert.equal(check('WebSearch',{query:'send '+('sk-'+'z'.repeat(24))}).decision,'deny');
+    project.rules.external='deny';
+    assert.equal(check('WebSearch',{query:'docs'}).decision,'deny');
+    project.rules.external='ask';
+    project.rules.edit='deny';
+    assert.equal(check('Write',{file_path:'data.json'}).decision,'deny');
+    project.rules.edit='allow';
+  }
+  project.mode='cautious';
+  for(const file_path of ordinary)assert.equal(check('Write',{file_path}).decision,'ask',file_path);
+  assert.equal(check('WebSearch',{query:'docs'}).decision,'ask');
+});
+
+test('development trusts a task family and safe file arguments, autonomous runs recognized tasks, and cautious stays exact',async t=>{
+  const {root,project,check}=await fixture(t);
+  const pkg={name:'demo',version:'1.0.0',scripts:{test:'node --test',lint:'eslint .',format:'prettier -w .',build:'tsc'}};
+  const save=()=>writeFile(join(root,'package.json'),JSON.stringify(pkg));
+  await save();
+  const run=command=>check('Bash',{command});
+  project.mode='development';
+  for(const name of ['npm run lint','npm run format','npm run build','npm test','node --test']){
+    assert.equal(run(name).reason,'unconfirmed',name);
+    assert.ok(run(name).fingerprint);
+  }
+  const first=run('npm test -- src/main.js');
+  assert.equal(first.target,'npm test');
+  project.exceptions=[{...first,decision:'allow'}];
+  pkg.version='1.0.1';pkg.scripts.lint='eslint src';
+  await save();
+  for(const name of ['npm test','npm run test','npm run test -- src/main.js','npm test -- "src/main.js"'])
+    assert.equal(run(name).decision,'allow',name);
+  assert.equal(check('PowerShell',{command:'npm test'}).decision,'ask');
+  pkg.scripts.pretest='node prepare.js';
+  await save();
+  assert.equal(run('npm test').reason,'changed');
+  project.mode='autonomous';
+  assert.equal(run('npm test').decision,'ask');
+  project.exceptions=[];
+  for(const name of ['npm run lint','npm run format','npm run build','npm test','node --test src/main.js'])
+    assert.equal(run(name).decision,'allow',name);
+  for(const name of ['npm test -- ../../outside.js','npm test -- --require=x','npm test -- src/main.js && git push',
+    'npm run build | bash','npm run test; node evil','npm test -- .env','npm test -- $(pwd)','npm test -w other',
+    'npm run release','node --test --import=other','npm test -- src/main.js\nls'])
+    assert.notEqual(run(name).decision,'allow',name);
+  project.mode='cautious';
+  assert.equal(run('npm test').decision,'ask');
+  assert.notEqual(run('npm test -- src/main.js').decision,'allow');
+});

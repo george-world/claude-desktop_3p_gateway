@@ -6,6 +6,7 @@ import {startChannel} from './approval-channel.mjs';
 
 const id=value=>typeof value==='string'&&/^[0-9a-f-]{36}$/.test(value);
 const decision=x=>['allow','ask','deny'].includes(x);
+const validMode=x=>['cautious','development','autonomous'].includes(x);
 const validRules=x=>object(x)&&Object.keys(x).length===Object.keys(defaults).length&&
   Object.keys(defaults).every(k=>decision(x[k]));
 const canSave=r=>['read','edit','test'].includes(r.kind)&&typeof r.target==='string'&&
@@ -14,7 +15,8 @@ const validRule=r=>object(r)&&id(r.id)&&canSave(r)&&decision(r.decision);
 const visible=({fingerprint,...fields})=>fields;
 function validProject(p){
   return object(p)&&id(p.id)&&typeof p.root==='string'&&typeof p.enabled==='boolean'&&
-    validRules(p.rules)&&Array.isArray(p.exceptions)&&p.exceptions.length<=100&&p.exceptions.every(validRule);
+    (p.mode===undefined||validMode(p.mode))&&validRules(p.rules)&&Array.isArray(p.exceptions)&&
+    p.exceptions.length<=100&&p.exceptions.every(validRule);
 }
 
 // All project mutations are synchronous and serialized on the gateway event
@@ -31,7 +33,8 @@ export function createApprovals(directory,config=directory){
     if(raw!==undefined){
       const data=JSON.parse(raw);
       if(data.version!==1||!Array.isArray(data.projects)||!data.projects.every(validProject))throw Error();
-      projects=data.projects;
+      // Existing folders retain their original scope until the owner opts in.
+      projects=data.projects.map(p=>({mode:'cautious',...p}));
     }
   }catch{warning='storage'}
   try{
@@ -59,7 +62,7 @@ export function createApprovals(directory,config=directory){
   function snapshot(notice){
     return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
       projects:projects.map(p=>({...p,hook:status(p),exceptions:p.exceptions.map(r=>({...visible(r),
-        changed:r.kind==='test'&&taskFingerprint(p.root,r.target)!==r.fingerprint}))})),
+        changed:r.kind==='test'&&taskFingerprint(p.root,r.target,p.mode)!==r.fingerprint}))})),
       history:history.map(r=>({...visible(r),canSave:canSave(r)}))}];
   }
   function review(project,event){
@@ -96,7 +99,7 @@ export function createApprovals(directory,config=directory){
         case 'add':{
           const root=projectRoot(body.root);
           if(projects.some(item=>!relative(root,item.root)))return [409];
-          const project={id:randomUUID(),root,rules:{...defaults},enabled:false,exceptions:[]};
+          const project={id:randomUUID(),root,mode:'development',rules:{...defaults},enabled:false,exceptions:[]};
           if(status(project)!=='missing')return [422];
           save([...projects,project]);
           break;
@@ -130,13 +133,13 @@ export function createApprovals(directory,config=directory){
           record(history.filter(r=>r.project!==p.id));
           break;
         case 'rules':
-          if(!validRules(body.rules))return [400];
-          replace({...p,rules:body.rules});
+          if(!validRules(body.rules)||(body.mode!==undefined&&!validMode(body.mode)))return [400];
+          replace({...p,rules:body.rules,mode:body.mode??p.mode});
           break;
         case 'remember':{
           const r=history.find(row=>row.project===p.id&&row.id===body.record);
           if(!r||!canSave(r)||!decision(body.decision))return [400];
-          if(r.kind==='test'&&taskFingerprint(p.root,r.target)!==r.fingerprint)return [409];
+          if(r.kind==='test'&&taskFingerprint(p.root,r.target,p.mode)!==r.fingerprint)return [409];
           const {kind,tool,target,fingerprint}=r;
           const others=p.exceptions.filter(item=>!sameTarget(item,r));
           if(others.length>=100)return [409];

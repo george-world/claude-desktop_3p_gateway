@@ -1,4 +1,6 @@
 {
+  "rule_web": "公开网页查询",
+  "reason_mode": "审批模式",
   "approvals": "本地审批",
   "approvalHeading": "项目权限",
   "approvalView": "查看项目权限",
@@ -59,7 +61,7 @@
   "rule_edit": "新建或修改项目文件",
   "hint_edit": "在本项目内新建或修改普通源代码和 Markdown 文档。",
   "rule_test": "已确认的测试和构建",
-  "hint_test": "第一次会询问。请从「审批记录」添加单条命令为规则。package.json 改动后需重新确认。",
+  "hint_test": "开发模式可记住同类任务并接受安全的文件参数。脚本和依赖变动后需重新确认。",
   "rule_external": "联网、安装和推送",
   "hint_external": "自动允许仅适用于网页工具和单独执行的 npm install、git fetch、git pull、git push。",
   "rule_sensitive": "删除、敏感文件和项目外访问",

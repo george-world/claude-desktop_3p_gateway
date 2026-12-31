@@ -1,4 +1,6 @@
 {
+  "rule_web": "Public web lookup",
+  "reason_mode": "Approval mode",
   "approvals": "Local approvals",
   "approvalHeading": "Project permissions",
   "approvalView": "View project permissions",
@@ -59,7 +61,7 @@
   "rule_edit": "Create or edit files",
   "hint_edit": "Write ordinary source files and Markdown in this project.",
   "rule_test": "Confirmed tests and builds",
-  "hint_test": "First save an exact command from Approval history. Changes to package.json require confirmation again.",
+  "hint_test": "Development remembers the task and accepts safe file arguments. Review changes to scripts and dependencies.",
   "rule_external": "Network and publishing",
   "hint_external": "Only web tools and the exact commands npm install, git fetch, git pull and git push can be auto-approved here.",
   "rule_sensitive": "Deletion and sensitive files",

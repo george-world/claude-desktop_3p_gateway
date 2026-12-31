@@ -2,6 +2,7 @@ import {lstatSync,realpathSync,readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isIP} from 'node:net';
 
 export const defaults=Object.freeze({
   read:'allow',edit:'allow',test:'allow',external:'ask',sensitive:'ask',exposure:'deny'
@@ -9,8 +10,11 @@ export const defaults=Object.freeze({
 
 const source=/\.(?:[cm]?[jt]sx?|css|scss|less|html?|vue|svelte|md|py|go|java|kt|swift|rb|rs|cs|cpp|hpp|c|h|php|sql)$/i;
 const runtime=fileURLToPath(new URL('./',import.meta.url));
+const dataFile=/\.(?:jsonc?|ya?ml|toml|xml|txt|csv|tsv|ini|properties|mdx|rst|graphql|gql|css|scss|svg|less|vue|svelte|sh|ps1|bat|cmd|gradle|dart|lua|r|ipynb|proto|tsx?)$/i;
+const development=p=>p.mode==='development'||p.mode==='autonomous';
 const privateName=/^\.|^(?:node_modules|vendor|logs|config|settings|dist|build|hooks|scripts|bin|id_rsa|id_ed25519)$|(?:config|credential|password|passwd|secret|token|api[-_]?key|private[-_]?key)|\.(?:pem|key|cert|pfx|p12|kdbx)$/i;
 const ambiguous=/[\x00-\x1f:*?"<>|]|[. ]$|^(?:nul|con|prn|aux|com\d|lpt\d)(?:\.|$)/i;
+const protectedName=/^\.|^(?:node_modules|vendor|logs|hooks|id_rsa|id_ed25519|auth|ssh|certs?|keyring|keys?)$|credential|password|passwd|secret|token|api[-_]?key|private[-_]?key|(?:^|[-_.])(?:auth|key|kubeconfig|netrc)(?:[-_.]|$)|\.(?:pem|key|cert|pfx|p12|kdbx)$/i;
 const localPath=value=>typeof value==='string'&&value.length>0&&value.length<=2048&&
   !/^(?:[\\/]{2}|~|\$|%|[a-z]:(?![\\/]))/i.test(value)&&!value.split(/[\\/]/).includes('..');
 
@@ -24,15 +28,16 @@ export function projectRoot(path) {
 
 // Only existing regular files or a new file under an existing directory qualify.
 // Check each parent so a link or junction cannot move a decision outside the project.
-function ordinaryFile(root,tool,path) {
+function ordinaryFile(project,tool,path) {
+  const {root}=project,dev=development(project);
   if(!localPath(path))return;
   const target=relative(root,resolve(root,path));
   if(!target||target.length>260||isAbsolute(target))return;
   const parts=target.split(sep);
-  if(parts.some(name=>privateName.test(name)||ambiguous.test(name)))return;
+  if(parts.some(name=>(dev?protectedName:privateName).test(name)||ambiguous.test(name)))return;
   // Other text data is sensitive by default. Unknown formats, executables and
   // the gateway's own runtime never qualify for automatic file permissions.
-  if(!source.test(target)&&!/\.(?:txt|csv|tsv)$/i.test(target))return;
+  if(!source.test(target)&&!(dev?dataFile:/\.(?:txt|csv|tsv)$/i).test(target))return;
   const fromRuntime=relative(runtime,join(root,target));
   if(!isAbsolute(fromRuntime)&&!fromRuntime.startsWith('..'+sep))return;
   let current=root;
@@ -57,25 +62,56 @@ const destructive=/\b(?:rm|rmdir|del|erase|rd|remove-item|clear-content|format-v
 const secret=/\b(?:sk-[a-z\d_-]{12,}|gh[pousr]_[a-z\d]{12,}|AKIA[A-Z0-9]{16}|Bearer\s+\S{8,})|-----BEGIN [\w ]*PRIVATE KEY|(?:^|[\\/ @'"])\.env\b|(?:api[_-]?key|access[_-]?token|private[_-]?key|password|id_rsa)\b/i;
 
 const tasks=new Set(['npm test','npm run test','npm run build','node --test']);
+const projectTasks=new Set([...tasks,'npm run lint','npm run format']);
+// Recognize only simple literal arguments shared by Bash and PowerShell.
+function words(command){
+  if(command.length>2048||/[\x00-\x1f$`;&|<>(){}!*?~%#^@\[\]]/.test(command.replace(/(^| )@(?=[a-z\d-]+\/)/gi,'$1')))return;
+  const args=[];
+  for(const match of command.matchAll(/"([^"]+)"|'([^']+)'|[^ '"]+/g)){
+    if((match.index&&command[match.index-1]!==' ')||!/^[-a-zA-Z0-9_./:+@,= \\\u0080-\uffff]+$/.test(match[1]??match[2]??match[0]))return;
+    args.push(match[1]??match[2]??match[0]);
+  }
+  if(args.length>24||command.replace(/"[^"]+"|'[^']+'|[^ '"]+| /g,''))return;
+  return args;
+}
+function taskName(project,value){
+  if(!development(project))return tasks.has(value)?value:undefined;
+  const args=words(value);
+  if(!args)return;
+  const size=args[0]==='npm'&&args[1]==='run'?3:2;
+  const base=args.slice(0,size).join(' ');
+  if(!projectTasks.has(base)||!value.startsWith(base))return;
+  const files=args.slice(size);
+  if(files[0]==='--')files.shift();
+  if(files.some(path=>path.startsWith('-')||!ordinaryFile(project,'Read',path)))return;
+  return base==='npm run test'?'npm test':base;
+}
 const directNetwork=new Set(['git fetch','git pull','git push','npm install']);
+function publicPage(url){
+  try{
+    const page=new URL(url),host=page.hostname.replace(/\.$/,'');
+    return page.protocol==='https:'&&!page.username&&!page.password&&!page.port&&
+      host.includes('.')&&!isIP(host)&&!host.includes(':')&&!/\.(?:local|localhost|localdomain|internal|lan|home|arpa)$/i.test(host);
+  }catch{return false}
+}
 const plainShell=input=>!input.dangerouslyDisableSandbox&&!input.run_in_background&&
   Object.keys(input).every(k=>['command','description','timeout','run_in_background','dangerouslyDisableSandbox'].includes(k));
 
-// Pin the whole manifest, including pre/post scripts. This is a trust decision
-// about the project, not a sandbox for the code that the command executes.
-export function taskFingerprint(root,command) {
-  if(!tasks.has(command))return;
+// Legacy grants pin the entire manifest. New modes ignore unrelated edits
+// such as a version bump but invalidate on script or dependency changes.
+export function taskFingerprint(root,command,mode='cautious') {
+  if(!(mode==='cautious'?tasks:projectTasks).has(command))return;
   try{
     if(projectRoot(root)!==root)return;
     const file=join(root,'package.json');
     const stat=lstatSync(file,{throwIfNoEntry:false});
     if(stat&&(!stat.isFile()||stat.nlink!==1||stat.size>1024*1024))return;
     const data=stat?readFileSync(file):Buffer.alloc(0);
-    if(command!=='node --test'){
-      const script=command.endsWith('build')?'build':'test';
-      if(typeof JSON.parse(data).scripts?.[script]!=='string')return;
-    }
-    return createHash('sha256').update(data).digest('hex');
+    const pkg=stat?JSON.parse(data):{},name=command.split(' ').at(-1);
+    const scripts=command==='node --test'?[]:['pre'+name,name,'post'+name].map(k=>pkg.scripts?.[k]);
+    if(scripts.length&&typeof scripts[1]!=='string')return;
+    const relevant=[scripts,pkg.type,pkg.packageManager,pkg.dependencies,pkg.devDependencies,pkg.optionalDependencies,pkg.overrides];
+    return createHash('sha256').update(mode==='cautious'?data:JSON.stringify(relevant)).digest('hex');
   }catch{return}
 }
 
@@ -94,6 +130,8 @@ function review(project,kind,tool,target,fingerprint) {
   if(action==='deny')return {...item,decision:action,reason:'category'};
   if(saved?.decision==='deny')return {...item,decision:'deny',reason:'exception'};
   if(kind==='test'){
+    if(fingerprint&&!saved&&project.mode==='autonomous'&&action==='allow')
+      return {...item,decision:'allow',reason:'mode'};
     if(!fingerprint||!saved||fingerprint!==saved.fingerprint)
       return {...item,decision:'ask',reason:saved?'changed':'unconfirmed'};
     if(action!=='allow')return {...item,decision:action,reason:'category'};
@@ -108,9 +146,9 @@ export function inspectAction(project,event) {
   const {tool_name:tool,tool_input:input}=event;
   if(!input||typeof input!=='object'||Array.isArray(input))return;
   if(['Read','Write','Edit'].includes(tool)&&typeof input.file_path==='string'){
-    const target=ordinaryFile(project.root,tool,input.file_path);
+    const target=ordinaryFile(project,tool,input.file_path);
     if(!target)return guarded(review(project,'sensitive',tool));
-    if(!source.test(target))return review(project,'sensitive',tool);
+    if(!development(project)&&!source.test(target))return review(project,'sensitive',tool);
     return review(project,tool==='Read'?'read':'edit',tool,target);
   }
   const web=tool==='WebFetch'||tool==='WebSearch';
@@ -118,12 +156,16 @@ export function inspectAction(project,event) {
   if(web||shell){
     const value=web?JSON.stringify(input):input.command;
     if(typeof value!=='string')return;
-    if(shell&&tasks.has(value)&&plainShell(input))
-      return review(project,'test',tool,value,taskFingerprint(project.root,value));
+    const task=shell&&plainShell(input)&&taskName(project,value);
+    if(task)return review(project,'test',tool,task,taskFingerprint(project.root,task,project.mode));
     const network=web||outbound.test(value);
     const kind=network&&secret.test(value)?'exposure':
       shell&&(destructive.test(value)||secret.test(value))?'sensitive':network?'external':'other';
     const result=review(project,kind,tool);
+    if(web&&development(project)&&kind==='external'&&result.decision!=='deny'){
+      const safe=tool==='WebSearch'?typeof input.query==='string'&&input.query.trim():publicPage(input.url);
+      return safe?{...result,kind:'web',decision:'allow',reason:'mode'}:guarded(result);
+    }
     return shell&&(!directNetwork.has(value)||!plainShell(input))?guarded(result):result;
   }
   return review(project,'other','other');
