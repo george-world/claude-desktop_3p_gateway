@@ -5,10 +5,12 @@ import { bridge } from '../src/free-bridge.mjs';
 import { credentials } from '../src/credentials.mjs';
 import { alias, bind, resolveRoute } from '../src/routes.mjs';
 
+const openAIProbe = 'gpt-6-luna';
+
 // This diagnostic has its own loopback listener, no logs, no real Desktop
 // profile and no quota, catalog or generation metadata calls.
 export async function checkProviders(env, live, send) {
-  const routes=[bind('openai','gpt-4.1-mini'),bind('deepseek','deepseek-flash')];
+  const routes=[bind('openai',openAIProbe),bind('deepseek','deepseek-flash')];
   const checks=[resolveRoute(routes,alias),...routes];
   const token=randomUUID();
   const access=credentials({routes},{...env,CLAUDE_GATEWAY_TOKEN:token});
@@ -24,7 +26,7 @@ export async function checkProviders(env, live, send) {
   // Consume the allowance before the network call. Even a timeout is an attempt.
   const allowed=new Map([
     ['https://openrouter.ai/api/v1/messages','openrouter/free'],
-    ['https://api.openai.com/v1/responses','gpt-4.1-mini'],
+    ['https://api.openai.com/v1/responses',openAIProbe],
     ['https://api.deepseek.com/anthropic/v1/messages','deepseek-flash']
   ]);
   const single=(url,opts)=>{

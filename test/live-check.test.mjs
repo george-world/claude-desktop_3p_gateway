@@ -29,7 +29,7 @@ test('live check uses one bounded inference per configured provider through the 
     ['https://openrouter.ai/api/v1/messages','POST','error','Bearer '+vars.OPENROUTER_API_KEY,
       {model:'openrouter/free',max_tokens:16,messages:question}],
     ['https://api.openai.com/v1/responses','POST','error','Bearer '+vars.OPENAI_API_KEY,
-      {model:'gpt-4.1-mini',max_output_tokens:16,input:question,store:false}],
+      {model:'gpt-6-luna',max_output_tokens:16,input:question,store:false,reasoning:{effort:'none'}}],
     ['https://api.deepseek.com/anthropic/v1/messages','POST','error','Bearer '+vars.DEEPSEEK_API_KEY,
       {model:'deepseek-flash',max_tokens:16,messages:question,thinking:{type:'disabled'}}]
   ]);
