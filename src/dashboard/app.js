@@ -371,7 +371,8 @@ function render(data=displayed){
    if(i===3){
     const tag=document.createElement('span');
     tag.className=r.outcome;
-    tag.textContent=r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
+    tag.textContent=r.upstreamStatus===400&&r.status===200?t('probeLimit'):
+      r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
     cell.append(tag);
    }
    else cell.textContent=value;

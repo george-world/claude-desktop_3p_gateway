@@ -205,7 +205,7 @@ export async function createMonitor(dir = fileURLToPath(new URL('../logs/', impo
       outcome: active.has(row.requestId) && row.duration == null ? 'running' : row.outcome, duration: row.duration,
       provider:row.provider ?? (row.route ? 'openrouter' : undefined),
       first: row.first, stream: row.stream, cost: row.cost, route: row.route,
-      rateLimit: row.rateLimit, local: row.local
+      rateLimit: row.rateLimit, local: row.local, upstreamStatus: row.upstreamStatus
     })).sort((a,b) => b.time.localeCompare(a.time));
     return { rows, quota, quotaError, warning, bytes: current.size + older.size, cap: limit * 2 };
   }

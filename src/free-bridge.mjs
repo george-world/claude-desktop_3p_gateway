@@ -300,9 +300,11 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         body: JSON.stringify(body)
       });
       if (access.multi && !response.ok) {
+        const truncated = await provider.truncation?.(response,selected);
+        if (truncated) row.upstreamStatus = response.status;
         if (router && response.status===429) row.rateLimit = await openrouter.rateLimit(response,selected);
-        else await response.body?.cancel();
-        response = failure(response.status,response.headers.get('retry-after'));
+        else if (!response.bodyUsed) await response.body?.cancel();
+        response = truncated ?? failure(response.status,response.headers.get('retry-after'));
       } else if (!router) response = await provider.adapt(response,request);
       else if (access.multi && /^text\/event-stream/i.test(response.headers.get('content-type')))
         response = messageStream(response.body,events=>events);

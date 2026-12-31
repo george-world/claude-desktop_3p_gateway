@@ -1,4 +1,5 @@
-import { Unsupported, checkedMessage, messageStream, textContent } from './messages.mjs';
+import { randomUUID } from 'node:crypto';
+import { Unsupported, checkedMessage, messageStream, readDiagnostic, textContent } from './messages.mjs';
 import { lunaModels } from '../routes.mjs';
 
 const endpoint = 'https://api.openai.com/v1/responses';
@@ -20,6 +21,14 @@ const oneToken = {
     messages.push({role:'user',content:textContent(input.messages[0].content)});
     return {model,store:false,max_completion_tokens:1,messages,temperature:input.temperature,top_p:input.top_p,
       ...(lunaModels.includes(model) ? {reasoning_effort:'none'} : {})};
+  },
+  // Luna can report an exhausted one-token budget as HTTP 400 before
+  // producing any text. Preserve truncation without inventing usage or retrying.
+  async truncation(response,model) {
+    if (response.status!==400 || !lunaModels.includes(model)) return;
+    const diagnostic = await readDiagnostic(response);
+    if (diagnostic?.error?.message !== 'Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.') return;
+    return Response.json({...header({id:'msg_'+randomUUID(),model}),stop_reason:'max_tokens',usage:{}});
   },
   async adapt(response) {
     const data=await response.json();

@@ -321,6 +321,42 @@ test('Luna selection probes disable reasoning and never increase the one-token c
   }]));
 });
 
+test('only the exact Luna one-token output-limit response maps to an empty truncated message',async t=>{
+  const saved=bind('openai','gpt-4.1-mini');
+  const limit='Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.';
+  let attempts=0, status=400, message=limit;
+  const {post,monitor}=await fixture(t,async()=>{
+    attempts++;
+    return Response.json({error:{message,type:'invalid_request_error',param:null,code:null}},{status});
+  },[ai,luna56,saved]);
+  const probe={...ask,max_tokens:1};
+  for (const route of [ai,luna56]) {
+    const response=await post({...probe,model:route.alias});
+    assert.equal(response.status,200);
+    const reply=await response.json();
+    assert.equal(reply.type,'message');
+    assert.equal(reply.model,route.modelId);
+    assert.equal(reply.stop_reason,'max_tokens');
+    assert.deepEqual(reply.content,[]);
+    assert.deepEqual(reply.usage,{});
+  }
+  assert.equal((await post(ask)).status,400);
+  assert.equal((await post({...probe,model:saved.alias})).status,400);
+  for(status of [401,403,429,500])assert.equal((await post(probe)).status,status);
+  status=400;
+  for(message of ['Invalid max_tokens',limit+' secret','x'.repeat(66000)]){
+    const response=await post(probe);
+    assert.equal(response.status,400);
+    assert.doesNotMatch(await response.text(),/secret|x{10}/);
+  }
+  await monitor.drain();
+  const rows=monitor.snapshot().rows;
+  assert.equal(attempts,11);
+  assert.equal(rows.length,attempts);
+  assert.equal(rows.filter(r=>r.upstreamStatus===400&&r.status===200&&r.output===undefined&&r.cost===undefined).length,2);
+  assert.doesNotMatch(JSON.stringify(rows),/Could not finish|secret/);
+});
+
 test('saved GPT-4.1 Desktop selection checks keep their exact budget and never retry on another API',async t=>{
   const saved=bind('openai','gpt-4.1-mini');
   const calls=[];

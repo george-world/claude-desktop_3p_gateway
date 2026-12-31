@@ -81,6 +81,21 @@ export function directInput(input) {
   return input;
 }
 
+// Inspect only bounded error bodies. Never forward or log their contents.
+export async function readDiagnostic(response) {
+  if (!response.body) return;
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 65536) return;
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString());
+  } catch { return; }
+}
+
 export function failure(status, retry) {
   const type = ({400:'invalid_request_error',401:'authentication_error',403:'permission_error',
     404:'not_found_error',413:'request_too_large',429:'rate_limit_error',529:'overloaded_error'})[status] ?? 'api_error';
