@@ -49,8 +49,13 @@ export const configDir = new URL('../config/',import.meta.url);
 export async function loadPicker(file) {
   let ids = [];
   try { ids = JSON.parse(await readFile(file,'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!Array.isArray(ids) || !ids.every(concreteModel)) throw Error('Invalid local model list');
+  catch (error) {
+    // JSON.parse diagnostics can include the original file contents.
+    if (error instanceof SyntaxError) throw Error('Invalid local model list');
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (!Array.isArray(ids) || !ids.every(concreteModel) || new Set(ids).size!==ids.length)
+    throw Error('Invalid local model list');
   return { file, ids };
 }
 

@@ -15,7 +15,7 @@
   "pairFailed": "配对码无效或已过期。多次失败后请等待一分钟，再运行 npm run pair。",
   "setupRequired": "请停止网关，在网关目录运行 npm run setup:multi。",
   "invalidToken": "请检查 CLAUDE_GATEWAY_TOKEN，再从新会话启动。",
-  "invalidKey": "请检查 API 环境变量，本地令牌必须独立设置。",
+  "invalidKey": "请检查密钥格式。各服务商的密钥必须互不相同，网关令牌也要单独设置。",
   "invalidRoutes": "模型清单异常，请恢复 config/routes.local.json 后再启动。",
   "unverified": "已配置 · 未验证",
   "notConfigured": "未配置",

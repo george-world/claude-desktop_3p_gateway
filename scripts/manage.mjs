@@ -1,15 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { childEnvironment, pairCode, validToken } from '../src/credentials.mjs';
-import { configDir, initializeRoutes } from '../src/routes.mjs';
+import { childEnvironment, credentials, pairCode, validToken } from '../src/credentials.mjs';
+import { configDir, initializeRoutes, loadRoutes } from '../src/routes.mjs';
 import { managedPort } from '../src/ports.mjs';
 
 async function setup() {
   const token = process.env.CLAUDE_GATEWAY_TOKEN;
   if (token && !validToken(token)) throw Error('Use 32–128 URL-safe characters for CLAUDE_GATEWAY_TOKEN.');
+  if (credentials({routes:[]},process.env).error==='invalidKey')
+    throw Error('Check provider key formatting and use separate keys for each provider and the gateway.');
   if (!token) {
     if (process.platform !== 'win32') throw Error('Set CLAUDE_GATEWAY_TOKEN before setup.');
+    // Check the current files before creating a persistent user variable.
+    if ((await loadRoutes()).error) throw Error('Restore routes.local.json before setup.');
     // Only an explicit setup command may create a user variable. Never print or replace it.
     const script = [
       "$ErrorActionPreference = 'Stop'",

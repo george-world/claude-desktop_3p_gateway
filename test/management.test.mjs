@@ -30,6 +30,10 @@ test('CLI migrates a disposable installation and pairs its own listener without 
     for(const secret of [env.CLAUDE_GATEWAY_TOKEN,env.OPENAI_API_KEY]) assert.ok(!result.stdout.includes(secret));
     return result.stdout;
   };
+  env.DEEPSEEK_API_KEY=env.OPENAI_API_KEY;
+  await assert.rejects(cli('setup'),error=>error.code===1 && !error.stderr.includes(env.OPENAI_API_KEY));
+  await assert.rejects(readFile(join(config,'routes.local.json')),{code:'ENOENT'});
+  delete env.DEEPSEEK_API_KEY;
   assert.match(await cli('setup'),/Initialized/);
   assert.match(await cli('setup'),/Kept/);
   const picker=await loadRoutes(pathToFileURL(config+'/'));

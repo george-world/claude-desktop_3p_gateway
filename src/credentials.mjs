@@ -36,7 +36,9 @@ export function credentials(picker, env) {
   for (const [provider, variable] of Object.entries(variables)) {
     const key = env[variable];
     if (!key?.trim()) continue;
-    if (!/^[\x21-\x7e]{1,2048}$/.test(key) || key === token) error = 'invalidKey';
+    // A duplicate could disclose one provider's credential to a different host.
+    if (!/^[\x21-\x7e]{1,2048}$/.test(key) || key === token || [...keys.values()].includes('Bearer '+key))
+      error = 'invalidKey';
     else keys.set(provider,'Bearer '+key);
   }
   let challenge = randomUUID();

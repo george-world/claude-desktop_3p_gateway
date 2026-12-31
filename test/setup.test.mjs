@@ -45,6 +45,15 @@ test('unknown schema, rebinding, duplicate aliases and torn JSON lock an initial
   }
 });
 
+test('corrupt legacy files fail without exposing their contents or creating a migration marker',async t=>{
+  const dir=await folder(t);
+  for (const raw of ['sk-private-text', '["duplicate/model","duplicate/model"]']) {
+    await writeFile(new URL('models.local.json',dir),raw);
+    await assert.rejects(initializeRoutes(dir), error=>/Invalid local model list/.test(error.message));
+    await assert.rejects(readFile(new URL('routes.local.json',dir)), {code:'ENOENT'});
+  }
+});
+
 const token = 'test-local-token-for-desktop-'.repeat(2);
 const env = {CLAUDE_GATEWAY_TOKEN:token, OPENROUTER_API_KEY:'sk-or-test', DEEPSEEK_API_KEY:'private-test', PATH:'keep'};
 test('gateway credentials are scoped by mode, never implicitly activate paid providers', () => {
@@ -59,7 +68,8 @@ test('gateway credentials are scoped by mode, never implicitly activate paid pro
   assert.equal(active.authorization('deepseek'),'Bearer private-test');
   assert.equal(active.authorization('openai'),undefined);
   for (const [menu, vars] of [[{ids:[]},env],[{routes:[]},{}],[{routes:[],error:'invalidRoutes'},env],
-    [{routes:[]},{...env,OPENAI_API_KEY:token}],[{routes:[]},{...env,DEEPSEEK_API_KEY:'a\r\nb'}]]) {
+    [{routes:[]},{...env,OPENAI_API_KEY:token}],[{routes:[]},{...env,DEEPSEEK_API_KEY:'a\r\nb'}],
+    [{routes:[]},{...env,OPENAI_API_KEY:env.DEEPSEEK_API_KEY}]]) {
     const locked = credentials(menu,vars);
     assert.ok(locked.error);
     assert.equal(locked.authorize('Bearer '+token),false);

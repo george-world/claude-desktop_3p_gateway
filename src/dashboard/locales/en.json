@@ -15,7 +15,7 @@
   "pairFailed": "Invalid or expired code. After repeated failures wait a minute, then run npm run pair again.",
   "setupRequired": "Stop the gateway and run npm run setup:multi in its folder.",
   "invalidToken": "Check CLAUDE_GATEWAY_TOKEN and start from a fresh session.",
-  "invalidKey": "Check your API environment variables. Use a separate local token.",
+  "invalidKey": "Check the key format. Use a different API key for each provider and a separate local token.",
   "invalidRoutes": "Model list damaged. Restore config/routes.local.json before restarting.",
   "unverified": "Configured · unchecked",
   "notConfigured": "Not configured",

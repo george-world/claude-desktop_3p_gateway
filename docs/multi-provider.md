@@ -10,7 +10,7 @@ For the original OpenRouter-only workflow, keep the **OpenRouter-Free** profile 
 
 Use a private, writable installation directory on Windows with Node.js 24 on `PATH`. Quit Claude from the tray and stop the previous gateway. Keep the previous installation and profile for recovery.
 
-Open **Edit environment variables for your account** in Windows. Create a user variable for each API you intend to use. Open a new terminal after changes. Keep credentials out of commands, shell history, chats, JSON and screenshots.
+Open **Edit environment variables for your account** in Windows. Create a user variable for each API you intend to use. Assign a different key to each provider. Reused values block inference to prevent forwarding one credential to several hosts. Open a new terminal after changes. Keep credentials out of commands, shell history, chats, JSON and screenshots.
 
 | Variable | Used for |
 | --- | --- |
