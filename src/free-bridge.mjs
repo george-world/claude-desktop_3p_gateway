@@ -12,6 +12,8 @@ import { createMonitor, freeRoute } from './monitor.mjs';
 import { readFile } from 'node:fs/promises';
 import { credentials, childEnvironment } from './credentials.mjs';
 import { createDebug } from './debug.mjs';
+import { createApprovals } from './approvals.mjs';
+import { maxEnvelope } from './approval-channel.mjs';
 import { effortOptions, requestEffort } from './effort.mjs';
 
 import { alias, bind, concreteModel, definitions, desktopItems, desktopModels, discovery, editOrder, entries, loadRoutes, ordered, resolveRoute, saveRoutes } from './routes.mjs';
@@ -40,7 +42,7 @@ const assets = new Map([
 // The optional monitor enables management endpoints. A log callback alone
 // lets a caller observe inference without exposing the dashboard.
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null, access = credentials(picker,{}),
-    verifyPeer = process.platform==='win32' ? sameWindowsUser : null) {
+    verifyPeer = process.platform==='win32' ? sameWindowsUser : null, approvalConfig) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   if (access.multi) service.providers = { configured:access.configured, error:access.error, localUnlock:!!verifyPeer };
@@ -101,6 +103,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
 
   const routes = () => entries(picker);
   const debug=createDebug(access,{dir:monitor?.directory});
+  const approvals=monitor?.directory&&!access.error?createApprovals(monitor.directory,approvalConfig):null;
   const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
   const menu = () => ({ revision, ids:routerIds(), definitions, items:desktopItems(routes(),picker), ...(access.multi ? {routes:routes()} : {}) });
   // Only the model picker loads the public catalog. Keep discovery local.
@@ -128,7 +131,22 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Match paths independently of queries. Validate price IDs separately and never forward raw queries.
       const path = req.url.split('?')[0];
       if (closing) return fail(503,'Gateway shutting down');
-      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair','/dashboard/unlock','/dashboard/catalog','/dashboard/debug'].includes(path) && req.method === 'POST') {
+      // PreToolUse has a separate authenticated channel. It cannot reach the
+      // model, management, request log or Debug capture paths.
+      if(approvals&&path==='/hooks/pre-tool-use'&&req.method==='POST'){
+        if(req.headers.origin||req.headers['sec-fetch-site']||req.headers['content-type']!=='application/octet-stream')
+          return fail(403,'Local hook only');
+        let data='';
+        for await(const chunk of req){
+          if(data.length+chunk.length>maxEnvelope)return fail(413,'Hook too large');
+          data+=chunk.toString('ascii');
+        }
+        const answer=!closing&&approvals.handle(data);
+        if(!answer)return fail(403,'Unknown hook');
+        res.writeHead(200,{'content-type':'application/octet-stream','cache-control':'no-store'});
+        return res.end(answer);
+      }
+      if (monitor && ['/dashboard/model','/dashboard/service','/dashboard/pair','/dashboard/unlock','/dashboard/catalog','/dashboard/debug','/dashboard/approvals'].includes(path) && req.method === 'POST') {
         if (req.headers.origin !== 'http://' + req.headers.host ||
             (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') ||
             req.headers['content-type'] !== 'application/json') return fail(403,'Dashboard only');
@@ -136,7 +154,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         let size = 0;
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > 1024) return fail(413,'Selection too large');
+          if (size > (path==='/dashboard/approvals'?8192:1024)) return fail(413,'Selection too large');
           chunks.push(chunk);
         }
         let selection;
@@ -162,10 +180,15 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           return session ? json(200,{session}) : fail(403,'Invalid or expired pairing code');
         }
         const session=req.headers['x-gateway-session'];
-        const sensitive=path==='/dashboard/debug'||(path==='/dashboard/model'&&['default','definition','replace'].includes(selection?.action));
+        const sensitive=path==='/dashboard/debug'||path==='/dashboard/approvals'||(path==='/dashboard/model'&&['default','definition','replace'].includes(selection?.action));
         if (sensitive?!access.hasSession(session):!access.manages(session)) {
           res.setHeader('X-Pair-Required','1');
           return fail(403,'Pair dashboard first');
+        }
+        if(path==='/dashboard/approvals'){
+          if(!approvals)return fail(503,'Approvals unavailable');
+          const [status,value]=approvals.command(selection??{});
+          return value?json(status,value):fail(status,'Approval settings unavailable');
         }
         if (path === '/dashboard/debug') {
           // An old tab still promises memory-only capture. Require the new
@@ -329,10 +352,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
           const session=req.headers['x-gateway-session'];
           if(session&&!access.hasSession(session))res.setHeader('X-Pair-Required','1');
           const debugState=debug.state();
-          const tag = monitor.etag(revision+'-'+desktopVersion+'-'+debugState.version);
+          const tag = monitor.etag(revision+'-'+desktopVersion+'-'+debugState.version+'-'+(approvals?.version??0));
           if (tag) res.setHeader('etag', tag);
           if (tag && req.headers['if-none-match'] === tag) return res.writeHead(304).end();
-          return json(200, {...monitor.snapshot(),menu:menu(),service,debug:debugState});
+          return json(200, {...monitor.snapshot(),menu:menu(),service,debug:debugState,approvalVersion:approvals?.version});
         }
         const [file,type]=asset;
         const page = await readFile(new URL('./dashboard/'+file, import.meta.url));
@@ -479,6 +502,10 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     }
   });
   server.once('close',debug.shutdown);
+  if(approvals){
+    server.once('listening',()=>approvals.listen(server.address().port));
+    server.once('close',approvals.close);
+  }
   server.once('close',()=>clearTimeout(retry));
   if(sync)server.once('gatewayReady',updateDesktop);
   else service.desktop={status:'unsupported'};
@@ -493,7 +520,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const picker = await loadRoutes();
     const access = credentials(picker,process.env);
     const desktop = process.platform==='win32' && !access.error ? desktopManager({multi:access.multi}) : null;
-    const server = bridge(fetch,null,await createMonitor(),picker,desktop,access);
+    const server = bridge(fetch,null,await createMonitor(),picker,desktop,access,undefined,
+      fileURLToPath(new URL('../config/',import.meta.url)));
     // Start the fixed entry point after releasing the port and avoid duplicate browser tabs.
     server.once('restart', () => {
       const child = spawn(process.execPath, ['--use-system-ca', process.argv[1], '--restart-from='+port], {
