@@ -532,7 +532,7 @@ test('OpenRouter Free remains free and passes only the selected effort to Messag
 
 test('per-model effort governs Responses requests without raising the one-token selection budget',async t=>{
   const sol=bind('openai','gpt-6.2-sol'), calls=[];
-  const {manage,get,unlock,post}=await fixture(t,async(url,opts)=>{
+  const {manage,get,unlock,post,monitor,dir}=await fixture(t,async(url,opts)=>{
     const body=JSON.parse(opts.body);
     calls.push(body);
     if(url.endsWith('/chat/completions'))return Response.json({model:sol.modelId,id:'chat',
@@ -552,6 +552,7 @@ test('per-model effort governs Responses requests without raising the one-token 
   async function run(model,opts={}){
     const result=await post({...ask,model,temperature:0.5,top_p:0.9,...opts});
     assert.equal(result.status,200);
+    await result.text();
     return calls.at(-1);
   }
   for(const effort of ['low','medium','high','xhigh','max']){
@@ -572,6 +573,15 @@ test('per-model effort governs Responses requests without raising the one-token 
   assert.deepEqual(off.reasoning,{effort:'none'});
   assert.equal(off.temperature,0.5);
   assert.equal(calls.length,9);
+  // Log the actual outbound level, including overrides and selection probes.
+  // Later edits to the profile must not change previous rows.
+  const expected=['low','medium','high','xhigh','max','default','high','default','none'];
+  const history=(await get('/dashboard/data')).rows;
+  assert.deepEqual(history.map(r=>r.effort).sort(),[...expected].sort());
+  await monitor.drain();
+  const lines=(await readFile(join(dir,'requests.jsonl'),'utf8')).trim().split('\n');
+  assert.deepEqual(lines.map(line=>JSON.parse(line).effort),expected);
+  assert.deepEqual((await createMonitor(dir)).snapshot().rows.map(r=>r.effort).sort(),[...expected].sort());
 });
 
 test('Code keeps inline system text in place and honors effort changes without downgrading the request',async t=>{

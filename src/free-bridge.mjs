@@ -405,6 +405,9 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       }
       // Reject redirects and cancel on disconnect or after five minutes.
       sent = true;
+      // This is the resolved provider setting, never a raw client field.
+      // Locally rejected requests have no outbound effort.
+      row.effort=effort;
       monitor?.start(row);
       const payload=JSON.stringify(body);
       trace?.upstream(provider.endpoint,payload);

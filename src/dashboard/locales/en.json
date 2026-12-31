@@ -105,6 +105,8 @@
   "localTime": "Local time",
   "actual": "Actual model",
   "status": "Status",
+  "historyEffort": "Effort",
+  "historyEffortHint": "Reasoning level sent to the provider. A dash means it was not recorded or the request stayed local.",
   "cost": "Cost (USD)",
   "inputTokens": "Input tokens",
   "outputTokens": "Output tokens",

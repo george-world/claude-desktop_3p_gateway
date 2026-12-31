@@ -105,6 +105,8 @@
   "localTime": "本地时间",
   "actual": "实际模型",
   "status": "状态",
+  "historyEffort": "推理强度",
+  "historyEffortHint": "显示网关发给服务商的推理档位。横线表示旧记录没有该字段，或请求未发给服务商。",
   "cost": "费用 (USD)",
   "inputTokens": "输入 Token",
   "outputTokens": "输出 Token",

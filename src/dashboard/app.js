@@ -593,7 +593,10 @@ function render(data=displayed){
   const tr=body.insertRow(),duration=r.duration??(r.outcome==='running'?Math.max(0,Date.now()-Date.parse(r.time)):null);
   const model=({unknown:t('unconfirmed'), 'not-sent':t('notSent')})[r.model]||r.model||r.route||t('routing');
   const date=new Date(r.time);
-  const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,providers[r.provider]||'—',names()[r.outcome]||t('unknown'),Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):"—",fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
+  const fields=[date.toLocaleDateString(locale,{month:'2-digit',day:'2-digit'})+' '+clock(date),model,
+   providers[r.provider]||'—',names()[r.outcome]||t('unknown'),r.effort?effortLabel(r.effort):'—',
+   Number.isFinite(r.cost)?r.cost.toLocaleString(locale,{maximumSignificantDigits:12}):t('unknown'),
+   fmt(r.input),fmt(r.output),ms(r.first),ms(duration),r.duration>0&&r.output!=null?decimal(1000*r.output/r.duration,1):'—'];
   fields.forEach((value,i)=>{
    const cell=tr.insertCell();
    if(i>=4)cell.dataset.label=$('historyTable').tHead.rows[0].cells[i].textContent;
@@ -606,7 +609,7 @@ function render(data=displayed){
       r.status===429?'429 · '+rateLabel(r):value+(r.status?' '+r.status:'');
     cell.append(tag);
    }
-   else cell.textContent=i===4&&value==='—'?t('unknown'):value;
+   else cell.textContent=value;
   });
   tr.cells[1].title=r.route||'';
   if(r.route&&r.route!==r.model){
@@ -616,7 +619,7 @@ function render(data=displayed){
   }
   tr.cells[0].title=date.toLocaleString(locale);
  }
- if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=10;cell.className='empty';cell.textContent=t('noResults')}
+ if(!list.length){const cell=body.insertRow().insertCell();cell.colSpan=$('historyTable').tHead.rows[0].cells.length;cell.className='empty';cell.textContent=t('noResults')}
  $('total').textContent=t('total',{count:fmt(list.length)});$('page').textContent=page+' / '+pages;
  $('prev').disabled=page===1;$('next').disabled=page===pages;
 }

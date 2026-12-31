@@ -362,6 +362,7 @@ test('serial rotation bounds history and restores the newest requests', async t 
   const restored = (await createMonitor(dir, 220)).snapshot();
   assert.deepEqual(restored, monitor.snapshot());
   assert.equal(restored.rows[0].time, new Date(5000).toISOString());
+  assert.equal(restored.rows[0].effort,undefined);
   assert.ok(restored.rows.length < 6);
 });
 
