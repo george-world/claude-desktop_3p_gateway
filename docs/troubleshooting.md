@@ -23,7 +23,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Gateway setup incomplete | Check `CLAUDE_GATEWAY_TOKEN` and `config/routes.local.json`. Stop the old instance and use `npm run setup:multi` to initialize. A damaged file must be restored from backup. |
 | Helper fails | Check the absolute path to `scripts\gateway-token.cmd`, Node.js on `PATH` and the new Windows user environment. Use Desktop's **Test script**. Never paste the helper output into the dashboard. |
 | Direct model missing | Check **API providers**, add a supported model and fully quit and reopen Desktop. Clear any fixed model list. A provider may omit a model for your account. |
-| No OpenRouter key | The free default fails locally. Select an explicitly added direct model. A client that insists on a successful default probe may require an OpenRouter key. |
+| Model discovery works but Desktop shows **Gateway returned an error** | Check the details. HTTP 503 with `No API key configured for openrouter` refers to the free default. On Desktop 20.10192.1 you can select an added OpenAI or DeepSeek model even with the banner visible. Repeat in each new chat, or configure the OpenRouter key and restart the gateway. |
 | Model selection failed | A failed one-token probe can leave the previous billing channel selected. Check the label before sending. Use a new chat to avoid forwarding previous context. |
 | No dashboard opens | Check the listener above. If running, open the [dashboard] manually. If the WScript shortcut fails, use the CMD launcher. For startup diagnostics, run `npm start` in the project root and keep that terminal open. |
 | All ports busy | Check ports 38681–38780 and the Windows TCP excluded ranges. |

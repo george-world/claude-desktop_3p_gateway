@@ -71,6 +71,7 @@
   "restartHint": "保持网关运行。在 Windows 系统托盘右键单击 Claude 图标，选择「退出」（Quit），再重新打开 Claude Desktop。",
   "dismiss": "我已重启",
   "freeHint": "新会话默认免费。在会话输入框旁切换模型，其他模型可能收费。",
+  "directOnlyHint": "未配置 OpenRouter 密钥，Desktop 检查默认模型时会收到 HTTP 503。每次新建会话后，请在输入框旁手动选择已配置的 OpenAI 或 DeepSeek 模型。直连调用可能收费。",
   "addTitle": "添加模型",
   "pricing": "查看官方价格 ↗",
   "searchModels": "搜索名称或输入完整模型 ID",

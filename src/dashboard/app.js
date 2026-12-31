@@ -128,6 +128,7 @@ function showMenu(value){
  $('refreshPrices').textContent=refreshing?t('refreshing'):menu?.routes?t('routerPrices'):t('refreshPrices');
  $('refreshPrices').disabled=$('openAdd').disabled||!menu?.ids.length;
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(menuRows(menu).length)}):'';
+ $('modelHint').textContent=data.service?.providers?.configured.openrouter===false?t('directOnlyHint'):t('freeHint');
  feeCells.clear();
  $('items').replaceChildren();
  if(!menu){$('items').textContent=t('menuUnavailable');return}
@@ -151,7 +152,7 @@ function showMenu(value){
   else fee.textContent=t('directFee');
   const action=document.createElement(free?'span':'button');
   if(free){
-   action.className='badge ok';action.textContent=t('defaultModel');
+   action.className=missing?'badge':'badge ok';action.textContent=t('defaultModel');
   }else{
    action.className='remove';action.textContent=t('remove');
    action.setAttribute('aria-label',t('removeId',{id}));

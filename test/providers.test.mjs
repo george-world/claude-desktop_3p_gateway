@@ -95,6 +95,25 @@ const toolHistory = [...prompt.messages,
   {role:'assistant',content:[{type:'tool_use',id:'call_1',name:'greet',input:{}}]},
   {role:'user',content:[{type:'tool_result',tool_use_id:'call_1',content:'ok'}]}];
 
+test('a failed default probe still allows a manually selected direct model without OpenRouter', async t => {
+  const calls = [];
+  const {get,post} = await fixture(t,async (url,opts)=>{
+    calls.push([url,JSON.parse(opts.body).model]);
+    return Response.json({id:'msg_direct',type:'message',model:deep.modelId,role:'assistant',
+      content:[{type:'text',text:'ok'}],stop_reason:'end_turn'});
+  },[deep],{CLAUDE_GATEWAY_TOKEN:token,DEEPSEEK_API_KEY:env.DEEPSEEK_API_KEY});
+  const {service}=await get('/dashboard/data');
+  assert.deepEqual(service.providers.configured,{openrouter:false,openai:false,deepseek:true});
+  const probe=await post({...prompt,model:alias,max_tokens:1});
+  assert.equal(probe.status,503);
+  assert.match((await probe.json()).error.message,/No API key configured for openrouter/);
+  assert.deepEqual(calls,[]);
+  assert.equal((await (await post(prompt)).json()).content[0].text,'ok');
+  assert.deepEqual((await get('/v1/models')).data.map(m=>m.id),[alias,deep.alias]);
+  assert.equal((await post(free)).status,503);
+  assert.deepEqual(calls,[['https://api.deepseek.com/anthropic/v1/messages',deep.modelId]]);
+});
+
 test('paired DeepSeek catalog filters models, caches on demand and binds only explicit additions', async t => {
   const calls = [];
   const {get,manage,unlock,post} = await fixture(t, async (url,opts)=>{

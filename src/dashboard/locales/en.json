@@ -71,6 +71,7 @@
   "restartHint": "Leave the gateway running. Right-click Claude in the Windows system tray, choose Quit, then reopen Claude Desktop.",
   "dismiss": "I’ve restarted",
   "freeHint": "New chats start on the free route. You can switch models next to the message box. Other models may incur charges.",
+  "directOnlyHint": "Without an OpenRouter key, Desktop’s default model check returns HTTP 503. Select a configured OpenAI or DeepSeek model next to the message box in each new chat. Direct calls may incur charges.",
   "addTitle": "Add a model",
   "pricing": "Official prices ↗",
   "searchModels": "Search by name or enter a full model ID",
