@@ -11,12 +11,9 @@ import { generationId, lookupGeneration, observeResponse } from './request-log.m
 import { createMonitor, freeRoute, resetAt } from './monitor.mjs';
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 
-// Keep the original free alias for existing configurations and conversations.
-export const alias = 'openrouter-free/claude-sonnet-4-5';
-// The client cannot redirect credentials to a different upstream.
+import { alias, bind, concreteModel, discovery, free, resolveRoute } from './routes.mjs';
+export { alias };
 const upstream = 'https://openrouter.ai/api/v1/messages';
-const label = 'OpenRouter Free (non-Claude)';
-const free = 'openrouter/free';
 // Only serve known dashboard files. Never resolve arbitrary request paths.
 const assets = new Map([
   ['/dashboard', ['index.html','text/html']],
@@ -26,21 +23,6 @@ const assets = new Map([
   ['/dashboard/locales/en.json', ['locales/en.json','application/json']],
   ['/dashboard/locales/zh-CN.json', ['locales/zh-CN.json','application/json']]
 ]);
-// IDs become part of an alias and a price lookup path. Accept one provider/model
-// pair and reserve router aliases for the built-in routes.
-function concreteModel(id) {
-  return typeof id === 'string' && id.length <= 200 && !/sk-or-|^openrouter(?:-free)?\//i.test(id)
-    && /^[a-z0-9][\w.-]*\/[a-z0-9][\w.+-]*(?::free)?$/i.test(id);
-}
-// Discovery uses local compatibility records with a fixed creation date and consumes no inference quota.
-const model = { id: alias, display_name: label, type: 'model', created_at: '2026-01-01T00:00:00Z' };
-
-// Claude Desktop recognizes compatible suffixes. Each alias remains bound to a specific model ID.
-function entry(id) {
-  return { id: 'openrouter-' + id + '/claude-sonnet-4-5', display_name: 'OpenRouter · ' + id,
-    type:'model', created_at:model.created_at };
-}
-
 // Persist only explicitly added IDs. Missing files default to free only. Reject malformed files.
 // Keep the file URL alongside the IDs so later edits replace the same file.
 export async function loadPicker(file) {
@@ -104,7 +86,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
     catch { console.error('Cannot write model log. Check logs/ permissions and disk space.'); }
   }
 
-  const models = () => [model,...picker.ids.map(entry)];
+  const routes = () => picker.ids.map(id => bind('openrouter', id));
   const menu = () => ({ revision, ids:picker.ids });
   // Only the add dialog loads the public catalog. Share it for five minutes and keep discovery local.
   let catalog, pendingCatalog;
@@ -277,7 +259,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       }
       // Keep the free route first.
       if (req.method === 'GET' && path === '/v1/models') {
-        const data = models();
+        const data = discovery(routes());
         return json(200,{data,has_more:false,first_id:alias,last_id:data.at(-1).id});
       }
       // Reject other endpoints so the gateway cannot serve as a general HTTP proxy.
@@ -304,7 +286,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       // Validate the selected alias and messages array before calling the upstream.
       // Resolve the alias against the current local menu on every request. A removed
       // alias from an old chat must fail instead of changing its route silently.
-      const selected = input?.model === alias ? free : picker.ids.find(id=>entry(id).id===input?.model);
+      const selected = resolveRoute(routes(),input?.model)?.modelId;
       if (!selected || !Array.isArray(input.messages)) return fail(400,'Unknown route or missing messages');
       // Forward only client-defined tools with input schemas. Reject unsupported server tools.
       if (input.tools && (!Array.isArray(input.tools) || input.tools.some(t=>!t?.input_schema || (t.type && t.type!=='custom')))) {
