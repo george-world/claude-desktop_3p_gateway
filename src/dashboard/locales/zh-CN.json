@@ -1,4 +1,7 @@
 {
+  "rule_cleanup": "清理已忽略的构建产物",
+  "rule_install": "安装项目依赖",
+  "rule_tracked": "删除可恢复的 Git 文件",
   "rule_search": "项目内搜索",
   "rule_organize": "新建目录或移动文件",
   "rule_gitRead": "查看 Git 历史或改动",

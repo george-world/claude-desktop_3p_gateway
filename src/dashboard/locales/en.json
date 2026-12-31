@@ -1,4 +1,7 @@
 {
+  "rule_cleanup": "Clean ignored build output",
+  "rule_install": "Install dependencies",
+  "rule_tracked": "Remove recoverable tracked files",
   "rule_search": "Project search",
   "rule_organize": "Create folders or move files",
   "rule_gitRead": "Inspect Git history or changes",

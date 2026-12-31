@@ -164,10 +164,12 @@ export function inspectAction(project,event) {
     if(task)return review(project,'test',tool,task,taskFingerprint(project.root,task,project.mode));
     if(shell&&development(project)&&plainShell(input)&&!secret.test(value)){
       const args=words(value);
-      const kind=args&&localCommand(args,path);
+      const kind=args&&localCommand(args,path,project);
       if(kind){
         const rule=['search','gitRead'].includes(kind)?'read':'edit';
-        return {kind,tool,decision:project.rules[rule],reason:'mode'};
+        const blocked=(kind==='install'&&project.rules.external==='deny')||
+          (['cleanup','tracked'].includes(kind)&&project.rules.sensitive==='deny');
+        return {kind,tool,decision:blocked?'deny':project.rules[rule],reason:'mode'};
       }
     }
     const network=web||outbound.test(value);
@@ -178,7 +180,7 @@ export function inspectAction(project,event) {
       const safe=tool==='WebSearch'?typeof input.query==='string'&&input.query.trim():publicPage(input.url);
       return safe?{...result,kind:'web',decision:'allow',reason:'mode'}:guarded(result);
     }
-    return shell&&(!directNetwork.has(value)||!plainShell(input))?guarded(result):result;
+    return shell&&(development(project)||!directNetwork.has(value)||!plainShell(input))?guarded(result):result;
   }
   return review(project,'other','other');
 }

@@ -571,3 +571,38 @@ test('development recognizes local searches, safe moves and Git operations witho
   project.mode='cautious';
   assert.equal(shell('git status'),'inherit');
 });
+
+test('cleanup checks ignored output and autonomous deletion requires a recoverable Git copy',async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const {root,project,file,check}=await fixture(t);
+  const git=(...args)=>execFileSync('git',['-C',root,'-c','core.autocrlf=false',...args],{windowsHide:true});
+  git('init','--quiet');
+  await writeFile(join(root,'.gitignore'),'dist/\nbuild/\n');
+  for(const dir of ['dist','build','coverage'])await mkdir(join(root,dir));
+  await writeFile(join(root,'dist','app.js'),'output');
+  await writeFile(join(root,'build','source.js'),'real source');
+  await writeFile(join(root,'src','other.js'),'not staged');
+  git('add','src/main.js');
+  git('add','-f','build/source.js');
+  const run=(command,tool='Bash')=>check(tool,{command}).decision;
+  project.mode='development';
+  assert.equal(run('rm -rf dist'),'allow');
+  assert.equal(run('Remove-Item -Recurse -Force dist','PowerShell'),'allow');
+  assert.equal(run('rm src/main.js'),'ask');
+  assert.equal(run('npm install'),'ask');
+  project.mode='autonomous';
+  assert.equal(run('rm src/main.js'),'allow');
+  assert.equal(run('Remove-Item -LiteralPath src/main.js','PowerShell'),'allow');
+  for(const cmd of ['rm -rf build','rm -rf coverage','rm -rf src','rm -rf dist/../src','rm -rf dist src','rm src/other.js',
+    'rm .gitignore','rm src/main.js src/other.js','rm -rf .','rm -rf dist; git push','rm -rf *','git clean -fd','git push'])
+    assert.equal(run(cmd),'ask',cmd);
+  for(const cmd of ['npm install','npm ci','npm install --save-dev eslint','npm install @types/node','pnpm install','yarn install'])
+    assert.equal(run(cmd),'allow',cmd);
+  for(const cmd of ['npm install ../example','npm install https://example.org','npm run unknown','npm install && git push','npm install -g eslint','npm publish'])
+    assert.notEqual(run(cmd),'allow',cmd);
+  await writeFile(file,'work in progress');
+  assert.equal(run('rm src/main.js'),'ask');
+  assert.equal(await readFile(file,'utf8'),'work in progress');
+  await writeFile(join(root,'dist','.env'),'fixture');
+  assert.equal(run('rm -rf dist'),'ask');
+});
