@@ -35,7 +35,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Folder picker fails or times out | Check Windows PowerShell and Windows Forms availability. The picker closes after two minutes. To use the address without automatic sync, copy it into Claude’s Setup window. |
 | EADDRINUSE | Check the PID and command line in Task Manager. Verify whether the listener is this project's `src/free-bridge.mjs`. |
 | Connection refused | Start the gateway. Check the address in Claude Desktop and remove any trailing `/v1`. |
-| expected a gateway model route referencing an Anthropic model | Enable **Model discovery** and clear **Model list** so Claude Desktop reads compatible aliases from the gateway. |
+| expected a gateway model route referencing an Anthropic model | For **Claude-Gateway**, check the generated list and aliases in [Desktop settings]. For the legacy **OpenRouter-Free** profile, enable **Model discovery** and clear **Model list**. |
 | 400 or unknown route | Check the model list. Try a new chat without attachments or tools. Some tool formats are unsupported. |
 | 401 or 403 | Check the bearer scheme, key status and local address. The gateway rejects requests with a browser Origin header. |
 | 429 · Daily free limit | Wait for the displayed reset or select a paid model manually if you accept the cost. **Blocked locally** means the gateway skipped inference. |
@@ -43,7 +43,8 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 429 · Provider limit | Wait for provider capacity or manually select another model after checking its price. |
 | 429 · Cause unknown | Older logs and ambiguous responses may lack a reason. Check the selected provider's usage page. Restarting the gateway cannot reset account limits. |
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
-| Stale model picker | Keep the gateway running, enable discovery and clear the fixed list. Quit Claude from the system tray and reopen it. The gateway rejects removed models even if the menu still lists them. |
+| Stale model picker | Keep the gateway running. For **Claude-Gateway**, quit Claude and wait for **Models synced** before reopening. Check for a custom list warning. Legacy **OpenRouter-Free** uses discovery with an empty list. Removed models cannot receive requests. |
+| Missing Effort in Code | Select a compatible model such as Sol, click its name again and choose **Effort**. Free with Sonnet 4.5 has no effort levels in Code. In **Models → Edit**, choose **Follow Claude Desktop** to pass that selection through. See [Desktop settings]. |
 | Price refresh disabled | Only added OpenRouter models support price refresh. Unlock controls, then wait for catalog loading or list updates to finish. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
 | Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
@@ -51,5 +52,6 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
 [multi-provider recovery]: multi-provider.md#recovery "Refresh credentials and restore a working profile"
+[Desktop settings]: multi-provider.md#change-effort-in-claude-desktop "Manage the model list and choose reasoning effort"
 [OpenAI replacement table]: multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"

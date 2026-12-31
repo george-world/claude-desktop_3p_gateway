@@ -225,9 +225,11 @@ function showMenu(value){
  const rows=menu?menuRows(menu):[];
  $('modelCount').textContent=menu?t('modelCount',{count:fmt(rows.length)}):'';
  $('orderHint').hidden=rows.length<3;
+ const paidHelper=rows.some(r=>r.definition?.startsWith('claude-haiku-')&&
+   settings?.configured[r.provider]&&r.provider!=='openrouter');
  $('modelHint').textContent=!menu?'':settings&&!Object.values(settings.configured).some(Boolean)?t('noKeys'):
    settings&&!settings.configured[rows[0].provider]?t('defaultMissing'):
-   rows[0].modelId==='openrouter/free'?t('freeHint'):t('customDefault',{model:routeName(rows[0])});
+   rows[0].modelId==='openrouter/free'?t(paidHelper?'freeWithHelper':'freeHint'):t('customDefault',{model:routeName(rows[0])});
  feeCells.clear();
  $('items').replaceChildren();
  if(!menu){$('items').textContent=t('menuUnavailable');return}
