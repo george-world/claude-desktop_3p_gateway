@@ -851,6 +851,64 @@ test('Code defaults reject stale or privileged changes and preserve independent 
   assert.equal(api.calls(),0);
 });
 
+test('Windows Desktop shares one verified Node outside virtualized AppData and repairs both hook scopes',async t=>{
+  if(process.platform!=='win32'||/[\\/]AppData[\\/]/i.test(process.cwd()))return t.skip('requires a non-virtualized Windows checkout');
+  const {root,dir}=await fixture(t);
+  const logs=await mkdtemp(join(process.cwd(),'.gateway-runtime-'));
+  t.after(()=>rm(logs,{recursive:true,force:true,maxRetries:3}));
+  const node=join(dir,'AppData','Local','nvm','test','node.exe'),user=join(dir,'user');
+  await mkdir(dirname(node),{recursive:true});
+  await mkdir(user);
+  await writeFile(node,'test runtime');
+  const old=process.execPath;
+  try{
+    process.execPath=node;
+    const settings=await import('../src/approval-settings.mjs?virtualized');
+    const shared=settings.userHooks(logs+sep),local=settings.projectHook(logs+sep,randomUUID());
+    const command=local.hooks[0].command;
+    assert.equal(dirname(command),logs);
+    assert.equal(shared.UserPromptSubmit.hooks[0].command,command);
+    const legacy=entry=>({...entry,hooks:[{...entry.hooks[0],command:node}]});
+    const file=join(user,'settings.json'),project=join(root,'.claude','settings.local.json');
+    const other={hooks:[{...shared.UserPromptSubmit.hooks[0],command:node,timeout:55}]};
+    const original={permissions:{defaultMode:'default'},hooks:{UserPromptSubmit:[other]}};
+    const hooks=Object.fromEntries(Object.entries(shared).map(([event,entry])=>[event,[legacy(entry)]]));
+    hooks.UserPromptSubmit.push(other);
+    await writeFile(file,JSON.stringify({...original,hooks}));
+    await mkdir(dirname(project));
+    await writeFile(project,JSON.stringify({hooks:{PreToolUse:[legacy(local)]}}));
+    const status=()=>[settings.hookStatus(user,shared,true),settings.hookStatus(root,local)];
+    assert.deepEqual(status(),['partial','partial']);
+    assert.deepEqual(await readdir(logs),[]);
+    const retain={UserPromptSubmit:'entries',PreToolUse:'hooks',PostToolUse:'hooks'};
+    settings.updateUserHooks(user,shared,true,retain);
+    settings.updateProjectHook(root,local,true);
+    assert.deepEqual(status(),['installed','installed']);
+    assert.deepEqual(await readdir(logs),[basename(command)]);
+    assert.equal(await readFile(command,'utf8'),'test runtime');
+    const installed=JSON.parse(await readFile(file,'utf8'));
+    assert.deepEqual(installed.hooks.UserPromptSubmit,[shared.UserPromptSubmit,other]);
+    assert.deepEqual(installed.permissions,original.permissions);
+    assert.deepEqual(JSON.parse(await readFile(project,'utf8')).hooks.PreToolUse,[local]);
+    await writeFile(command,'bad! runtime');
+    assert.deepEqual(status(),['partial','partial']);
+    settings.updateProjectHook(root,local,true);
+    assert.equal(await readFile(command,'utf8'),'test runtime');
+    await rm(command);
+    assert.deepEqual(status(),['partial','partial']);
+    settings.updateUserHooks(user,shared,true,retain);
+    assert.deepEqual(status(),['installed','installed']);
+    const linked=join(logs,'unrelated');
+    await link(command,linked);
+    assert.notDeepEqual(status(),['installed','installed']);
+    assert.throws(()=>settings.updateUserHooks(user,shared,true,retain));
+    settings.updateUserHooks(user,shared,false,retain);
+    settings.updateProjectHook(root,local,false);
+    assert.deepEqual(JSON.parse(await readFile(file,'utf8')),original);
+    assert.equal(await readFile(linked,'utf8'),'test runtime');
+  }finally{process.execPath=old}
+});
+
 test('global install refuses blocked, malformed and linked user settings without partial writes',async t=>{
   const {dir,root}=await fixture(t);
   const folder=join(dir,'User config'),file=join(folder,'settings.json');

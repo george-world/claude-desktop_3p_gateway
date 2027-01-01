@@ -1,5 +1,5 @@
-import {randomUUID} from 'node:crypto';
-import {lstatSync,mkdirSync,readFileSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {closeSync,constants,copyFileSync,lstatSync,mkdirSync,openSync,readFileSync,readSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,isAbsolute,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,15 +8,59 @@ import {projectRoot} from './approval-policy.mjs';
 
 export const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const runner=fileURLToPath(new URL('./approval-hook.mjs',import.meta.url));
-// A packaged Desktop process may not resolve the nvm launcher link that
-// started the gateway. Pin the actual executable, still without a shell.
 const executable=realpathSync.native(process.execPath);
+// Packaged Windows Desktop can see neither an nvm link nor its AppData
+// target. Use the gateway's own directory, never a selected project or PATH.
+const virtualized=path=>/[\\/]AppData[\\/]/i.test(path);
+function launcher(directory){
+  return process.platform==='win32'&&virtualized(executable)&&!virtualized(directory)
+    ?join(directory,'approval-node.local.exe'):executable;
+}
+
+function digest(path){
+  const hash=createHash('sha256'),block=Buffer.allocUnsafe(1024*1024);
+  const fd=openSync(path,'r');
+  try{
+    let size;
+    while((size=readSync(fd,block)))hash.update(block.subarray(0,size));
+    return hash.digest('hex');
+  }finally{closeSync(fd)}
+}
+
+// Status is checked on every tool call. Recheck the bytes only when either
+// file changes. Never follow a replacement link or write during a status read.
+let verified;
+function runtimeReady({command,args}){
+  if(command===executable)return true;
+  if(command!==launcher(args[1])||projectRoot(dirname(command))!==dirname(command))throw Error('folder');
+  const copy=lstatSync(command,{bigint:true,throwIfNoEntry:false});
+  if(!copy)return false;
+  if(!copy.isFile()||copy.nlink!==1n)throw Error('file');
+  const source=lstatSync(executable,{bigint:true});
+  if(!source.isFile()||source.size!==copy.size)return false;
+  const stamp=[command,...[source,copy].flatMap(s=>[s.dev,s.ino,s.size,s.ctimeNs,s.mtimeNs])];
+  if(isDeepStrictEqual(verified,stamp))return true;
+  if(digest(command)!==digest(executable))return false;
+  verified=stamp;
+  return true;
+}
+
+function ensureRuntime(hook){
+  if(runtimeReady(hook))return;
+  const temp=hook.command+'.'+randomUUID()+'.tmp';
+  copyFileSync(executable,temp,constants.COPYFILE_EXCL);
+  try{
+    if(digest(temp)!==digest(executable))throw Error('file');
+    renameSync(temp,hook.command);
+    if(!runtimeReady(hook))throw Error('file');
+  }finally{try{unlinkSync(temp)}catch{}}
+}
 
 // The project stores only a reference to the installed gateway. No shell
 // interpolation, gateway credentials, provider keys or copies of user settings.
 export function projectHook(directory,id) {
   return {matcher:'^(Read|Edit|Write|Grep|Glob|Bash|PowerShell|WebSearch|WebFetch)$',hooks:[{
-    type:'command',command:executable,args:[runner,directory,id],timeout:8,onFailure:'continue'
+    type:'command',command:launcher(directory),args:[runner,directory,id],timeout:8,onFailure:'continue'
   }]};
 }
 
@@ -62,9 +106,12 @@ function settings(root,user){
 
 const current=(entry,hook)=>isDeepStrictEqual(entry,hook)||
   (hook.matcher?.includes('|Grep|Glob')&&isDeepStrictEqual(entry,{...hook,matcher:hook.matcher.replace('|Grep|Glob','')}));
-// Recognize the former launcher only when every other field is ours.
-const owned=(entry,hook)=>current(entry,hook)||process.execPath!==executable&&
-  current(entry,{...hook,hooks:[{...hook.hooks[0],command:process.execPath}]});
+// Recognize the former real path and launcher link only for exact gateway entries.
+function owned(entry,hook){
+  const command=entry?.hooks?.[0]?.command;
+  return current(entry,hook)||[executable,process.execPath].includes(command)&&
+    current(entry,{...hook,hooks:[{...hook.hooks[0],command}]});
+}
 
 function entries(data,event){
   if(data.hooks&&event in data.hooks&&!Array.isArray(data.hooks[event]))throw Error('format');
@@ -79,7 +126,8 @@ export function hookStatus(root,hook,user=false) {
       const found=entries(data,event).filter(e=>owned(e,entry));
       if(found.length)return found.length===1&&current(found[0],entry)?'installed':'partial';
     });
-    return matches.every(s=>s==='installed')?'installed':matches.some(Boolean)?'partial':'missing';
+    if(!matches.every(s=>s==='installed'))return matches.some(Boolean)?'partial':'missing';
+    return runtimeReady((user?hook.PreToolUse:hook).hooks[0])?'installed':'partial';
   }catch{return 'invalid'}
 }
 
@@ -158,6 +206,7 @@ function update(root,hooks,enable,retain,user){
     text=result.text;
     saved[event]=result.retain;
   }
+  if(enable)ensureRuntime(hooks.PreToolUse.hooks[0]);
   writeSettings(file,text);
   return saved;
 }

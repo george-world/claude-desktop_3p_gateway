@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Added optional global approvals for local Code sessions. On the first message in an unconfigured folder, Manual, Accept edits and Auto can show a choice to follow the global default or use a fixed mode. Only Manual gets automatic local approvals. The Dashboard compares Cautious, Development (default) and Autonomous, shows the effective setting and lets you pause individual folders. Independent project hooks and saved rules continue to work.
-- Fixed the missing project question when Desktop adds a system message for reasoning effort. Hook installation now uses the resolved Node executable. Use Dashboard repair to replace earlier launcher links.
+- Fixed the missing project question when Desktop adds a system message for reasoning effort.
+- Fixed Windows Desktop hook startup when Node is installed under `AppData`. Use Dashboard repair for global and independent project hooks, then start a new local Code session.
 - The Dashboard now shows the shared permission default for new local Code sessions. Set it to Manual or clear it independently of the global approval policy and saved project rules.
 
 ## 0.2.1
