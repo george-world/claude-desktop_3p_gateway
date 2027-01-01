@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[Set up Claude Desktop](setup-claude-desktop.md) · [Daily use and upgrades](daily-use-and-upgrades.md)
+[Set up Claude Desktop](setup-claude-desktop.md) · [Daily use and upgrades](daily-use-and-upgrades.md) · [Code permissions](#local-approvals-in-code)
 
 ## Check the local gateway first
 
@@ -37,6 +37,7 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | Connection refused | Start the gateway. Check the address in Claude Desktop and remove any trailing `/v1`. |
 | expected a gateway model route referencing an Anthropic model | For **Claude-Gateway**, check the generated list and aliases in [Desktop settings]. For the legacy **OpenRouter-Free** profile, enable **Model discovery** and clear **Model list**. |
 | 400 or unknown route | Check the model list. Try a new chat without attachments or tools. Some tool formats are unsupported. |
+| 400 with “OpenAI Responses does not support stop sequences” | The gateway rejected a request with custom stop sequences before sending it to OpenAI. If this happens during Claude Auto review, select **Manual** in Code and check [Local approvals]. Other 400 responses can have different causes. |
 | 401 or 403 | Check the bearer scheme, key status and local address. The gateway rejects requests with a browser Origin header. |
 | 429 · Daily free limit | Wait for the displayed reset or select a paid model manually if you accept the cost. **Blocked locally** means the gateway skipped inference. |
 | 429 · Per-minute limit | Slow down and follow the upstream retry interval. |
@@ -45,19 +46,50 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running. For **Claude-Gateway**, quit Claude and wait for **Models synced** before reopening. Check for a custom list warning. Legacy **OpenRouter-Free** uses discovery with an empty list. Removed models cannot receive requests. |
 | Missing Effort in Code | Select a compatible model such as Sol, click its name again and choose **Effort**. Free with Sonnet 4.5 has no effort levels in Code. In **Models → Edit**, choose **Follow Claude Desktop** to pass that selection through. See [Desktop settings]. |
-| No approval question in Code | Check **Local approvals → Global default**. If offered, click **Repair global approvals**. Start a new local Code session in Manual, Accept edits or Auto and send a normal message. A saved or disabled folder skips the question. The picker needs working user hooks, a session ID, streaming and `AskUserQuestion`. Use **Set up a project** to choose directly. See [Local approvals]. |
-| “A hook gave no usable answer” on Windows | Desktop may be unable to start Node under `AppData`, even through a launcher link. Keep the gateway outside `AppData`. In **Local approvals**, use **Repair global approvals** and **Reinstall hook** for any independent project marked for repair. Start a new Code session. Other installed hooks can also produce this notice. |
-| Manual still asks about a command | Check the project’s active mode and approval history. If a command falls outside the rules, Claude decides whether to ask. A PowerShell script that reads Windows event logs is one example. Choosing **Follow global** applies the global rules to the project. |
-| Hook failed with `ENOENT` for `node.exe` | Repair global approvals and reinstall any affected independent project hooks in the Dashboard. Start a new Code session to load the updated executable path. |
-| A local allow still needs review | In Accept edits and Auto, Claude still decides whether the action can run. Choose Manual for automatic local approvals. Claude can enforce stricter rules in any mode. |
 | Price refresh disabled | Only added OpenRouter models support price refresh. Wait for catalog loading or list updates to finish. Price refresh works with model settings locked. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
 | Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
 
+## Local approvals in Code
+
+**No project question.** Open **Local approvals** in the dashboard and click **View approval settings** if shown. Confirm the global default is on. Under **Project settings**, check the full folder path. A saved or disabled folder skips the question. Use **Approval mode** to change a saved choice or **Enable approvals** to resume a disabled project.
+
+For an unconfigured folder, open a new local Code session in **Manual**, **Accept edits** or **Auto** and send a normal message through this gateway. The question needs the user hooks, a matching session ID, streaming and `AskUserQuestion`. You can choose directly with **Set up a project**. See [Local approvals] for setup and mode differences.
+
+### Why Manual still prompts
+
+A project question chooses rules for the folder. A tool prompt asks about one action. Locate the folder’s **Active** badge, then match the time and tool under **Approval history**. You can check these rows without turning on Debug.
+
+| What you see | What happened and what to check |
+| --- | --- |
+| **Ask me** with **Category rule** | The gateway requested confirmation. Review the category under **Advanced rules**. A sensitive keyword can trigger this even if it appears in a filter that hides passwords. |
+| **Ask me** with **Outside automatic approval scope** | A broad category setting cannot automatically approve this command or path. Inspect the action in Code. |
+| **Let Claude decide** with **No matching rule** | The gateway could not classify the action. Claude applies its own permissions. An unfamiliar PowerShell script can take this path. |
+| **Let Claude decide** after a local allow | Check the current session’s permission selector. Accept edits and Auto keep Claude’s checks. Use Manual for gateway approvals. |
+| **Allow automatically** but Code still prompts | Check that the prompt is for the same action. Claude can enforce a matching ask or deny rule even after a local allow. [[S1]] |
+| No matching row | Check the selected project, its active mode, the session folder and any hook notice. Only eligible tool checks appear. History keeps the latest 200 entries across projects. |
+| No **Save as rule** button | Only eligible file and task entries support saved decisions. An existing permission prompt must be answered in Code. |
+
+For example, two requests to read Windows event logs can produce different scripts. A filter containing the word `password` can trigger **Ask me**. A different script without that keyword can fall through to **Let Claude decide**. Both can prompt in Manual. Switching to Autonomous does not grant blanket access to PowerShell.
+
+### Repair hooks on Windows
+
+If Code reports “A hook gave no usable answer” or `ENOENT` for `node.exe`, packaged Desktop may be unable to launch Node under `AppData`, even through an installation link. Other hooks can also produce the notice.
+
+1. Keep the gateway in a trusted directory outside `AppData`. When moving an existing installation, follow [upgrade instructions] first.
+2. In **Local approvals**, click **Repair global approvals** if offered. Under **Project settings**, use **Reinstall hook** for each independent project marked for repair. Leave your project modes in place.
+3. Open a **new** local Code session. Check for a project question in an unconfigured folder or a fresh **Approval history** entry in a configured one.
+
+When needed, the gateway verifies and shares one local Node copy at `logs/approval-node.local.exe`. Keep it during log cleanup. If repair is unavailable, check that Claude’s settings are readable, valid and permit hooks. Respect managed restrictions.
+
+## Reporting a problem
+
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
 [Local approvals]: daily-use-and-upgrades.md#local-approvals "Choose a local approval mode"
+[upgrade instructions]: daily-use-and-upgrades.md#stop-upgrade-or-roll-back "Move or upgrade the gateway safely"
 [multi-provider recovery]: multi-provider.md#recovery "Refresh credentials and restore a working profile"
 [Desktop settings]: multi-provider.md#change-effort-in-claude-desktop "Manage the model list and choose reasoning effort"
 [OpenAI replacement table]: multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
+[S1]: https://code.claude.com/docs/en/permissions#precedence-among-rules-hooks-and-mods "Claude Code permission precedence"

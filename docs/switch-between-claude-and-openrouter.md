@@ -15,7 +15,8 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 2. Choose **Claude.ai** or the standard account sign-in option. Sign in with the account that holds your subscription. Allow the browser to reopen Claude Desktop if prompted. [[S1]]
 3. Verify the account, workspace and plan. Select **New** and check the model picker. If **Gateway** still appears, see [Troubleshooting](#troubleshooting).
 4. For an extra check, leave the gateway running and note the latest request time on the [dashboard]. Send a short message in a new chat. When the reply finishes, refresh the dashboard. If the gateway was otherwise idle, there should be no matching entry. Use the account and model as your primary checks.
-5. If you are done with the gateway, wait for pending requests to finish and select **Stop gateway** on the dashboard. Switching does not reset your subscription quota early.
+5. If you use [Local approvals], review them before stopping the gateway. Local Code hooks and the shared Manual default can remain in Claude user settings across sign-in changes. Keep the gateway running for checks or turn off global approvals and disable independent project hooks. Use **Clear default** separately if you also want to remove the shared Manual setting.
+6. When you are done with the gateway, wait for pending requests to finish and select **Stop gateway** on the dashboard. Switching does not reset your subscription quota early.
 
 ## Switch to OpenRouter
 
@@ -32,6 +33,7 @@ These instructions assume Claude Desktop on Windows and a saved `OpenRouter-Free
 - **Connection failure or missing key** — Check the dashboard and port, then review **Gateway → Setup**. Enter keys only in a trusted configuration window. Avoid exporting or committing configurations containing keys. [[S2]]
 - **Unclear quota usage** — The dashboard covers only requests through this gateway. Compare timestamps, models and costs in the [OpenRouter logs]. Check subscription usage in your Claude account.
 
+[Local approvals]: daily-use-and-upgrades.md#local-approvals "Manage shared and independent Code hooks"
 [dashboard]: http://127.0.0.1:38681/dashboard "Local request dashboard"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"

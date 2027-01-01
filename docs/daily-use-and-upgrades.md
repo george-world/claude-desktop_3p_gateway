@@ -38,7 +38,7 @@ The dashboard opens on **Gateway** with process controls and connection status. 
 
 In multi-provider mode, choose **Models → Unlock model settings** to add, remove, reorder or edit entries and change the default. Access lasts until the management session expires, for up to 30 minutes. Reloading or restarting the gateway locks the list again. You can refresh public prices without unlocking.
 
-Use **Providers & costs → Check access**, gateway controls and **Debug** directly. When needed, Windows verifies that the browser and gateway share the same account and sign-in session. These actions keep the model list locked until you explicitly unlock it.
+Use **Providers & costs → Check access**, gateway controls, **Local approvals** and **Debug** directly. When needed, Windows verifies that the browser and gateway share the same account and sign-in session. These actions keep the model list locked until you explicitly unlock it.
 
 Open the [dashboard]. It checks local data every two seconds while visible and stops polling in the background. Pausing statistics freezes local totals and history while the model list, quota and countdown continue to update. Filters and pagination affect only the history table.
 
@@ -100,33 +100,56 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Local approvals
 
-**Set up once.** Open **Local approvals** and compare the three modes. **Development** is preselected. Click **Enable global approvals** and review the scope. This adds entries to the current user's Claude settings. Local Desktop and CLI sessions can share these settings. Review any trust prompts yourself. [[S9]]
+Use this feature in trusted **local Code** projects. The gateway checks supported tool calls with local rules. Choosing a model or changing its reasoning effort leaves these settings alone.
 
-**Make Manual the default.** Under **New Code sessions**, click **Set to Manual** and confirm. This sets `permissions.defaultMode` to `default` in the shared Claude user settings. It leaves existing sessions, individual project choices and the gateway's global mode unchanged. Check the permission selector before sending the first message, especially in a folder with a remembered choice. **Clear default** removes the Manual setting and lets Claude choose again. It does not restore an older value. [[S9]]
+#### Set up a project
 
-1. Open a folder in a new local Claude Desktop **Code** session and send your first message. Choose **Manual** for automatic local approvals. **Accept edits** and **Auto** can also show the question. In those modes local rules can ask or deny, and Claude checks actions the gateway allows.
-2. If the folder has no setting, a compatible client presents the choice in the conversation. Pick **Follow global** to use today's default and future changes, or choose a fixed mode for the folder. Both choices are saved. Skipping grants nothing. The picker uses Code's `AskUserQuestion` interaction and adds no model call. Your original task still uses your selected model. [[S10]]
-3. **Project settings** shows the saved choice and the active mode. Use **Set up a project** to choose in advance or if the client cannot display the question. Change the project mode at any time in this panel. Changing a mode applies to the next eligible tool action. A previously opened prompt still needs an answer in Code.
+1. Open **Local approvals** in the dashboard. Click **View approval settings** if shown. On Windows, use the same account and sign-in session as the gateway.
+2. Under **Global default**, review the modes below. **Development** is preselected. Click **Enable global approvals** and confirm. This installs hooks in the current user's Claude settings. Existing projects keep their choices. [[S7]]
+3. For automatic local approvals, use **Manual** in Code. To make it the shared default for new local Desktop and CLI sessions, click **New Code sessions → Set to Manual** and confirm. Check the permission selector before your first message. [[S9]]
+4. Open a trusted project folder in a **new** local Code session. Send a normal message. In an unconfigured folder, choose **Follow global** or a fixed mode in the conversation. Skipping leaves the folder unconfigured, so another session can ask again. The question uses `AskUserQuestion` and adds no model call. The task itself still uses your selected model. [[S10]]
+5. Return to **Project settings**, select the folder by its full path and check **Active · Development** or the mode you chose. To change it later, use the **Approval mode** dropdown in the dashboard. The change applies to the next eligible tool call. Answer an already open prompt in Code.
 
-**Only one folder.** With global approvals off, click **Add project**, choose a trusted folder, review its mode and click **Enable approvals**. This installs an independent `PreToolUse` hook in the folder's `.claude/settings.local.json`. Start a new Code session after installation. Existing independent projects keep their settings. Projects saved before modes were available use **Cautious**. [[S7]]
+**Try a read-only check.** In a project containing a public `README.md`, ask Code to use its Read tool to summarize the file. With Manual, Development and the default rules, look for **Read** and **Allow automatically** in **Approval history**. The file content may reach your selected provider. If the row is missing or Code still prompts, see [Troubleshoot approvals].
 
-**Advanced rules** override categories. **Approval history** records checks before execution. Daily totals count the local day's allowed, asked and blocked actions even after entries roll out of history. Claude can apply stricter rules. [[S8]]
+#### Choose which settings apply
+
+| Setting | What it changes |
+| --- | --- |
+| **New Code sessions** | **Set to Manual** writes `permissions.defaultMode` as `default` in Claude user settings. Running sessions keep their current mode. **Clear default** removes this setting without restoring a previous value. |
+| **Global default** | **Save global mode** changes the policy for folders set to **Follow global**. Choose a mode for each new folder before the gateway starts approving actions there. |
+| **Project settings → Approval mode** | **Follow global** tracks future changes. A fixed **Cautious**, **Development** or **Autonomous** choice keeps that mode when the default changes. Saved rules stay in place. |
+
+With global approvals on, use **Set up a project → Save project mode** to skip the in-chat question for a folder. Its choice lives in the gateway and the folder stays untouched. With global approvals off, use **Add project**, select a trusted folder, then choose a mode and click **Enable approvals**. This installs a project hook in `.claude/settings.local.json`. Open a new Code session. Older projects without a saved mode start in **Cautious**.
+
+**Accept edits** and **Auto** can also show the project question. In those modes the gateway can request confirmation or block an action. A local allow goes back to Claude for permission checks. Only **Manual** receives automatic gateway approvals. Claude can still enforce stricter rules. [[S8]]
+
+#### Compare the modes
+
+These are the default outcomes for supported actions in Manual. **Advanced rules** can change category decisions. A matching block takes priority.
 
 | Action | Cautious | Development | Autonomous |
 | --- | --- | --- | --- |
-| Ordinary source files and Markdown | Allow | Allow | Allow |
+| Read or edit ordinary project source files and Markdown | Allow | Allow | Allow |
 | Ordinary project data, configuration and script files | Ask | Allow | Allow |
 | Supported searches, directory creation and moves without overwriting | Claude decides | Allow | Allow |
 | Local Git inspection, staging named ordinary files and a simple commit with a message | Claude decides | Allow | Allow |
 | Recognized project tasks | Confirm exact command | Confirm task | Allow |
 | Searches and public HTTPS pages through web tools | Ask | Allow | Allow |
-| Recognized local dependency installs | Ask | Ask | Allow |
+| Install a named dependency with a supported package manager | Ask | Ask | Allow |
 | Clean ignored build output | Ask | Allow | Allow |
 | Remove up to three recoverable Git files | Ask | Ask | Allow |
 | Push, bulk deletion, sensitive files and outside paths | Ask | Ask | Ask |
+| Unrecognized shell command without a risk indicator | Claude decides | Claude decides | Claude decides |
 | Clear signs of outgoing credentials | Block | Block | Block |
 
-**Save a decision.** After reviewing the scripts behind `npm test`, find its row in **Approval history**, click **Save as rule**, choose the decision and duration, then confirm. The rule applies to future matches. An open prompt still needs your answer in Code. Use **Trust manager** to check the scope, view expiry or revoke a rule.
+**Limits.** A script that reads Windows event logs can still require confirmation, even in Autonomous. The gateway recognizes specific command forms and checks for risk indicators. It cannot establish the safety of an arbitrary script from a description such as “read only.” Cleanup covers only Git-ignored `dist`, `build`, `coverage` or `out` directories with no tracked entries and additional file checks. Small file deletions require a byte-for-byte match to the Git index.
+
+#### Review decisions and save rules
+
+**Approval history** shows the gateway’s decision before execution. It retains the latest 200 checks across all projects and shows the selected project's rows. **Today** counts local-day allows, requests for confirmation and blocks even after rows roll out. **Let Claude decide** entries are excluded from these counts. **Clear project history** clears this project's rows and totals while preserving its rules.
+
+**Save as rule** appears for eligible file and task entries. For example, review the scripts behind `npm test`, find its entry in **Approval history**, select **Save as rule**, choose a decision and duration, then confirm. Check or revoke the rule under **Trust manager**. General shell scripts have no save button.
 
 | Duration | Scope |
 | --- | --- |
@@ -137,9 +160,11 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 A file rule covers one tool and relative path. A task rule covers one project and shell. In Development and Autonomous, `npm test` and `npm run test` share a rule and accept literal file arguments such as `npm test -- test/example.test.mjs`. The gateway also recognizes `npm run build`, `npm run lint`, `npm run format` and `node --test`. Changing a relevant script, its pre/post scripts or dependency declarations invalidates saved trust. Changing the package version alone keeps it. Cautious pins the full manifest and limits commands to the original exact test and build forms. Review changes to scripts and installed code independently.
 
-**Limits.** A matching block takes priority. The gateway checks literal commands, rejects chains for automatic approval and leaves unknown operations to Claude. Generated cleanup is limited to Git-ignored `dist`, `build`, `coverage` or `out` directories with no tracked entries and additional file checks. Small deletions require a byte-for-byte match to the Git index. A missing Git check means manual review. The gateway uses local checks without a second model. Your normal requests keep using the model you chose. Native Auto mode operates separately.
+#### Pause or remove approvals
 
-**Disable** stops decisions for the selected folder and clears its one-use and session rules. A disabled folder stays off and will not prompt again. **Remove project** discards its rules and history, so a new session can ask again. **Turn off global approvals** removes the user hooks and pauses all projects using those hooks, including fixed modes. Independent projects keep their fixed mode unless you switch them to **Follow global**. All folders following the global default pause when it is turned off. Restarting the gateway clears temporary rules. Start a new Code session after installing or removing hooks. For older project hooks, disable and enable once to include native Grep and Glob checks.
+- **Disable** stops checks for the selected folder. Its choice is saved and Code skips the setup question. Disable first, then choose **Remove project** to discard its rules and history. With global approvals on, a new session can then ask again.
+- **Turn off global approvals** removes the shared hooks and pauses all folders using them, including those with fixed modes. An independently installed project hook keeps working with a fixed mode. All **Follow global** projects pause. The shared Manual default remains until you clear it separately.
+- Disabling or pausing a project clears its one-use and session rules. Restarting the gateway clears all temporary rules. Open a new Code session after installing or removing hooks. For older independent hooks without Grep and Glob, disable and enable that project once.
 
 ### Read request statistics
 
@@ -210,8 +235,8 @@ Records can include timestamps, request and generation IDs, route and model name
 
 ## Stop, upgrade or roll back
 
-- Before moving an installation or changing its Node executable, turn off global approvals and disable independent project approvals. The hook uses absolute paths. Re-enable in the destination installation after reviewing the rules. Keep `config/approvals.local.json` private and never copy the running gateway's `logs/approval-channel.local.json`.
-
+- Before moving the gateway or changing the Node installation, turn off global approvals and disable independent project hooks. Hooks store absolute paths. Keep `config/approvals.local.json` private. Review saved paths and rules before re-enabling in the new location.
+- For an in-place upgrade, check **Local approvals** for **Needs attention**. Follow [Windows hook repair] when prompted. On Windows, keep the gateway outside `AppData`. Preserve `logs/approval-node.local.exe` during routine log cleanup. Let the gateway create its own copy when needed in a new installation. Never transfer the running gateway's `logs/approval-channel.local.json`.
 - Wait for chats to finish and choose **Stop gateway** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
 - To roll back, stop the new version, start the old one and restore its listening address in Claude Desktop.
@@ -219,12 +244,14 @@ Records can include timestamps, request and generation IDs, route and model name
 
 ## Data flow and charges
 
-Claude Desktop sends requests to the local HTTP loopback port. The gateway serves `GET /v1/models` and `POST /v1/messages` and forwards each message over HTTPS to its selected provider. Legacy mode uses the key supplied by Desktop. Multi-provider mode uses the gateway's environment. The gateway keeps keys out of source files and omits request bodies from logs.
+Claude Desktop sends requests to the local HTTP loopback port. The gateway serves `GET /v1/models` and routes supported `POST /v1/messages` requests to the selected provider over HTTPS. The local project question and rule checks run without provider calls. Normal requests can include commands, files and tool results. Legacy mode uses the key supplied by Desktop. Multi-provider mode uses the gateway's environment. Ordinary request logs omit message bodies. Optional Debug recordings may contain them.
 
 The free alias always routes to `openrouter/free`. Only manually added aliases can select other models. The gateway omits fallback lists. Transfer your private `config/models.local.json` for legacy mode or follow [multi-provider setup] for new installations, migration and rollback. Free quotas and availability can change. Check the [OpenRouter logs] and each direct provider's usage records for charges.
 
 Full MCP workflows, server-side tools, native Auto mode and token-counting endpoints remain unverified. See the [security guide](../SECURITY.md).
 
+[Troubleshoot approvals]: troubleshooting.md#local-approvals-in-code "Find out why a tool needs permission"
+[Windows hook repair]: troubleshooting.md#repair-hooks-on-windows "Repair missing or outdated Windows hook launchers"
 [multi-provider setup]: multi-provider.md "Set up, migrate and recover a multi-provider gateway"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter logs]: https://openrouter.ai/logs "OpenRouter Logs"

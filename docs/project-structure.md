@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Claude Desktop sends Messages requests to a Node.js gateway on IPv4 loopback. The gateway resolves each alias to a provider and model, forwards the request and serves a local dashboard. The initial default is `openrouter/free`. A confirmed default change can route new chats and background checks to a paid model. See [Multi-provider setup] for OpenAI and DeepSeek.
+Claude Desktop sends Messages requests to a Node.js gateway on IPv4 loopback. The gateway serves a local dashboard and resolves model aliases for inference. With global approvals enabled, it can answer an eligible project setup turn locally. The initial model default is `openrouter/free`. A confirmed default change can route new chats and background checks to a paid model. See [Multi-provider setup] for OpenAI and DeepSeek.
 
 Use Node.js 24 or later. The gateway and dashboard have no third-party runtime dependencies or frontend build step. The Windows launcher uses Windows Script Host and VBScript. Building the ZIP requires PowerShell 7. See [platform requirements] for the Windows-only integrations.
 
@@ -46,6 +46,7 @@ claude-desktop_3p_gateway/
 │   ├── debug.key *                       Legacy Debug key
 │   ├── approval-channel.local.json *     Per-run hook port and secret
 │   ├── approval-history.local.json *     Private decision summaries
+│   ├── approval-node.local.exe *         Shared hook runtime on affected Windows installations
 │   └── free-quota.json *                 Latest saved daily quota snapshot
 ├── scripts/
 │   ├── check-providers.mjs               Optional live checks
@@ -58,7 +59,7 @@ claude-desktop_3p_gateway/
 │   ├── approvals.mjs                     Approval management and history
 │   ├── approval-policy.mjs               Project scope and tool decisions
 │   ├── approval-commands.mjs             Literal commands and Git recovery checks
-│   ├── approval-settings.mjs             Merge and remove user and project hooks
+│   ├── approval-settings.mjs             Claude hooks, launcher and permission default
 │   ├── approval-channel.mjs              Authenticated loopback messages
 │   ├── approval-hook.mjs                 Local Claude Code hook entry point
 │   ├── approval-picker.mjs               Session-bound project questions
@@ -127,14 +128,14 @@ claude-desktop_3p_gateway/
 | `config/port.local.json` | No | No | Yes | Optional on the same host. Verify the resulting address |
 | `config/desktop.local.json` | No | No | Yes | Reuse only if the selected folder is still correct |
 | `config/approvals.local.json` | No | No | Yes | Disable local approvals before moving the installation. Review paths and permissions before re-enabling. |
-| `logs/` | No | No | Yes | Archive privately if history matters |
+| `logs/` | No | No | Yes | Keep any history you need private. Leave the channel file and Windows hook runtime behind. |
 | `dist/` | No | No | Yes | Rebuild as needed |
 
 Stop the old gateway before copying state. Keep the previous directory intact for rollback. Claude Desktop manages its own profiles and credentials outside this tree. See [upgrade instructions].
 
 ## Architecture overview
 
-The arrows show calls and data access. Both clients use the same listener. The browser talks to the gateway for prices and catalog data, so it never needs the inference key.
+Desktop, the dashboard and local Code hooks use the same loopback listener. The browser requests prices and catalog data through the gateway, so it never needs the inference key.
 
 ```mermaid
 flowchart TD
@@ -143,6 +144,12 @@ flowchart TD
     N[npm start] --> B
     C[Claude Desktop] -->|Messages and discovery| B
     A[Dashboard app.js] -->|Local HTTP| B
+    C -->|Code events| HOK[approval-hook.mjs]
+    HOK -->|Authenticated local request| B
+    B --> AP[approvals.mjs]
+    AP --> POL[Local rules and history]
+    AP --> PICK[Project question]
+    AP --> SET[Claude settings and hook launcher]
     A --> I[i18n.js]
     I --> L[English and Chinese dictionaries]
     B --> P[ports.mjs]
@@ -172,7 +179,7 @@ flowchart TD
 | [approvals.mjs] | `createApprovals` | Manage per-project rules, optimistic revisions, authenticated decisions and history. |
 | [approval-policy.mjs] | `inspectAction`, `taskFingerprint` | Check the working directory, paths, individual rules and manifest changes. |
 | [approval-commands.mjs] | `words`, `localCommand` | Check literal command forms. Use read-only Git queries to verify ignored build output and unchanged tracked files. |
-| [approval-settings.mjs] | `projectHook`, `updateProjectHook`, `userHooks`, `updateUserHooks` | Edit only the owned entries in user or project settings. |
+| [approval-settings.mjs] | `projectHook`, `userHooks`, `hookStatus`, `updateCodeDefault` | Manage the hook launcher, merge owned hook entries and update the shared permission default on request. |
 | [approval-picker.mjs] | `approvalPicker`, `pickerStream`, `withoutPicker` | Bind a choice to a Code session and remove the local exchange from upstream requests. |
 | [approval-hook.mjs] and [approval-channel.mjs] | `consult`, `startChannel` | Connect a local tool event to the running gateway. [seal.mjs] also supplies the authenticated encryption used for Debug. |
 | [debug.mjs] and [debug-log.mjs] | `createDebug`, `debugLog` | Control capture, mask bodies and rotate encrypted records. |
@@ -185,17 +192,29 @@ The bridge accepts an injected upstream function. Tests exercise real loopback H
 
 ### Local permission checks
 
-The [approval panel] opens a verified management session on demand. Independent projects store a hook reference in `.claude/settings.local.json`. Global setup instead installs three entries in the current Claude user directory's `settings.json`. The directory comes from `CLAUDE_CONFIG_DIR` or `~/.claude`. The Dashboard cannot choose a different user settings file. A global project choice requires no writes to the project. See [Local approvals] for user-facing behavior.
+The [approval panel] requests a verified management session on demand. See [Local approvals] for setup. Three settings have separate lifetimes.
 
-On `UserPromptSubmit` in Manual, Accept edits or Auto, the hook forwards session metadata only. A new folder can receive a local streamed `AskUserQuestion` when the client includes that tool and a matching `x-claude-code-session-id`. The picker ignores trailing Desktop system messages when finding the current turn. A tool result cannot start a question. The first eligible request must arrive within two minutes of the prompt. An authenticated `PostToolUse` event for that exact question and folder can save the selection within 30 minutes. The bounded in-memory map holds up to 256 sessions. An ordinary model response cannot set a mode.
+| Setting | Location | Effect |
+| --- | --- | --- |
+| Claude permission default | `permissions.defaultMode` in the Claude user's `settings.json` | `codeDefault` can set Manual (`default`) or clear it. Existing sessions report their own mode on each event. |
+| Global policy | `config/approvals.local.json` and three user hooks | `UserPromptSubmit`, `PostToolUse` and `PreToolUse` support the project question and checks. The user directory comes from `CLAUDE_CONFIG_DIR` or `~/.claude`. |
+| Project choice | Project entry in `config/approvals.local.json` | A project with `via: "global"` uses the shared hooks. An independent project owns a `PreToolUse` entry in its `.claude/settings.local.json`. A global choice leaves the project files alone. |
 
-`PreToolUse` checks the project and the session's starting folder. An independent project always uses its own hook. A disabled project stays disabled. Only Manual receives an `allow`. Accept edits and Auto preserve local `ask` and `deny` decisions and defer allowed actions to Claude. Command hooks use the resolved Node executable. A matching hook with the previous launcher link appears as incomplete until repaired.
+**First message.** For Manual, Accept edits or Auto, the user hook sends the session ID, folder, working directory and permission mode. It omits the prompt. A new eligible folder can receive a streamed `AskUserQuestion` on a matching `x-claude-code-session-id`. The request must offer that tool and permit automatic tool selection. The bridge skips subagent requests. The picker ignores trailing Desktop system messages, including effort settings. A tool result cannot start a question.
 
-Global activation or the first independent project starts an authenticated channel on the existing listener. Each launch generates a separate key and records the current port in `logs/approval-channel.local.json`. A reply is bound to the request nonce. The tool hook asks for confirmation if the gateway is unreachable or the reply cannot be authenticated. Unmatched actions defer to Claude. The hook endpoint bypasses inference and Debug. The local question on the Messages endpoint does not count as inference and may appear in Debug. The last active source releases the channel when disabled.
+Only an authenticated `PostToolUse` for the same session, folder, question and tool call can save an offered choice. Ordinary replies cannot grant permissions. The bridge strips the local question and answer blocks from later upstream requests. The initial question skips inference, quota checks and request history. Debug can capture the Messages exchange. Hook traffic stays outside Debug.
 
-Project rules and pinned manifest fingerprints live in `config/approvals.local.json`. The public dashboard snapshot includes a change counter. Only authenticated requests receive projects, rules and approval history. Policy changes require the current revision, while history updates preserve drafts. The history stores the tool, timestamp, category, decision, reason, project identifier and eligible target metadata. Sensitive paths, general shell text, URLs, file contents and transcripts are excluded.
+**Tool check.** An independent folder uses its own hook even while global approvals are enabled. A disabled folder stays disabled. A fixed independent mode keeps working when global approvals are off. All shared projects and all projects set to `follow` pause. `effectiveMode` is `null` when paused, disabled or unavailable.
 
-Settings version 3 stores the global default and project choices. Versions 1 and 2 load with global approvals off and preserve independent settings. Older entries without modes use `cautious`. Global projects record `via: "global"` and choose `follow` or one fixed mode. `effectiveMode` reports the active mode or `null` when paused, disabled or unavailable. The `remember` command supports scopes `once`, `session`, `day` and `project`. The first two are memory only, and `day` stores a fixed expiration. The approval service omits raw Code session IDs from its files and dashboard responses. Category and target blocks take precedence. Other matching decisions use the shortest applicable duration. Expired grants, consumed one-use grants and the local date rollover update the snapshot.
+The gateway checks eligible tools against local rules without calling a model. The hook sends `allow`, `ask` or `deny` when a rule decides the action. Only Manual can receive `allow`. Accept edits and Auto preserve `ask` and `deny` and return otherwise allowed actions to Claude. Unmatched commands also defer to Claude unless a risk check applies. The internal `inherit` result becomes the empty JSON object `{}`.
+
+**Launcher and transport.** Hooks invoke Node directly with an argument list. When the resolved Windows executable is under `AppData` and the gateway log directory is outside it, enabling or repairing hooks creates or verifies one shared copy. An exact match for a previous launcher can be repaired without replacing unrelated hooks. Status checks never install a runtime.
+
+Global activation or the first enabled independent hook starts an authenticated channel on the existing listener. Each channel gets a fresh key and binds replies to request nonces. A running tool hook asks for confirmation on communication or authentication failure. If the hook cannot launch, Claude applies its own permissions. The channel stays available for paused independent hooks until no enabled source needs it.
+
+**Persistence.** Settings version 3 stores the global configuration and project choices. Versions 1 and 2 load with global approvals off and preserve independent settings. Older entries without modes use `cautious`. A public change counter lets the dashboard refresh. The authenticated snapshot carries project details, rules, history and an edit revision. New history rows preserve drafts.
+
+The `remember` action supports `once`, `session`, `day` and `project`. The first two live only in memory. A day rule stores a 24-hour expiration. Category and target blocks take precedence. Other matching decisions use the shortest applicable duration. The approval service keeps raw Code session IDs out of its files and dashboard responses.
 
 ## Dashboard
 
@@ -217,7 +236,7 @@ flowchart TD
 
 The one-second clock updates locally. A paused view keeps its history while quota and service status continue to update. With an unchanged snapshot, a UTC day change or an expired rolling-hour entry can still require a redraw. Active requests disable conditional caching.
 
-[providers.js] manages tab-local access and provider totals. [debug.js] fetches summaries and loads bodies on demand. Usage counts retained requests by UTC start date. History shows local timestamps. Pausing freezes totals and history while the OpenRouter countdown continues. Multi-provider installations without an OpenRouter key hide the quota card.
+[providers.js] manages tab-local access and provider totals. The [approval panel] displays the saved mode, active policy and local-day decision counts for a selected folder. [debug.js] fetches summaries and loads bodies on demand. Usage counts retained requests by UTC start date. History shows local timestamps. Pausing freezes totals and history while the OpenRouter countdown continues. Multi-provider installations without an OpenRouter key hide the quota card.
 
 Language preference, cached prices and the model-change reminder live in browser storage for the dashboard origin. A different port can have different preferences. Price refresh keeps prior quotes on failure and saves a completed batch together.
 
@@ -230,6 +249,7 @@ Language preference, cached prices and the model-change reminder live in browser
 | `config/models.local.json` | Gateway writes an array of concrete model IDs after a menu edit | Add or remove models on the dashboard. Restart Claude Desktop to reload discovery. |
 | `config/port.local.json` | Listener writes an object with `port` | Let startup select the port. A remembered port is a preference. Another process can claim it. |
 | `config/desktop.local.json` | Windows folder picker saves an object with `library` | Choose a folder or reset to automatic detection in Connection settings. |
+| `config/approvals.local.json` | Version 3 policy with global enablement, mode, question language, project rules and persistent decisions | Use **Local approvals**. The gateway determines the Claude user settings path from its environment. |
 
 The gateway reads `routes.local.json` first. Only an absent file allows fallback to `models.local.json`. A damaged multi-provider file locks inference. Setup imports the legacy menu once and preserves the original for rollback. Menu edits use a revision to reject stale tabs and replace the file before publishing new IDs. A fixed `inferenceModels` list in Claude Desktop overrides discovery.
 
@@ -237,10 +257,13 @@ On Windows, automatic detection checks local, roaming and packaged app locations
 
 ## Runtime data
 
-- `requests.jsonl` stores one JSON object per completed or rejected Messages request. Records may include time, route, resolved model, IDs, status, timing, token counts, cost and limit category. `unknown` means the upstream model could not be resolved. `not-sent` identifies a local rejection.
+- `requests.jsonl` stores one JSON object per completed or rejected inference request, excluding the local approval question. Records may include time, route, resolved model, IDs, status, timing, token counts, cost and limit category. `unknown` means the upstream model could not be resolved. `not-sent` identifies a local rejection.
 - `previous.jsonl` holds the prior rotation. The monitor counts bytes, skips malformed rows on load and separates a truncated tail from the next append. The two history files share a 512 KiB budget. Daily statistics cover retained records only.
 - `debug.jsonl` and `debug.previous.jsonl` hold encrypted summaries and bodies with a separate 4 MiB budget. Legacy mode uses a Windows DPAPI-protected `debug.key`. Multi-provider mode derives the key from the local gateway token.
 - `free-quota.json` holds `limit`, `used`, `remaining` and `at`. The timestamp is the lookup start in Unix milliseconds. This separate file is outside the history budget. A saved zero triggers verification before blocking a new credential.
+- `approval-history.local.json` holds plaintext summaries and local-day totals. A row includes the project ID, timestamp, tool, category, decision and reason. Eligible entries can also contain relative filenames, tasks and manifest fingerprints. The gateway omits general shell text, prompts and file contents from this history.
+- `approval-channel.local.json` stores the active port and the per-channel secret. It is removed on normal channel shutdown. Keep it private.
+- `approval-node.local.exe` is the optional Windows runtime shared by the hooks. The gateway compares its SHA-256 digest with that of the resolved Node executable and caches verification until the file metadata changes. Keep it out of log rotation and release archives.
 - Active requests, the catalog cache and per-credential quota state live in memory. A restart resets them. Dashboard polling reads local snapshots and never starts a quota lookup.
 
 See [request history] for log fields, retention and the PowerShell viewer.
@@ -309,15 +332,15 @@ Use the actual `http://127.0.0.1:<port>` shown in the dashboard. The following p
 | Method | Path | Purpose and contract |
 | --- | --- | --- |
 | GET | `/v1/models` | Return local discovery records, default first |
-| POST | `/v1/messages` | Validate bearer key format and the selected alias, then forward supported fields |
+| POST | `/v1/messages` | Validate credentials, route and tools. Offer a local project question when eligible, otherwise prepare the selected provider request. |
 | GET | `/dashboard` | Serve the management page. Scripts, CSS and dictionaries use the static asset allowlist |
-| GET | `/dashboard/data` | Read service, menu, quota, Debug state and request history. A matching `If-None-Match` can return 304 |
+| GET | `/dashboard/data` | Read service, menu, quota, Debug state, request history and the `approvalVersion` counter. A matching `If-None-Match` can return 304. |
 | GET | `/dashboard/models` | Retrieve the cached public catalog for the add dialog |
 | GET | `/dashboard/price?model={id}` | Fetch one saved ID directly, bypassing the catalog cache |
 | POST | `/dashboard/model` | Send revision, model, provider and action. Confirm `add`, `replace`, `default` and `definition`. Other actions are `remove`, `up` and `down`. |
 | POST | `/dashboard/unlock` | Verify the local Windows account and session for the current instance |
-| POST | `/dashboard/approvals` | Requires a session in both modes. Read with `list` or open the Windows picker with `choose`. Mutations require `confirmed: true` and `revision`. Use `global` to set or disable the default or use `add`, `enable`, `disable`, `remove`, `rules`, `remember`, `forget` or `clear`. |
-| POST | `/hooks/pre-tool-use` | Authenticated hook messages only. Accepts `application/octet-stream` on loopback and rejects browser-originated requests. |
+| POST | `/dashboard/approvals` | A management session is required in both gateway modes. Read with `list` or open the Windows picker with `choose`. Mutations require `confirmed: true` and the current `revision`. See [approval actions]. |
+| POST | `/hooks/pre-tool-use` | Accept authenticated `application/octet-stream` messages from all three local hook events. Reject browser-originated requests. |
 | POST | `/dashboard/pair` | Exchange a one-time code for a management session |
 | POST | `/dashboard/catalog` | Check provider access or refresh a catalog |
 | POST | `/dashboard/debug` | Use `start`, `stop`, `release`, `list`, `read` or `clear`. Start requires `confirmed: true` and `persist: true`. Clear requires confirmation. |
@@ -326,6 +349,17 @@ Use the actual `http://127.0.0.1:<port>` shown in the dashboard. The following p
 | GET | `/dashboard/identity` | Identify the gateway and port for duplicate launch detection |
 
 Multi-provider tabs start with model editing locked. The dashboard requests a management session on demand for protected service, provider, approval and Debug operations. Only the model unlock button enables editing in the tab. A poll carrying an invalid session receives `X-Pair-Required: 1` even on a 304 response. Management writes require same-origin JSON. The tab sends its session in `X-Gateway-Session` for protected operations. Local approvals, Debug and changes to defaults, profiles or bindings require a session in both modes. A stale revision, changed instance or conflicting operation can return 409. Reload current state before resubmitting. Only the service endpoint accepts process commands.
+
+### Approval actions
+
+| Action | Request and effect |
+| --- | --- |
+| `codeDefault` | Send `previous` from the snapshot’s `codeDefault` and `mode` of `default` or `unset`. A stale prior value returns 409. This action leaves gateway policies unchanged. |
+| `global` | Send `enabled`. Enabling or repairing also requires a fixed `mode` and `language` of `en` or `zh-CN`. Disabling removes the user hooks and preserves saved project modes. |
+| `add` | Send `root` to register an inactive independent folder. Include `via: "global"` and `mode` to preselect an active shared project when the global hooks are ready. |
+| `rules` | Send the project ID, full category rules and optionally `mode`. A project can use `follow`, `cautious`, `development` or `autonomous`. |
+| `enable`, `disable`, `remove` | Change the selected project. Disable before removal. Only independent folders require project hook edits. |
+| `remember`, `forget`, `clear` | Save an eligible history decision, remove a rule, or clear the selected project's history and local-day totals. Clearing history preserves rules. |
 
 ### OpenRouter HTTPS
 
@@ -375,7 +409,7 @@ From the project root, run `npm ci --ignore-scripts` after cloning and `npm test
 | Test file | What a failure can indicate |
 | --- | --- |
 | [bridge.test.mjs] | Invalid client input reached the upstream, or JSON/SSE forwarding changed |
-| [approvals.test.mjs] | Scope, permission precedence, authentication, history, hook removal, project isolation or restart behavior changed |
+| [approvals.test.mjs] | Scope, permission precedence, authentication, session questions, shared defaults, Windows launcher repair, history or restart behavior changed |
 | [config.test.mjs] | Profile selection, byte preservation, template safety or Windows launcher arguments changed |
 | [dashboard.test.mjs] | UTC rollover, locale fallback, placeholders, asset content or origin rules changed |
 | [gateway.test.mjs] | Duplicate launch handling, UTF-8 stream parsing, model resolution or privacy checks failed |
@@ -427,7 +461,7 @@ Inspect `$check` for the new files before removing that temporary copy. The repo
 | SSE parsing or cost attribution | [request-log.mjs] | Split frames in [gateway.test.mjs] and cumulative usage in [monitor.test.mjs] |
 | Dashboard layout | [HTML] and [CSS] | Row construction in [app.js], keyboard focus and narrow screens |
 | Dashboard interactions | [app.js] | Local API contracts, both dictionaries and browser checks |
-| Local tool approvals | [approvals.mjs] and [approval-policy.mjs] | [approval panel], [approval-settings.mjs], [approval-channel.mjs], [approvals.test.mjs] and a trusted test project |
+| Local tool approvals | [approvals.mjs] and [approval-policy.mjs] | [approval panel], [approval-picker.mjs], [approval-settings.mjs], [approval-hook.mjs], [approval-channel.mjs] and [approvals.test.mjs] |
 | New language | [i18n.js] and [HTML] | Dictionary, [desktop.mjs] picker labels, service language handling, [dashboard.test.mjs] and the asset steps below |
 | Windows profile sync | [desktop.mjs] | [config.test.mjs], service status labels and [folder selection] |
 | Windows startup | [Windows launcher] and [start-gateway.vbs] | Entry flags in [free-bridge.mjs] and the spaced-path test in [config.test.mjs] |
@@ -444,6 +478,7 @@ These values describe the current implementation. Update this table when changin
 | Local identity probe timeout | 600 ms | [ports.mjs] |
 | Messages body / dashboard write body | 16 MiB / 1 KiB, or 8 KiB for approval management | [free-bridge.mjs] |
 | Hook input / protected envelope / timeouts | 16,777,216 UTF-16 code units / 256 KiB / 3.5 s HTTP, 8 s hook | [approval-hook.mjs], [approval-channel.mjs], [approval-settings.mjs] |
+| Project question | Up to 256 sessions, 2 minutes to offer the question, 30 minutes to answer it | [approval-picker.mjs] |
 | Approval storage | 1 MiB settings file, 100 active individual rules per project, 200 summaries across projects plus local daily totals | [approvals.mjs] |
 | Upstream inference timeout | 300 seconds | [free-bridge.mjs] |
 | Catalog lifetime / catalog or price lookup timeout | 5 minutes / 10 seconds | [free-bridge.mjs] |
@@ -465,6 +500,7 @@ These values describe the current implementation. Update this table when changin
 - [Troubleshooting] covers connection and configuration problems.
 - [Contributing], the [security policy] and the [changelog] cover development, disclosure and release history.
 
+[approval actions]: #approval-actions "Dashboard approval actions and request fields"
 [platform requirements]: daily-use-and-upgrades.md#platform-requirements "Platform requirements"
 [directory tree]: #directory-structure "Directory structure"
 [maintenance guide]: #maintenance-guide "Maintenance guide"

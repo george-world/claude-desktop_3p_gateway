@@ -29,13 +29,15 @@ Other local users and processes can read statistics, model names, local paths an
 
 Enable approvals only for trusted work. **Enable global approvals** adds three command hooks to the current Claude user's `settings.json`. Local Code and CLI sessions that load this file share the hooks. In a new folder, selecting an option grants the displayed policy to the **project folder**, including future sessions. **Follow global** also opts that folder into later global mode changes. A fixed mode keeps its own permissions. Skip the question if unsure.
 
-Manual, Accept edits and Auto can present the question. Only Manual (`default`) receives automatic allows. In Accept edits and Auto, local rules can still request review or deny a tool call. An allowed action goes back to Claude's permission checks without consuming a one-use allow. The gateway never changes Claude's permission mode. Plan, don't ask, bypass and unknown modes do not participate.
+The gateway checks the permission mode on each tool event. Manual (`default`), Accept edits and Auto can present the project question. Only Manual receives automatic allows. In Accept edits and Auto, local rules can still request review or deny a tool call. An allowed action goes back to Claude's permission checks without consuming a one-use allow. Plan, don't ask, bypass and unknown modes do not participate.
+
+**Set to Manual** changes `permissions.defaultMode` in the shared Claude user settings after confirmation. This affects new local sessions that load that setting, including CLI sessions. It leaves running sessions and gateway project choices unchanged. Turning off global approvals leaves this default in place. **Clear default** removes the Manual value and cannot restore the value it replaced. Check the active permission selector when you start a session. [[S6]]
 
 An authenticated `UserPromptSubmit` exchange records the folder and session in memory, omitting the prompt. The gateway offers a local `AskUserQuestion` on an eligible streaming request. Only a matching authenticated `PostToolUse` reply with the same session, folder, question and tool call can register a choice. Ordinary chat text and model tool results cannot grant permissions. The gateway removes its picker blocks before forwarding the conversation, but local transcripts and optional Debug logs can include the exchange. Protect your local hook settings, programs and other installed hooks.
 
 With global approvals off, enabling a folder installs a separate hook in `.claude/settings.local.json`. Its fixed mode stays active when global approvals are off. Choosing **Follow global** makes it pause with the global setting. Keep it local and consider other users or automation sharing the folder.
 
-The gateway makes a decision before a tool runs. Claude's own permission rules can still block an action or ask for confirmation. [[S5]] The check covers selected tools and recognizable inputs. File contents, obfuscated commands, indirect effects and changes after a path check are outside its protection. A trusted test or build can run arbitrary project and dependency code. Review those sources again after updates, even if `package.json` did not change.
+Local rules run before execution. The gateway sends no separate approval request to a model. A command or its output can still reach the selected provider as part of the conversation. Claude's own permission rules can still block an action or ask for confirmation. [[S5]] The check covers selected tools and recognizable inputs. File contents, obfuscated commands, indirect effects and changes after a path check are outside its protection. A trusted test or build can run arbitrary project and dependency code. Review those sources again after updates, even if `package.json` did not change.
 
 Protect the gateway, Node executable, project, `config/approvals.local.json` and `logs/` from other users and untrusted software. The local hook reads a dedicated short-lived secret from `logs/approval-channel.local.json`. It authenticates messages between the hook and this running gateway. Programs with the same file access can impersonate them. Never share this file. Approval history contains plaintext metadata, including some relative filenames and exact test commands. A normal conversation, tool result or Debug recording may independently include sensitive information.
 
@@ -45,7 +47,7 @@ Use **Turn off global approvals** and disable independent project hooks before m
 
 Development can run local Git commits and their hooks. Autonomous can run project tasks and dependency installers without a separate prompt. Only grant these permissions to code and collaborators you trust. An ignored output directory can contain manually created files. Keep originals outside build folders. An unchanged tracked file means its bytes match the Git index at review time. Remote pushes and bulk source deletions remain subject to review.
 
-One-time and session grants expire on gateway restart or project disable. The 24-hour and project scopes apply across Code sessions for the same project. A saved rule cannot approve the prompt currently displayed in Code. Check individual grants in **Trust manager** before switching projects or sharing a machine. The approval service retains Code session IDs in process memory only.
+One-time and session rules expire when the gateway restarts, the project is disabled or its approvals pause because the global setting is turned off. The 24-hour and project scopes apply across Code sessions for the same project. A saved rule cannot approve the prompt currently displayed in Code. Check individual grants in **Trust manager** before switching projects or sharing a machine. The approval service retains Code session IDs in process memory only.
 
 ## Local port synchronization
 
@@ -69,3 +71,4 @@ If private vulnerability reporting is enabled, select **Security → Report a vu
 [S3]: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables "Windows environment variables"
 [S4]: https://claude.com/docs/third-party/claude-desktop/credential-helper "Claude Desktop credential helper"
 [S5]: https://code.claude.com/docs/en/permissions#precedence-among-rules-hooks-and-mods "Claude Code permission precedence"
+[S6]: https://code.claude.com/docs/en/desktop "Claude Desktop local session permission modes"

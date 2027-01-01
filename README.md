@@ -29,7 +29,7 @@ Use the language menu in the dashboard header to choose **Auto**, **English** or
 
 Use the [dashboard] to add, remove or reorder models, select a default and edit each Claude Desktop profile. The default stays first. A paid default can incur charges for background requests. Keep the gateway running, quit Claude Desktop from the Windows system tray and reopen it to update the [model picker](docs/setup-claude-desktop.md#switch-models-in-a-chat). Select another listed model in the chat without restarting. A provider change can send the existing history to the new provider. Start a new conversation to keep the two histories separate.
 
-In multi-provider mode, select **Models → Unlock model settings** before editing the list. On Windows, the gateway verifies your account on demand for provider checks, service commands and Debug. These actions leave model settings locked. **Providers & costs** checks credentials or catalog access on demand and shows usage by provider. Direct model choices come from the account catalog. Models such as GPT-6.2 Sol may consume reasoning tokens. Price refreshes apply to added OpenRouter models. A dash means the actual charge is unknown.
+In multi-provider mode, select **Models → Unlock model settings** before editing the list. On Windows, the gateway verifies your account on demand for provider checks, service commands, local approvals and Debug. These actions leave model settings locked. **Providers & costs** checks credentials or catalog access on demand and shows usage by provider. Direct model choices come from the account catalog. Models such as GPT-6.2 Sol may consume reasoning tokens. Price refreshes apply to added OpenRouter models. A dash means the actual charge is unknown.
 
 The dashboard shows the next free quota reset in local time when OpenRouter is available. In multi-provider mode without an OpenRouter key, it hides the quota card. When the daily allowance runs out, the gateway blocks repeat free requests for that key. Paid routes remain available for manual selection. See [quota and rate limits](docs/daily-use-and-upgrades.md#quota-and-rate-limits).
 
@@ -43,7 +43,15 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 [Switch between a Claude subscription and OpenRouter](docs/switch-between-claude-and-openrouter.md) · [Daily use and upgrades](docs/daily-use-and-upgrades.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Open [Local approvals] in the dashboard. Choose **Enable global approvals**. For automatic local approvals, click **Set to Manual** under **New Code sessions**. This default is shared by Desktop and the CLI. Start a new local Claude Desktop Code session. In a new folder, send your first message and choose **Follow global** or a fixed mode. **Accept edits** and **Auto** also let you choose, but Claude retains its own permission checks. The dashboard remembers the folder and compares **Cautious**, **Development** (default) and **Autonomous**. You can also keep global approvals off and enable one trusted project at a time.
+## Local approvals for Code
+
+The gateway can check tool calls in trusted local projects. This is optional. It uses local rules and makes no extra model request.
+
+1. Open **Local approvals** in the dashboard. Click **View approval settings** if shown. Under **Global default**, review **Development** and choose **Enable global approvals**.
+2. For automatic approvals, select **Manual** in a new local Claude Desktop **Code** session. To make this the shared default for new Desktop and CLI sessions, use **New Code sessions → Set to Manual** in the dashboard.
+3. Send a message in an unconfigured project. Choose **Follow global** once to use the current default and later changes, or choose a fixed mode. Check the folder and its **Active** badge under **Project settings**.
+
+Manual can still prompt for a sensitive or unrecognized command. Check **Approval history** to see who requested confirmation. See [Local approvals] for the three modes, individual rules and single-project setup, or [Troubleshoot approvals] if the question never appears.
 
 ## Development and verification
 
@@ -57,7 +65,7 @@ See [Project structure and architecture] for the directory tree, request flows, 
 | [scripts/package.ps1](scripts/package.ps1) | Builds the distribution from an explicit file list |
 | `dist/` | Generated archives, ignored by Git |
 
-- Run `npm test` to check discovery, authentication, model changes, routing restrictions, per-model pricing, JSON and streaming on temporary ports. No API key is required.
+- Run `npm test` to check discovery, authentication, model changes, routing restrictions, per-model pricing, local approval decisions, hook installation, JSON and streaming on temporary ports. No API key is required.
 - Run `npm run package` with PowerShell 7 to test and build `dist/OpenRouter-Bridge.zip`. Preserve the directory structure when extracting it.
 - Use `GET /v1/models` to check the local service. To verify upstream availability and charges, check the [OpenRouter logs] or the corresponding direct provider's billing records. Desktop can send several requests per chat turn.
 
@@ -65,7 +73,7 @@ GitHub Actions installs, tests, packages and checks the extracted archive on Win
 
 ## Limitations
 
-The gateway supports basic messages and a subset of client tools. Full MCP support, file workflows and automatic mode remain unverified. The gateway does not start automatically.
+The gateway supports basic messages and a subset of client tools. Local approvals do not provide Claude’s native Auto mode. Full MCP support and file workflows remain unverified. The gateway does not start automatically.
 
 [Contributing](CONTRIBUTING.md) · [Reporting vulnerabilities](SECURITY.md#private-reports) · [Changelog](CHANGELOG.md)
 
@@ -78,3 +86,4 @@ The project has no open-source license. Confirm permission before redistributing
 [multi-provider guide]: docs/multi-provider.md "Configure direct providers and migrate the original gateway"
 [Project structure and architecture]: docs/project-structure.md "Project Structure and Architecture"
 [Local approvals]: docs/daily-use-and-upgrades.md#local-approvals "Configure project permissions in the dashboard"
+[Troubleshoot approvals]: docs/troubleshooting.md#local-approvals-in-code "Diagnose missing choices and unexpected prompts"

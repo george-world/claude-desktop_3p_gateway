@@ -54,6 +54,11 @@ The gateway lists your selected default first. Use **Set default** to change it.
 3. Match the time in the [OpenRouter logs] and check **Model** and **Cost**. The local catalog confirms only that the gateway is running. Connection tests and chats can both consume quota.
 4. To restore a working configuration, select it in the **Setup** dropdown and apply it. Keep older configurations for recovery. To change sign-in modes, see [Switch between Claude and OpenRouter](switch-between-claude-and-openrouter.md).
 
+## Optional permissions for Code
+
+After verifying the connection, open [Local approvals] in the dashboard if you want the gateway to check tool calls. Choose **Manual** in a new local Code session for automatic approvals of eligible actions. On the first message in an unconfigured folder, global approvals can offer a choice to follow the default or use a fixed mode. You can use regular chats without setting this up.
+
+[Local approvals]: daily-use-and-upgrades.md#local-approvals "Set project rules for local Code sessions"
 [multi-provider guide]: multi-provider.md "Set up multiple providers"
 [local catalog]: http://127.0.0.1:38681/v1/models "Local model catalog"
 [OpenRouter API Keys]: https://openrouter.ai/settings/keys "OpenRouter API Keys"

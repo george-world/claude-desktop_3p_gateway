@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Added optional global approvals for local Code sessions. On the first message in an unconfigured folder, Manual, Accept edits and Auto can show a choice to follow the global default or use a fixed mode. Only Manual gets automatic local approvals. The Dashboard compares Cautious, Development (default) and Autonomous, shows the effective setting and lets you pause individual folders. Independent project hooks and saved rules continue to work.
-- Fixed the missing project question when Desktop adds a system message for reasoning effort.
-- Fixed Windows Desktop hook startup when Node is installed under `AppData`. Use Dashboard repair for global and independent project hooks, then start a new local Code session.
-- The Dashboard now shows the shared permission default for new local Code sessions. Set it to Manual or clear it independently of the global approval policy and saved project rules.
+- Added [local approvals] for trusted Code projects. Choose **Cautious**, **Development** (default) or **Autonomous**. Enable one folder independently or let new folders choose **Follow global** or a fixed mode on their first message.
+- Added a per-project approval history, local daily counts and a **Trust manager** for saved file and task decisions. Permissions can last for one match, one session, 24 hours or until revoked.
+- Added **New Code sessions → Set to Manual** and **Clear default** for the shared Desktop and CLI permission setting. Only Manual accepts automatic gateway approvals. Accept edits and Auto can still show the project question and honor local requests to ask or block.
+- Fixed the project question when Desktop appends reasoning settings. Added [Windows hook repair] when packaged Desktop cannot start Node through a launcher link or under `AppData`.
 
 ## 0.2.1
 
@@ -42,5 +42,7 @@
 - Added offline tests, release packaging and cross-platform CI.
 - Changed the default port to 6868, renamed the launcher and added setup, operations and troubleshooting guides.
 
+[local approvals]: docs/daily-use-and-upgrades.md#local-approvals "Configure local approvals for Code projects"
+[Windows hook repair]: docs/troubleshooting.md#local-approvals-in-code "Repair Code hooks on Windows"
 [multi-provider setup]: docs/multi-provider.md "Multi-provider setup and migration"
 [upgrading saved OpenAI models]: docs/multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"
