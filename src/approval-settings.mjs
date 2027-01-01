@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {lstatSync,mkdirSync,readFileSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,isAbsolute,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,12 +8,15 @@ import {projectRoot} from './approval-policy.mjs';
 
 export const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const runner=fileURLToPath(new URL('./approval-hook.mjs',import.meta.url));
+// A packaged Desktop process may not resolve the nvm launcher link that
+// started the gateway. Pin the actual executable, still without a shell.
+const executable=realpathSync.native(process.execPath);
 
 // The project stores only a reference to the installed gateway. No shell
 // interpolation, gateway credentials, provider keys or copies of user settings.
 export function projectHook(directory,id) {
   return {matcher:'^(Read|Edit|Write|Grep|Glob|Bash|PowerShell|WebSearch|WebFetch)$',hooks:[{
-    type:'command',command:process.execPath,args:[runner,directory,id],timeout:8,onFailure:'continue'
+    type:'command',command:executable,args:[runner,directory,id],timeout:8,onFailure:'continue'
   }]};
 }
 
@@ -57,8 +60,11 @@ function settings(root,user){
   return {folder,file,raw,text,data};
 }
 
-const owned=(entry,hook)=>isDeepStrictEqual(entry,hook)||
+const current=(entry,hook)=>isDeepStrictEqual(entry,hook)||
   (hook.matcher?.includes('|Grep|Glob')&&isDeepStrictEqual(entry,{...hook,matcher:hook.matcher.replace('|Grep|Glob','')}));
+// Recognize the former launcher only when every other field is ours.
+const owned=(entry,hook)=>current(entry,hook)||process.execPath!==executable&&
+  current(entry,{...hook,hooks:[{...hook.hooks[0],command:process.execPath}]});
 
 function entries(data,event){
   if(data.hooks&&event in data.hooks&&!Array.isArray(data.hooks[event]))throw Error('format');
@@ -69,9 +75,11 @@ export function hookStatus(root,hook,user=false) {
   try{
     const {data}=settings(root,user);
     if(data.disableAllHooks||data.allowManagedHooksOnly)return 'blocked';
-    const matches=Object.entries(user?hook:{PreToolUse:hook}).map(([event,entry])=>
-      entries(data,event).some(e=>owned(e,entry)));
-    return matches.every(Boolean)?'installed':matches.some(Boolean)?'partial':'missing';
+    const matches=Object.entries(user?hook:{PreToolUse:hook}).map(([event,entry])=>{
+      const found=entries(data,event).filter(e=>owned(e,entry));
+      if(found.length)return found.length===1&&current(found[0],entry)?'installed':'partial';
+    });
+    return matches.every(s=>s==='installed')?'installed':matches.some(Boolean)?'partial':'missing';
   }catch{return 'invalid'}
 }
 
@@ -86,8 +94,16 @@ function insert(text,pattern,fragment,nonempty) {
 
 function edit(text,data,event,hook,enable,retain){
   const list=entries(data,event),matches=e=>owned(e,hook);
-  if(list.some(matches)===enable)return {text,retain};
-  const encoded=JSON.stringify(enable?hook:list.find(matches));
+  const found=list.filter(matches);
+  if(enable&&found.length){
+    if(found.length===1&&current(found[0],hook))return {text,retain};
+    // Reuse the lossless removal and insertion paths. The original container
+    // ownership must survive repairs so disabling can restore user settings.
+    const removed=edit(text,data,event,hook,false,retain);
+    return {text:edit(removed.text,data,event,hook,true,retain).text,retain};
+  }
+  if(!enable&&!found.length)return {text,retain};
+  const encoded=JSON.stringify(enable?hook:found[0]);
   let next;
   if(enable){
     retain=data.hooks?.[event]?'entries':data.hooks?'hooks':undefined;

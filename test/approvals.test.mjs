@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, readFile, rm, symlink, link, readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {realpathSync} from 'node:fs';
+import {join,dirname,basename,sep} from 'node:path';
 import {inspectAction, defaults} from '../src/approval-policy.mjs';
 
 async function fixture(t) {
@@ -151,7 +152,7 @@ test('install is scoped to settings.local.json, idempotent, and only removes the
   const read=async()=>JSON.parse((await readFile(file,'utf8')).replace(/^\ufeff/,''));
   const active=await read();
   assert.deepEqual(active.hooks.PreToolUse,[hook,...before.hooks.PreToolUse]);
-  assert.equal(hook.hooks[0].command,process.execPath);
+  assert.equal(hook.hooks[0].command,realpathSync.native(process.execPath));
   assert.equal(hook.hooks[0].type,'command');
   assert.ok(hook.hooks[0].args.includes(dir));
   assert.ok(!JSON.stringify(hook).includes('TOKEN'));
@@ -731,7 +732,7 @@ test('global opt-in owns only its user hooks and leaves existing project setting
   assert.equal(hooks.PostToolUse.length,2);
   assert.equal(hooks.PostToolUse[0].matcher,'^AskUserQuestion$');
   assert.equal(hooks.PreToolUse.length,1);
-  assert.equal(hooks.PreToolUse[0].hooks[0].command,process.execPath);
+  assert.equal(hooks.PreToolUse[0].hooks[0].command,realpathSync.native(process.execPath));
   assert.deepEqual(await readdir(root),['src']);
   assert.equal((await api.act('global',{enabled:true,mode:'cautious',language:'en'})).global.mode,'cautious');
   assert.equal(await readFile(settings,'utf8'),updated);
@@ -741,6 +742,47 @@ test('global opt-in owns only its user hooks and leaves existing project setting
   assert.equal((await again.act('global',{enabled:false})).global.enabled,false);
   assert.equal(await readFile(settings,'utf8'),original);
   assert.equal(api.calls(),0);
+});
+
+test('Dashboard repairs a linked Node launcher in place and keeps unrelated hooks and settings',async t=>{
+  const {dir,root}=await fixture(t);
+  const target=realpathSync.native(process.execPath);
+  const config=join(dir,'User config'),file=join(config,'settings.json');
+  await mkdir(config);
+  const original='\ufeff{"serial":9007199254740993,"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"user-owned"}]}]}}\r\n';
+  await writeFile(file,original);
+  const api=await live(t,dir);
+  await api.act('list');
+  const enable={mode:'development',language:'zh-CN',enabled:true};
+  await api.act('global',enable);
+  await api.act('add',{root});
+  const state=await api.act('enable');
+  const local=join(root,'.claude','settings.local.json');
+  const expected=await Promise.all([file,local].map(f=>readFile(f,'utf8')));
+  for(const raw of expected){
+    const hooks=JSON.parse(raw.replace(/^\ufeff/,'')).hooks;
+    for(const items of Object.values(hooks))assert.equal(items[0].hooks[0].command,target);
+  }
+  const old=process.execPath;
+  // Exercise the Windows nvm installation layout on hosts without a launcher link too.
+  const alias=target===old?join(dirname(old),'bin')+sep+'..'+sep+basename(old):old;
+  try{
+    process.execPath=alias;
+    for(const [i,f] of [file,local].entries())
+      await writeFile(f,expected[i].replaceAll(JSON.stringify(target),JSON.stringify(alias)));
+    const broken=await api.act('list');
+    assert.equal(broken.global.hook,'partial');
+    assert.equal(broken.projects[0].hook,'partial');
+    assert.equal(broken.projects[0].effectiveMode,null);
+    assert.equal((await api.act('global',enable)).global.hook,'installed');
+    const fixed=await api.act('enable');
+    assert.equal(fixed.projects[0].effectiveMode,state.projects[0].effectiveMode);
+    assert.equal(fixed.projects[0].id,state.projects[0].id);
+    assert.deepEqual(await Promise.all([file,local].map(f=>readFile(f,'utf8'))),expected);
+    await api.act('disable');
+    await api.act('global',{enabled:false});
+    assert.equal(await readFile(file,'utf8'),original);
+  }finally{process.execPath=old}
 });
 
 test('global install refuses blocked, malformed and linked user settings without partial writes',async t=>{
