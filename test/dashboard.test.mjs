@@ -458,6 +458,9 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   assert.match(html,/id="approvalRulesTab"[^>]*aria-selected="false"/);
   for(const id of ['Mode','Today','Duration'])assert.ok(html.includes('id="approval'+id+'"'));
   assert.match(html,/id="approvalEditor"[^>]*hidden/);
+  assert.match(html,/id="approvalCodeDefault"[^>]*aria-labelledby="approvalCodeTitle"/);
+  assert.match(html,/id="approvalCodeState"[^>]*role="status"/);
+  assert.match(html,/id="approvalCodeApply"[^>]*aria-describedby="approvalCodeHelp"/);
   assert.match(html,/id="approvalGlobal"[^>]*aria-labelledby="approvalGlobalTitle"/);
   assert.match(html,/id="approvalGlobalChoices"[^>]*aria-labelledby="approvalGlobalTitle"/);
   assert.deepEqual([...html.matchAll(/name="globalMode" value="(\w+)"/g)].map(m=>m[1]),['cautious','development','autonomous']);

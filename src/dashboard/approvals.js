@@ -67,11 +67,32 @@ export function approvalPanel(admin){
       return tr;
     }));
   }
+  function renderCodeDefault(dirty){
+    const current=state.codeDefault,manual=current==='default';
+    $('CodeDefault').hidden=!current;
+    if(!current)return;
+    const labels={default:'Manual',acceptEdits:'Accept edits',auto:'Auto',plan:'Plan',
+      dontAsk:"Don't ask",bypassPermissions:'Bypass permissions'};
+    const blocked=current==='invalid'||['invalid','blocked'].includes(state.global?.hook);
+    $('CodeState').textContent=labels[current]??t(blocked?'approvalCheck':'approvalCodeUnset');
+    $('CodeState').className='badge '+(manual?'ok':blocked?'decision-ask':'decision-inherit');
+    $('CodeHelp').textContent=t(blocked?'approvalGlobalInvalid':'approvalCodeHelp');
+    $('CodeApply').hidden=blocked||!!state.warning;
+    $('CodeApply').disabled=dirty||!!globalDraft;
+    $('CodeApply').textContent=t(manual?'approvalCodeClear':'approvalCodeSet');
+  }
+  $('CodeApply').onclick=()=>{
+    const previous=state.codeDefault,clear=previous==='default';
+    showConfirmation({action:'codeDefault',fields:{previous,mode:clear?'unset':'default'}},
+      $('CodeApply').textContent,t('approvalGlobalScope'),
+      t(clear?'approvalCodeClearPrompt':'approvalCodeSetPrompt',{mode:$('CodeState').textContent}));
+  };
   function renderGlobal(){
     const g=state.global;
     $('Global').hidden=!g;
     if(!g)return;
     const dirty=edited().length>0;
+    renderCodeDefault(dirty);
     const blocked=['blocked','invalid'].includes(g.hook);
     const repair=g.enabled&&!globalReady()||!g.enabled&&['installed','partial'].includes(g.hook);
     const changing=g.enabled&&globalDraft&&globalDraft!==g.mode;
@@ -128,6 +149,8 @@ export function approvalPanel(admin){
       $(name).replaceChildren();
     $('Project').removeAttribute('title');
     $('GlobalState').textContent=$('GlobalHelp').textContent=$('Guide').textContent='';
+    $('CodeDefault').hidden=true;
+    $('CodeState').textContent=$('CodeHelp').textContent=$('CodeApply').textContent='';
     $('Warning').hidden=true;
     message();
   }
@@ -283,12 +306,14 @@ export function approvalPanel(admin){
     if(changed){draft=undefined;stale=false}
     if(poll&&!changed&&project()){
       // New audit rows must never reset a rule in progress.
+      renderCodeDefault(edited().length>0);
       overview(project());
       renderHistory();
       if(!next.historyWarning&&!next.notice&&!next.warning&&!$('Warning').textContent)return;
     }
     render();
     if(action==='global')message(changingDefault?'approvalGuideChange':state.global.enabled?'approvalGlobalStarted':'approvalGlobalStopped');
+    else if(action==='codeDefault')message(state.codeDefault==='default'?'approvalCodeSaved':'approvalCodeCleared');
     else if(action!=='list')message(['disable','enable'].includes(action)&&!project()?.via?'approvalNewSession':'approvalDone');
   }
 
@@ -317,7 +342,7 @@ export function approvalPanel(admin){
       }
     }catch(error){
       if(owner===request)message(choose?'approvalPickerError':error.message==='409'?'approvalConflict':
-        read?'approvalFailed':action==='global'?'approvalGlobalError':'approvalWriteError',true);
+        read?'approvalFailed':action==='codeDefault'?'approvalCodeError':action==='global'?'approvalGlobalError':'approvalWriteError',true);
     }finally{
       if(owner===request){
         request=undefined;
