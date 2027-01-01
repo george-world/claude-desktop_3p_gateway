@@ -123,6 +123,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
       projects:projects.map(p=>{
         const hook=p.via==='global'?shared:status(p);
         return {...p,today:counts[p.id]??emptyCounts(),hook,
+          customRules:Object.keys(defaults).some(k=>p.rules[k]!==defaults[k]),
           effectiveMode:enabled(p)&&!warning&&hook==='installed'?mode(p):null,
           exceptions:grants(p).map(r=>({scope:'project',...visible(r),
             changed:r.kind==='test'&&taskFingerprint(p.root,r.target,mode(p))!==r.fingerprint}))};

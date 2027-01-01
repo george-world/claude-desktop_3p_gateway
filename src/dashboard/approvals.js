@@ -35,7 +35,84 @@ export function approvalPanel(admin){
     $('Message').classList.toggle('problem',error);
   };
 
+  const globalModes=[...$('GlobalChoices').querySelectorAll('input')];
+  const globalReady=()=>state.global?.enabled&&state.global.hook==='installed'&&!state.warning;
+  const selectedMode=()=>globalModes.find(r=>r.checked).value;
+  const modeName=m=>m==='follow'?t('approvalFollowing',{mode:t(`mode_${state.global.mode}`)}):t(`mode_${m}`);
+  const modeOptions=(select,follow,choice)=>{
+    const values=globalModes.map(m=>m.value);
+    if(follow)values.unshift('follow');
+    select.replaceChildren(...values.map(value=>new Option(modeName(value),value)));
+    select.value=choice;
+  };
+  let globalDraft;
+  function compareModes(){
+    const yes='automatic',ask='confirmAction',no='blockAction';
+    const rows=[
+      ['actionSource',yes,yes,yes],
+      ['actionConfig',ask,yes,yes],
+      ['actionWeb',ask,yes,yes],
+      ['actionGit','claudeChecks',yes,yes],
+      ['actionTask','checkExact','checkTask',yes],
+      ['actionInstall',ask,ask,yes],
+      ['actionClean',ask,yes,yes],
+      ['actionRecoverable',ask,ask,yes],
+      ['actionProtected',ask,ask,ask],
+      ['actionExposure',no,no,no]
+    ];
+    $('CompareRows').replaceChildren(...rows.map(([action,...values])=>{
+      const tr=el('tr'),th=el('th',t(action));
+      th.scope='row';
+      tr.append(th,...values.map(value=>el('td',t(value),value)));
+      return tr;
+    }));
+  }
+  function renderGlobal(){
+    const g=state.global;
+    $('Global').hidden=!g;
+    if(!g)return;
+    const dirty=edited().length>0;
+    const blocked=['blocked','invalid'].includes(g.hook);
+    const repair=g.enabled&&!globalReady()||!g.enabled&&['installed','partial'].includes(g.hook);
+    const changing=g.enabled&&globalDraft&&globalDraft!==g.mode;
+    const needsHelp=blocked||repair;
+    $('GlobalState').className='badge '+(needsHelp?'decision-ask':g.enabled?'ok':'decision-inherit');
+    $('GlobalState').textContent=t(needsHelp?'approvalCheck':g.enabled?'approvalGlobalState':'approvalInactive',{mode:modeName(g.mode)});
+    $('GlobalHelp').textContent=t(blocked?'approvalGlobalInvalid':repair?'approvalGlobalMissing':changing?'approvalGlobalDirty':
+      g.enabled?'approvalGlobalOn':'approvalGlobalOff',{mode:modeName(g.mode)});
+    $('GlobalHelp').classList.toggle('problem',needsHelp||!!changing);
+    for(const radio of globalModes){
+      radio.checked=radio.value===(globalDraft??g.mode);
+      radio.disabled=dirty||blocked||!!state.warning;
+    }
+    $('GlobalApply').textContent=t(repair?'approvalGlobalRepair':g.enabled?'approvalGlobalApply':'approvalGlobalEnable');
+    $('GlobalApply').hidden=!!state.warning||blocked||g.enabled&&!changing&&!repair;
+    $('GlobalDisable').hidden=!!changing||!g.enabled&&!repair;
+    $('GlobalCancel').hidden=!changing;
+    for(const name of ['GlobalApply','GlobalDisable','GlobalCancel'])$(name).disabled=dirty;
+    $('Guide').textContent=t(globalReady()?'approvalGuideOn':'approvalGuideOff');
+  }
+  function globalConfirm(enable){
+    const g=state.global,mode=selectedMode();
+    const title=$(enable?'GlobalApply':'GlobalDisable').textContent;
+    const change=enable&&globalReady();
+    const description=t(!enable?'approvalGlobalStop':change?'approvalGlobalChange':'approvalGlobalInvite',
+      {mode:modeName(mode),from:modeName(g.mode),to:modeName(mode)});
+    showConfirmation({action:'global',fields:enable?{enabled:true,mode,language:locale}:{enabled:false}},
+      title,t('approvalGlobalScope'),description+(enable?'\n'+t(`modeHint_${mode}`):''),
+      enable&&mode==='autonomous'?t('approvalAutoRisk'):'');
+  }
+  for(const radio of globalModes)radio.onchange=()=>{
+    message();
+    globalDraft=selectedMode()===state.global.mode?undefined:selectedMode();
+    renderGlobal();
+  };
+  $('GlobalCancel').onclick=()=>{globalDraft=undefined;renderGlobal();globalModes.find(r=>r.checked).focus()};
+  $('GlobalApply').onclick=()=>globalConfirm(true);
+  $('GlobalDisable').onclick=()=>globalConfirm(false);
+
   function reset(){
+    globalDraft=undefined;
     request=state=selected=draft=confirmation=lastVersion=undefined;
     stale=false;
     page=1;
@@ -49,6 +126,8 @@ export function approvalPanel(admin){
     for(const name of ['Scope','Description','Risk','Project','FullPath','Rows','Log','Filter','Exceptions','Warning',
       'ModeHint','Allowed','Asked','Denied','DurationHint'])
       $(name).replaceChildren();
+    $('Project').removeAttribute('title');
+    $('GlobalState').textContent=$('GlobalHelp').textContent=$('Guide').textContent='';
     $('Warning').hidden=true;
     message();
   }
@@ -60,6 +139,7 @@ export function approvalPanel(admin){
     for(const name of ['New','Project','Mode','Enable','Remove','Disable','Browse','Submit'])
       $(name).disabled=dirty||(name==='Submit'&&!$('Root').value.trim());
     for(const b of editor.querySelectorAll('.individual'))b.disabled=dirty;
+    renderGlobal();
     if(dirty)message(stale?'approvalStale':'approvalUnsaved',stale);
     else message();
   }
@@ -79,7 +159,8 @@ export function approvalPanel(admin){
   }
   function overview(p){
     $('Mode').value=p.mode;
-    $('ModeHint').textContent=t(`modeHint_${p.mode}`);
+    const active=p.mode==='follow'?state.global.mode:p.mode;
+    $('ModeHint').textContent=t(`modeHint_${active}`)+(p.exceptions.length||p.customRules?' '+t('approvalLocalRules'):'');
     $('Allowed').textContent=t('approvalAllowed',{count:p.today.allow});
     $('Asked').textContent=t('approvalAsked',{count:p.today.ask});
     $('Denied').textContent=t('approvalDenied',{count:p.today.deny});
@@ -122,35 +203,58 @@ export function approvalPanel(admin){
   function render(){
     const p=project();
     const warn={storage:'approvalStorage',channel:'approvalChannel'}[state.warning]||
-      (state.notice==='detach'?'approvalDetach':state.historyWarning?'approvalAuditError':null);
+      ({detach:'approvalDetach',globalDetach:'approvalGlobalDetach'}[state.notice])||
+      (state.historyWarning?'approvalAuditError':!state.global?'approvalGlobalUnavailable':null);
     $('Warning').hidden=!warn;
     $('Warning').textContent=warn?t(warn):'';
     const unavailable=state.warning==='channel';
     editor.hidden=state.warning==='storage';
+    compareModes();
+    renderGlobal();
     $('New').hidden=$('Tabs').hidden=$('Overview').hidden=unavailable;
     if(unavailable)$('Add').hidden=true;
     for(const tab of ['Rules','History','Trust'])
       $(tab).hidden=unavailable||$(tab+'Tab').getAttribute('aria-selected')!=='true';
+    const shared=globalReady();
     $('Browse').hidden=!state.folderPicker;
-    $('Cancel').hidden=!p;
-    $('Select').hidden=$('Detail').hidden=!p||!$('Add').hidden;
-    if(!p){$('Add').hidden=false;return}
-    $('Project').replaceChildren(...state.projects.map(item=>new Option(item.root.split(/[\\/]/).at(-1)+' · '+item.root,item.id)));
+    $('Select').hidden=!$('Add').hidden;
+    $('Project').hidden=$('FullPath').hidden=!p;
+    $('NoProjects').hidden=!!p;
+    $('NoProjects').textContent=t(shared?'approvalNoShared':'approvalNoProjects');
+    $('Preset').hidden=!shared;
+    $('New').textContent=t(shared?'approvalPreset':'approvalAdd');
+    $('Submit').textContent=t(shared?'approvalPresetSave':'approvalAdd');
+    $('AddHint').textContent=t(shared?'approvalPresetHint':'approvalAddHint');
+    if(shared)modeOptions($('AddMode'),true,$('AddMode').value||'follow');
+    $('Detail').hidden=!p||!$('Add').hidden;
+    if(!p){$('Project').replaceChildren();$('FullPath').textContent='';return}
+    $('Project').replaceChildren(...state.projects.map(item=>{
+      const label=item.enabled?modeName(item.mode):t('approvalInactive');
+      return new Option(item.root.split(/[\\/]/).at(-1)+' · '+label+' · '+item.root,item.id);
+    }));
     $('Project').value=p.id;
     $('FullPath').textContent=$('Project').title=p.root;
+    const linked=p.via==='global';
     const installed=p.hook==='installed',broken=['blocked','invalid'].includes(p.hook);
-    const good=p.enabled&&installed,needsHelp=unavailable||broken||p.enabled!==installed;
+    const paused=linked&&!state.global.enabled&&p.enabled;
+    const good=!!(p.effectiveMode??(!state.global&&p.enabled&&installed));
+    const needsHelp=unavailable||(linked?state.global.enabled&&!shared:broken||p.enabled!==installed);
+    const actual=p.effectiveMode??p.mode;
     $('State').className='badge '+(needsHelp?'decision-ask':good?'ok':'decision-inherit');
-    $('State').textContent=t(needsHelp?'approvalCheck':good?'approvalActive':'approvalInactive');
-    $('Hint').textContent=unavailable?'':t(broken?'approvalInvalid':good?'approvalOnHint':
-      p.enabled?'approvalMissing':installed?'approvalDetach':'approvalOffHint');
-    $('Enable').hidden=unavailable||good||broken;
+    $('State').textContent=t(needsHelp?'approvalCheck':paused?'approvalPaused':good?'approvalCurrentMode':'approvalInactive',
+      {mode:modeName(actual)});
+    const sharedHint=needsHelp?'approvalGlobalHint':paused?'approvalPausedHint':
+      !p.enabled?'approvalSharedOff':p.mode==='follow'?'approvalLinked':'approvalFixed';
+    $('Hint').textContent=unavailable?'':t(linked?sharedHint:broken?'approvalInvalid':good?
+      (shared?'approvalLocalOnly':'approvalOnHint'):p.enabled?'approvalMissing':installed?'approvalDetach':'approvalOffHint');
+    $('Enable').hidden=unavailable||good||broken||linked&&!shared;
     $('Enable').className='primary';
     $('Enable').textContent=t(p.enabled?'approvalRepair':'approvalEnable');
-    $('Disable').hidden=!p.enabled&&!installed;
-    $('Remove').hidden=unavailable||p.enabled||installed;
+    $('Disable').hidden=!p.enabled&&(linked||!installed);
+    $('Remove').hidden=unavailable||p.enabled||!linked&&installed;
     options($('Filter'),['',...decisions,'inherit'],$('Filter').value);
     draft??={...p.rules};
+    modeOptions($('Mode'),linked,p.mode);
     overview(p);
     renderRules(p);
     renderHistory();
@@ -159,13 +263,15 @@ export function approvalPanel(admin){
 
   function apply(next,action,poll){
     const changed=next.revision!==state?.revision;
+    const changingDefault=action==='global'&&globalReady()&&next.global?.enabled;
     if(action==='list'&&changed&&edited().length){
       stale=true;
       message('approvalStale',true);
       return;
     }
+    if(action==='global'||state?.global?.mode!==next.global?.mode||state?.global?.enabled!==next.global?.enabled)globalDraft=undefined;
     state=next;
-    if(action==='add'||!project()){
+    if(action==='add'||(!project()&&($('Add').hidden||!poll||selected))){
       selected=action==='add'?next.projects.at(-1).id:next.projects[0]?.id;
       page=1;
       $('Filter').value='';
@@ -181,7 +287,8 @@ export function approvalPanel(admin){
       if(!next.historyWarning&&!next.notice&&!next.warning&&!$('Warning').textContent)return;
     }
     render();
-    if(action!=='list')message(action==='disable'?'approvalNewSession':'approvalDone');
+    if(action==='global')message(changingDefault?'approvalGuideChange':state.global.enabled?'approvalGlobalStarted':'approvalGlobalStopped');
+    else if(action!=='list')message(['disable','enable'].includes(action)&&!project()?.via?'approvalNewSession':'approvalDone');
   }
 
   async function send(action,fields={},poll=false){
@@ -209,7 +316,7 @@ export function approvalPanel(admin){
       }
     }catch(error){
       if(owner===request)message(choose?'approvalPickerError':error.message==='409'?'approvalConflict':
-        read?'approvalFailed':'approvalWriteError',true);
+        read?'approvalFailed':action==='global'?'approvalGlobalError':'approvalWriteError',true);
     }finally{
       if(owner===request){
         request=undefined;
@@ -218,38 +325,47 @@ export function approvalPanel(admin){
     }
   }
 
+  function showConfirmation(change,title,scope,description,risk){
+    $('DialogTitle').textContent=$('Confirm').textContent=title;
+    $('Scope').textContent=scope;
+    $('Description').textContent=description;
+    $('Risk').textContent=risk||'';
+    $('Risk').hidden=!risk;
+    $('DecisionRow').hidden=change.action!=='remember';
+    confirmation={...change,revision:state.revision};
+    dialog.returnValue='';
+    dialog.showModal();
+  }
   function confirmChange(action,row,mode){
     const saved=project();
     if(action!=='rules'&&edited().length)return message('approvalUnsaved');
     const rules=action==='rules'?draft:saved.rules;
     const changes=edited().map(k=>t(`rule_${k}`)+' · '+t(`decision_${saved.rules[k]}`)+' → '+t(`decision_${rules[k]}`)).join('\n');
     const title=action==='enable'?$('Enable').textContent:t(actionLabel[action]);
-    $('DialogTitle').textContent=$('Confirm').textContent=title;
-    $('Scope').textContent=saved.root+(row?'\n'+row.tool+' · '+row.target:'');
-    const from=t(`mode_${saved.mode}`),to=mode?t(`mode_${mode}`):from;
-    $('Description').textContent=t(`approvalDialog_${action}`,{changes,from,to});
-    if(action==='mode'||action==='enable')$('Description').textContent+='\n'+t(`modeHint_${mode??saved.mode}`);
+    const scope=saved.root+(row?'\n'+row.tool+' · '+row.target:'');
+    const special=saved.via==='global'&&{enable:'approvalSharedEnable',disable:'approvalSharedDisable',remove:'approvalSharedRemove'}[action];
+    const from=modeName(saved.mode),to=mode?modeName(mode):from;
+    const active=(mode??saved.mode)==='follow'?state.global.mode:mode??saved.mode;
+    let description=t(special||'approvalDialog_'+action,{changes,from,to});
+    if(action==='mode'||action==='enable')description+='\n'+t(`modeHint_${active}`);
     const highRisk=['rules','enable'].includes(action)&&['external','sensitive','exposure'].some(k=>rules[k]==='allow');
-    const autonomous=(action==='mode'&&mode==='autonomous')||(action==='enable'&&saved.mode==='autonomous');
-    $('Risk').textContent=autonomous?t('approvalAutoRisk'):highRisk?t('approvalRisk'):
+    const autonomous=(action==='mode'||action==='enable')&&active==='autonomous';
+    const risk=autonomous?t('approvalAutoRisk'):highRisk?t('approvalRisk'):
       action==='remember'&&row.kind==='test'?t('approvalTaskTrust'):'';
-    $('Risk').hidden=!$('Risk').textContent;
-    $('DecisionRow').hidden=action!=='remember';
+    showConfirmation({action,rule:row?.id,mode},title,scope,description,risk);
     if(action==='remember'){
       options($('Choice'),decisions,row.decision==='ask'?'allow':row.decision);
       const scopes=['once','session','day','project'];
       $('Duration').replaceChildren(...scopes.map(scope=>{
         const option=new Option(t(`scope_${scope}`),scope);
-        option.disabled=scope==='session'?!row.canSession||!saved.enabled:scope==='once'&&!saved.enabled;
+        option.disabled=scope==='session'?!row.canSession||!saved.effectiveMode:scope==='once'&&!saved.effectiveMode;
         return option;
       }));
-      $('Duration').value=!saved.enabled?'day':row.canSession?'session':'once';
+      $('Duration').value=!saved.effectiveMode?'day':row.canSession?'session':'once';
       $('Duration').onchange=()=>$('DurationHint').textContent=t(`scopeHint_${$('Duration').value}`);
       $('Duration').onchange();
     }
-    confirmation={action,revision:state.revision,rule:row?.id,mode};
-    dialog.returnValue='';
-    dialog.showModal();
+
   }
   dialog.onclose=()=>{
     const current=confirmation;
@@ -257,6 +373,7 @@ export function approvalPanel(admin){
     if(dialog.returnValue!=='confirm'||!current)return;
     const {action,revision,rule}=current;
     if(revision!==state?.revision)return message('approvalConflict',true);
+    if(current.fields)return send(action,current.fields);
     if(action==='mode')return send('rules',{rules:project().rules,mode:current.mode});
     send(action,action==='rules'?{rules:draft}:action==='remember'?{record:rule,decision:$('Choice').value,scope:$('Duration').value}:
       action==='forget'?{rule}:{});
@@ -265,6 +382,7 @@ export function approvalPanel(admin){
   $('Unlock').onclick=()=>admin.requireSession();
   $('Reload').onclick=()=>send('list');
   $('Mode').onchange=()=>{
+    message();
     const mode=$('Mode').value;
     $('Mode').value=project().mode;
     if(mode!==project().mode)confirmChange('mode',undefined,mode);
@@ -278,6 +396,7 @@ export function approvalPanel(admin){
   };
   $('New').onclick=()=>{
     $('Add').hidden=false;
+    $('AddMode').value='follow';
     $('Select').hidden=$('Detail').hidden=true;
     message();
     $('Root').focus();
@@ -285,7 +404,7 @@ export function approvalPanel(admin){
   $('Cancel').onclick=()=>{
     $('Root').value='';
     $('Submit').disabled=$('Add').hidden=true;
-    $('Select').hidden=$('Detail').hidden=false;
+    render();
     message();
     $('New').focus();
   };
@@ -293,7 +412,13 @@ export function approvalPanel(admin){
   $('Root').oninput=()=>{$('Submit').disabled=!$('Root').value.trim()};
   $('Add').onsubmit=e=>{
     e.preventDefault();
-    if(!$('Submit').disabled)send('add',{root:$('Root').value.trim()});
+    if($('Submit').disabled)return;
+    const root=$('Root').value.trim();
+    if(!globalReady())return send('add',{root});
+    const mode=$('AddMode').value;
+    const active=mode==='follow'?state.global.mode:mode;
+    showConfirmation({action:'add',fields:{root,mode,via:'global'}},t('approvalPresetSave'),root,
+      t('approvalPresetAsk',{mode:modeName(mode)})+'\n'+t(`modeHint_${active}`),active==='autonomous'?t('approvalAutoRisk'):'');
   };
   $('Discard').onclick=()=>{
     draft=undefined;

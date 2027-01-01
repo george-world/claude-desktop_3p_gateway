@@ -101,30 +101,71 @@
 <div id="approvals" role="tabpanel" aria-labelledby="approvalTitle" hidden>
  <div class="head flex">
   <div id="approvalIntro">
-   <h2 data-i18n="approvalHeading">Project permissions</h2>
+   <h2 data-i18n="approvalHeading">Local approvals</h2>
    <p data-i18n="approvalIntro">Choose Manual in the Code tab. Decisions run locally without extra model calls.</p>
   </div>
-  <button id="approvalUnlock" class="primary" data-i18n="approvalView">View project permissions</button>
+  <button id="approvalUnlock" class="primary" data-i18n="approvalView">View approval settings</button>
   <button id="approvalReload" data-i18n="approvalReload" hidden>Refresh</button>
  </div>
  <p id="approvalMessage" role="status" hidden></p>
  <p id="approvalWarning" role="alert" hidden></p>
  <fieldset id="approvalEditor" hidden>
+  <div id="approvalGlobal" role="group" aria-labelledby="approvalGlobalTitle">
+   <div class="flex">
+    <h3 id="approvalGlobalTitle" data-i18n="approvalGlobalTitle">Global default</h3>
+    <span id="approvalGlobalState" class="badge" role="status"></span>
+    <div class="flex right" id="approvalGlobalActions">
+     <button id="approvalGlobalCancel" data-i18n="cancel" hidden>Cancel</button>
+     <button id="approvalGlobalApply" class="primary" data-i18n="approvalGlobalEnable">Enable global approvals</button>
+     <button id="approvalGlobalDisable" class="remove" data-i18n="approvalGlobalDisable" hidden>Turn off global approvals</button>
+    </div>
+   </div>
+   <p id="approvalGlobalHelp"></p>
+   <div id="approvalGlobalChoices" role="radiogroup" aria-labelledby="approvalGlobalTitle" aria-describedby="approvalGlobalHelp">
+    <label><input type="radio" name="globalMode" value="cautious">
+     <span><strong data-i18n="mode_cautious">Cautious</strong>
+      <small data-i18n="modeHint_cautious">Review configuration, network access and tests.</small></span>
+    </label>
+    <label><input type="radio" name="globalMode" value="development" checked>
+     <span><strong data-i18n="mode_development">Development</strong>
+      <span class="recommended" data-i18n="approvalRecommended">Recommended</span>
+      <small data-i18n="modeHint_development">Allow everyday project work. Review tests, installs and pushes.</small></span>
+    </label>
+    <label><input type="radio" name="globalMode" value="autonomous">
+     <span><strong data-i18n="mode_autonomous">Autonomous</strong>
+      <small data-i18n="modeHint_autonomous">For trusted projects only. Also allow tasks and installs.</small></span>
+    </label>
+   </div>
+   <details id="approvalCompare">
+    <summary data-i18n="approvalCompare">Compare actions by mode</summary>
+    <table aria-labelledby="approvalComparison">
+     <thead><tr><th scope="col" id="approvalComparison" data-i18n="approvalAction">Action</th><th scope="col" data-i18n="mode_cautious">Cautious</th><th scope="col" data-i18n="mode_development">Development</th><th scope="col" data-i18n="mode_autonomous">Autonomous</th></tr></thead>
+     <tbody id="approvalCompareRows"></tbody>
+    </table>
+    <p data-i18n="approvalCompareFoot">Your saved restrictions and Claude's own checks still apply.</p>
+   </details>
+   <p id="approvalGuide"></p>
+  </div>
   <div id="approvalSelect" class="flex">
-   <label for="approvalProject" data-i18n="approvalProject">Project folder</label>
+   <label for="approvalProject" data-i18n="approvalProject">Project settings</label>
    <select id="approvalProject"></select>
    <button id="approvalNew" data-i18n="approvalAdd">Add project</button>
    <bdi id="approvalFullPath"></bdi>
+   <p id="approvalNoProjects"></p>
   </div>
   <form id="approvalAdd" hidden>
    <label for="approvalRoot" data-i18n="approvalPick">Choose a trusted project folder</label>
    <div class="flex">
     <input id="approvalRoot" data-placeholder="approvalPath" required maxlength="2048" autocomplete="off" spellcheck="false">
     <button type="button" id="approvalBrowse" data-i18n="choose">Choose folder…</button>
+    <div id="approvalPreset" class="flex" hidden>
+     <label for="approvalAddMode" data-i18n="approvalMode">Approval mode</label>
+     <select id="approvalAddMode"></select>
+    </div>
     <button id="approvalSubmit" class="primary" data-i18n="approvalAdd" disabled>Add project</button>
     <button type="button" id="approvalCancel" data-i18n="cancel">Cancel</button>
    </div>
-   <p data-i18n="approvalAddHint">You can review the rules before enabling approvals. Adding a folder leaves its files unchanged.</p>
+   <p id="approvalAddHint">You can review the rules before enabling approvals. Adding a folder leaves its files unchanged.</p>
   </form>
   <div id="approvalDetail" hidden>
    <div class="flex" id="approvalControls">

@@ -412,7 +412,7 @@ test('both languages cover dashboard keys and preserve interpolation variables',
   }
   for(const [prefix,values] of Object.entries({
     decision:['allow','ask','deny','inherit','mode'],reason:['category','exception','unmatched','unconfirmed','changed','guarded','mode'],
-    mode:['cautious','development','autonomous'],modeHint:['cautious','development','autonomous'],
+    mode:['follow','cautious','development','autonomous'],modeHint:['cautious','development','autonomous'],
     scope:['once','session','day','project'],rule:['search','web','organize','gitRead','gitWrite','install','cleanup','tracked'],
     approvalDialog:['enable','disable','remove','rules','remember','forget','clear','mode']
   }))for(const value of values)assert.ok(en[prefix+'_'+value]);
@@ -458,6 +458,12 @@ test('dashboard serves only bundled assets and supports same-origin module impor
   assert.match(html,/id="approvalRulesTab"[^>]*aria-selected="false"/);
   for(const id of ['Mode','Today','Duration'])assert.ok(html.includes('id="approval'+id+'"'));
   assert.match(html,/id="approvalEditor"[^>]*hidden/);
+  assert.match(html,/id="approvalGlobal"[^>]*aria-labelledby="approvalGlobalTitle"/);
+  assert.match(html,/id="approvalGlobalChoices"[^>]*aria-labelledby="approvalGlobalTitle"/);
+  assert.deepEqual([...html.matchAll(/name="globalMode" value="(\w+)"/g)].map(m=>m[1]),['cautious','development','autonomous']);
+  assert.match(html,/id="approvalCompare"[^>]*>[\s\S]*?<summary data-i18n="approvalCompare"/);
+  for(const id of ['GlobalState','GlobalApply','GlobalDisable','GlobalHelp','AddMode','Guide','NoProjects'])
+    assert.ok(html.includes('id="approval'+id+'"'),id);
   assert.match(html,/id="approvalUnlock"[^>]*data-i18n="approvalView"/);
   assert.match(html,/id="routing"[^]*?id="unlock"[^>]*data-i18n="unlock"/);
   assert.match(html,/<link rel="icon"[^>]*href="\/dashboard\/favicon.svg"/);

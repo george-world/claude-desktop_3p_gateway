@@ -321,6 +321,57 @@ td.empty{text-align:center}
  #connection .address{min-width:0;overflow-wrap:anywhere}
 }
 /* Project approvals stay independent of request filters and Debug. */
+#approvalGlobal{padding:16px 20px;border-top:1px solid #dce6e9}
+#approvalGlobalTitle{margin:0;font-size:16px}
+#approvalGlobalHelp{margin:4px 0 14px}
+#approvalGlobalChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #d4e0e5;border-radius:9px;overflow:hidden}
+#approvalGlobalChoices label{display:flex;gap:10px;align-items:flex-start;padding:14px;cursor:pointer}
+#approvalGlobalChoices label+label{border-left:1px solid #d4e0e5}
+#approvalGlobalChoices label:has(:checked){background:#eaf7f3;color:#005d52}
+#approvalGlobalChoices label:has(:checked) small{color:#285c54}
+#approvalGlobalChoices label:hover:has(:enabled){background:#f2f9f7}
+#approvalGlobalChoices label:has(:focus-visible){outline:3px solid #007568;outline-offset:-3px}
+#approvalGlobalChoices label:has(:disabled){cursor:default}
+#approvalGlobalChoices input{width:16px;min-height:16px;height:16px;flex:none;cursor:inherit;margin:3px 0 0}
+#approvalGlobalChoices small{display:block;margin-top:4px;text-wrap:pretty}
+#approvalGlobalChoices .recommended{margin-left:8px;font-size:12px;font-weight:600;color:#00695c}
+#approvalCompare{margin-top:10px}
+#approvalCompare summary{width:fit-content;max-width:100%;padding:4px 0;color:#00685f;font-weight:600;cursor:pointer;font-size:13px}
+#approvalCompare table{margin:10px 0;white-space:normal;table-layout:fixed}
+#approvalCompare th,#approvalCompare td{min-width:0;padding:7px 10px;text-align:center;font-weight:400;overflow-wrap:anywhere}
+#approvalCompare th:first-child{width:38%;text-align:left}
+#approvalCompare thead th{font-weight:600}
+#approvalCompare tbody th{background:transparent;color:#243843;font-size:13px}
+#approvalCompare .automatic{color:#006550}
+#approvalCompare :is(.confirmAction,.checkTask,.checkExact){color:#815400}
+#approvalCompare .blockAction{color:#983326}
+#approvalCompare .claudeChecks{color:#495e6b}
+#approvalGuide{margin-top:7px;color:#3e5360}
+#approvalNoProjects{flex-basis:100%}
+#approvalSelect:has(#approvalProject[hidden]) #approvalNew{margin-left:auto}
+#approvalPreset.flex{margin:0}
+#approvalAdd #approvalPreset label{font-size:13px}
+#approvalAddMode{min-width:0}
+@media(max-width:820px){
+ #approvalGlobalChoices{grid-template-columns:1fr}
+ #approvalGlobalChoices label{padding:11px 12px}
+ #approvalGlobalChoices label+label{border-left:0;border-top:1px solid #d4e0e5}
+ #approvalGlobalChoices small{margin-top:2px}
+}
+@media(max-width:640px){
+ #approvalGlobal{padding:12px}
+ #approvalGlobalActions,#approvalGlobal>.flex{gap:8px}
+ #approvalGlobalActions{flex-basis:auto}
+ #approvalCompare th,#approvalCompare td,#approvalCompare tbody th{font-size:12px;padding:8px 3px}
+ #approvalCompare th:first-child{width:32%}
+ :lang(en) #approvalCompare th:first-child{width:29%}
+ :lang(en) #approvalCompare th:nth-child(2){width:18%}
+ :lang(en) #approvalCompare th:nth-child(3){width:27%}
+ :lang(en) #approvalCompare :is(th,td){hyphens:auto;padding-inline:1px}
+ #approvalPreset{flex-basis:100%}
+ #approvalPreset select{flex:1}
+ #approvalGlobalHelp{margin-top:8px}
+}
 #approvalIntro,#approvalHint,#approvalActions p{flex:1 1 340px}
 #approvalIntro p{margin-top:4px}
 #approvalEditor{border:0;padding:0;margin:0;min-inline-size:0}
