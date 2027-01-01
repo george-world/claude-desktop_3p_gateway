@@ -9,7 +9,8 @@ import {approvalPicker} from './approval-picker.mjs';
 const id=value=>typeof value==='string'&&/^[0-9a-f-]{36}$/.test(value);
 const decision=x=>['allow','ask','deny'].includes(x);
 const validMode=x=>['cautious','development','autonomous'].includes(x);
-const validChoice=(p,mode)=>validMode(mode)||p.via==='global'&&mode==='follow';
+const validChoice=mode=>validMode(mode)||mode==='follow';
+const dependsOnGlobal=p=>p.via==='global'||p.mode==='follow';
 const validRules=x=>object(x)&&Object.keys(x).length===Object.keys(defaults).length&&
   Object.keys(defaults).every(k=>decision(x[k])||defaults[k]==='mode'&&x[k]==='mode');
 const canSave=r=>['read','edit','test'].includes(r.kind)&&typeof r.target==='string'&&
@@ -22,7 +23,7 @@ const scopeRank={once:0,session:1,day:2,project:3};
 const emptyCounts=()=>({allow:0,ask:0,deny:0});
 function validProject(p){
   return object(p)&&id(p.id)&&typeof p.root==='string'&&typeof p.enabled==='boolean'&&
-    (p.via===undefined||p.via==='global')&&(p.mode===undefined||validChoice(p,p.mode))&&
+    (p.via===undefined||p.via==='global')&&(p.mode===undefined||validChoice(p.mode))&&
     validRules(p.rules)&&Array.isArray(p.exceptions)&&
     p.exceptions.length<=100&&p.exceptions.every(validRule);
 }
@@ -61,7 +62,9 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
   const hook=p=>projectHook(directory,p.id);
   const status=p=>p.via==='global'?userStatus():hookStatus(p.root,hook(p));
   const mode=p=>p.mode==='follow'?global.mode:p.mode;
-  const enabled=p=>p.enabled&&(p.via!=='global'||global.enabled);
+  const enabled=p=>p.enabled&&(!dependsOnGlobal(p)||global.enabled);
+  // Installed project hooks still need an "inherit" reply while paused.
+  const needsChannel=()=>global.enabled||projects.some(p=>p.enabled&&!p.via);
   try{
     raw=localText(file);
     if(raw!==undefined){
@@ -124,7 +127,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
         const hook=p.via==='global'?shared:status(p);
         return {...p,today:counts[p.id]??emptyCounts(),hook,
           customRules:Object.keys(defaults).some(k=>p.rules[k]!==defaults[k]),
-          effectiveMode:enabled(p)&&!warning&&hook==='installed'?mode(p):null,
+          effectiveMode:enabled(p)&&!warning&&hook==='installed'&&(!dependsOnGlobal(p)||shared==='installed')?mode(p):null,
           exceptions:grants(p).map(r=>({scope:'project',...visible(r),
             changed:r.kind==='test'&&taskFingerprint(p.root,r.target,mode(p))!==r.fingerprint}))};
       }),
@@ -153,7 +156,8 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
       const session=typeof event?.session_id==='string'&&/^[\w.-]{1,160}$/.test(event.session_id)?event.session_id:undefined;
       const p=project==='global'?globalProject(session,event):projects.find(item=>item.id===project&&!item.via);
       if(!p||!enabled(p)||event.hook_event_name!=='PreToolUse')return;
-      if(warning||localText(file)!==raw||status(p)!=='installed')return 'ask';
+      if(warning||localText(file)!==raw||status(p)!=='installed'||
+        !p.via&&p.mode==='follow'&&userStatus()!=='installed')return 'ask';
       const exceptions=grants(p).filter(r=>!r.session||r.session===session);
       const result=inspectAction({...p,mode:mode(p),exceptions},event);
       if(!result)return;
@@ -171,7 +175,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
   }
   function listen(bound){
     port=bound;
-    if(!warning&&(global.enabled||projects.some(enabled))){
+    if(!warning&&needsChannel()){
       try{channel=startChannel(directory,port,review)}catch{warning='channel'}
     }
   }
@@ -180,7 +184,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
     channel=undefined;
   }
   function stopIfIdle(){
-    if(!global.enabled&&!projects.some(enabled)){
+    if(!needsChannel()){
       close();
       warning=undefined;
     }
@@ -190,8 +194,9 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
     if(!body.enabled){
       save(projects,{...global,enabled:false});
       picker.clear();
-      temporary=temporary.filter(r=>!projects.some(p=>p.via==='global'&&p.id===r.project));
-      for(const row of history)if(projects.some(p=>p.via==='global'&&p.id===row.project))sessions.delete(row.id);
+      const paused=new Set(projects.filter(dependsOnGlobal).map(p=>p.id));
+      temporary=temporary.filter(r=>!paused.has(r.project));
+      for(const row of history)if(paused.has(row.project))sessions.delete(row.id);
       stopIfIdle();
       try{updateUserHooks(userDir,hooks,false,global.retain)}catch{return snapshot('globalDetach')}
     }else{
@@ -230,7 +235,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
           const project={id:randomUUID(),root,mode:'development',rules:{...defaults},enabled:false,exceptions:[]};
           if(body.via==='global'){
             if(!global.enabled||userStatus()!=='installed')return [409];
-            if(!eligible(root)||!validChoice(body,body.mode))return [422];
+            if(!eligible(root)||!validChoice(body.mode))return [422];
             Object.assign(project,{via:'global',mode:body.mode,enabled:true});
           }else if(body.via!==undefined||status(project)!=='missing')return [422];
           addProject(project);
@@ -270,7 +275,8 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
           record(history.filter(r=>r.project!==p.id));
           break;
         case 'rules':
-          if(!validRules(body.rules)||(body.mode!==undefined&&!validChoice(p,body.mode)))return [400];
+          if(!validRules(body.rules)||(body.mode!==undefined&&!validChoice(body.mode)))return [400];
+          if(body.mode==='follow'&&p.mode!=='follow'&&(!global.enabled||userStatus()!=='installed'))return [409];
           replace({...p,rules:body.rules,mode:body.mode??p.mode});
           break;
         case 'remember':{

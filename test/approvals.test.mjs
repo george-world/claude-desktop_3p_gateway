@@ -926,3 +926,37 @@ test('project settings can be chosen ahead of time without writing to the projec
   assert.equal((await api.post({...body,action:'add',confirmed:true,revision:off.revision})).status,409);
   assert.deepEqual(await readdir(root),['src']);
 });
+
+test('an existing independent project is checked only once and can explicitly follow or leave the global default',async t=>{
+  const {dir,root,event}=await fixture(t);
+  const original=await live(t,dir);
+  await original.act('list');
+  await original.act('add',{root});
+  const saved=await original.act('enable');
+  const localFile=join(root,'.claude','settings.local.json');
+  const local=await readFile(localFile,'utf8');
+  const [own]=JSON.parse(local).hooks.PreToolUse;
+  await original.close();
+  await writeFile(join(dir,'approvals.local.json'),JSON.stringify({version:2,projects:saved.projects.map(({id,root,enabled,mode,rules,exceptions})=>
+    ({id,root,enabled,mode,rules,exceptions}))}));
+  const {api,prompt,edit}=await startGlobal(t,dir,root,'cautious');
+  const session_id=randomUUID();
+  const independent=async()=> (await runHook(own,event('Write',{file_path:join(root,'example.json')},{session_id}))).hookSpecificOutput?.permissionDecision;
+  await prompt(session_id);
+  assert.equal((await api.message(session_id)).status,503);
+  assert.equal(await edit(session_id),undefined);
+  assert.equal(await independent(),'allow');
+  let state=await api.act('list');
+  assert.equal(state.history.length,1);
+  assert.equal(state.projects[0].effectiveMode,'development');
+  state=await api.act('rules',{mode:'follow',rules:defaults});
+  assert.equal(state.projects[0].effectiveMode,'cautious');
+  assert.equal(await edit(session_id),undefined);
+  assert.equal(await independent(),'ask');
+  await api.act('global',{enabled:false});
+  assert.equal(await independent(),undefined);
+  state=await api.act('rules',{mode:'development',rules:defaults});
+  assert.equal(state.projects[0].effectiveMode,'development');
+  assert.equal(await independent(),'allow');
+  assert.equal(await readFile(localFile,'utf8'),local);
+});

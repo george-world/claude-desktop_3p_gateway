@@ -15,7 +15,7 @@
   "approvalGlobalScope": "本机当前用户的 Code 会话，包含共用设置的 Claude Code 命令行",
   "approvalGlobalInvite": "将{mode}设为全局默认，并在 Claude 用户设置中启用审批钩子？新项目会先在 Code 会话里让你选择，选好后才会开始本地审批。",
   "approvalGlobalChange": "将全局默认从{from}改成{to}？跟随全局的项目将从下一次操作起使用新模式。",
-  "approvalGlobalStop": "移除用户级审批钩子，暂停通过全局审批设置的项目，包括单独指定模式的项目。选择会保留。独立安装了项目钩子的项目仍会生效。",
+  "approvalGlobalStop": "移除用户级审批钩子？通过全局审批启用的项目和所有「跟随全局」的项目都会暂停，设置会保留。独立启用且指定了固定模式的项目仍会生效。",
   "approvalGlobalStarted": "全局审批已启用。请新开一个本地 Code 会话，选择「手动（Manual）」。",
   "approvalGlobalStopped": "全局审批已停用。请新开 Code 会话以加载更改。",
   "approvalGlobalUnavailable": "请重启网关以加载全局审批设置。",

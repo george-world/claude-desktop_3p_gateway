@@ -236,25 +236,26 @@ export function approvalPanel(admin){
     $('FullPath').textContent=$('Project').title=p.root;
     const linked=p.via==='global';
     const installed=p.hook==='installed',broken=['blocked','invalid'].includes(p.hook);
-    const paused=linked&&!state.global.enabled&&p.enabled;
+    const follows=p.mode==='follow';
+    const paused=(linked||follows)&&!state.global.enabled&&p.enabled;
     const good=!!(p.effectiveMode??(!state.global&&p.enabled&&installed));
-    const needsHelp=unavailable||(linked?state.global.enabled&&!shared:broken||p.enabled!==installed);
+    const needsHelp=unavailable||((linked||follows)&&state.global.enabled&&!shared)||(!linked&&(broken||p.enabled!==installed));
     const actual=p.effectiveMode??p.mode;
     $('State').className='badge '+(needsHelp?'decision-ask':good?'ok':'decision-inherit');
     $('State').textContent=t(needsHelp?'approvalCheck':paused?'approvalPaused':good?'approvalCurrentMode':'approvalInactive',
       {mode:modeName(actual)});
     const sharedHint=needsHelp?'approvalGlobalHint':paused?'approvalPausedHint':
       !p.enabled?'approvalSharedOff':p.mode==='follow'?'approvalLinked':'approvalFixed';
-    $('Hint').textContent=unavailable?'':t(linked?sharedHint:broken?'approvalInvalid':good?
+    $('Hint').textContent=unavailable?'':t(linked||follows&&installed?sharedHint:broken?'approvalInvalid':good?
       (shared?'approvalLocalOnly':'approvalOnHint'):p.enabled?'approvalMissing':installed?'approvalDetach':'approvalOffHint');
-    $('Enable').hidden=unavailable||good||broken||linked&&!shared;
+    $('Enable').hidden=unavailable||good||broken||(linked||follows)&&!shared;
     $('Enable').className='primary';
     $('Enable').textContent=t(p.enabled?'approvalRepair':'approvalEnable');
     $('Disable').hidden=!p.enabled&&(linked||!installed);
     $('Remove').hidden=unavailable||p.enabled||!linked&&installed;
     options($('Filter'),['',...decisions,'inherit'],$('Filter').value);
     draft??={...p.rules};
-    modeOptions($('Mode'),linked,p.mode);
+    modeOptions($('Mode'),shared||follows,p.mode);
     overview(p);
     renderRules(p);
     renderHistory();

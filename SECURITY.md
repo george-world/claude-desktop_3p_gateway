@@ -31,7 +31,7 @@ Enable approvals only for trusted work. **Enable global approvals** adds three c
 
 An authenticated `UserPromptSubmit` exchange records the folder and session in memory, omitting the prompt. The gateway offers a local `AskUserQuestion` on an eligible streaming request. Only a matching authenticated `PostToolUse` reply with the same session, folder, question and tool call can register a choice. Ordinary chat text and model tool results cannot grant permissions. The gateway removes its picker blocks before forwarding the conversation, but local transcripts and optional Debug logs can include the exchange. Protect your local hook settings, programs and other installed hooks.
 
-With global approvals off, enabling a folder installs a separate hook in `.claude/settings.local.json`. This remains independent of the global switch. Keep it local and consider other users or automation sharing the folder.
+With global approvals off, enabling a folder installs a separate hook in `.claude/settings.local.json`. Its fixed mode stays active when global approvals are off. Choosing **Follow global** makes it pause with the global setting. Keep it local and consider other users or automation sharing the folder.
 
 The gateway makes a decision before a tool runs. Claude's own permission rules can still block an action or ask for confirmation. [[S5]] The check covers selected tools and recognizable inputs. File contents, obfuscated commands, indirect effects and changes after a path check are outside its protection. A trusted test or build can run arbitrary project and dependency code. Review those sources again after updates, even if `package.json` did not change.
 

@@ -15,7 +15,7 @@
   "approvalGlobalScope": "This user’s local Code sessions, including Claude Code CLI with shared settings",
   "approvalGlobalInvite": "Enable {mode} as the default? This adds local approval hooks to your Claude user settings. In new projects you choose a mode in Code before local approvals take effect.",
   "approvalGlobalChange": "Change the default from {from} to {to}? Projects following the global default will use it from the next action.",
-  "approvalGlobalStop": "Remove the user hooks and pause projects using global approvals, including fixed modes. Their choices are saved. Independently installed project hooks stay active.",
+  "approvalGlobalStop": "Remove the user hooks? Projects using them and all projects set to Follow global will pause. Choices are saved. Independently enabled folders with a fixed mode stay active.",
   "approvalGlobalStarted": "Global approvals enabled. Start a new local Code session in Manual mode.",
   "approvalGlobalStopped": "Global approvals are off. Start a new Code session to refresh the settings.",
   "approvalGlobalUnavailable": "Restart the gateway to load global approval settings.",
