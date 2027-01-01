@@ -43,7 +43,7 @@ const assets = new Map([
 // The optional monitor enables management endpoints. A log callback alone
 // lets a caller observe inference without exposing the dashboard.
 export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[]}, sync = null, access = credentials(picker,{}),
-    verifyPeer = process.platform==='win32' ? sameWindowsUser : null, approvalConfig) {
+    verifyPeer = process.platform==='win32' ? sameWindowsUser : null, approvalConfig, approvalUserDir) {
   let revision = randomUUID(), writing = false;
   const service = { defaultPort, instance: randomUUID(), pid: process.pid, startedAt: Date.now() - Math.round(process.uptime()*1000) };
   if (access.multi) service.providers = { configured:access.configured, error:access.error, localUnlock:!!verifyPeer };
@@ -104,7 +104,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
 
   const routes = () => entries(picker);
   const debug=createDebug(access,{dir:monitor?.directory});
-  const approvals=monitor?.directory&&!access.error?createApprovals(monitor.directory,approvalConfig):null;
+  const approvals=monitor?.directory&&!access.error?createApprovals(monitor.directory,approvalConfig,approvalUserDir):null;
   let choosingProject=false;
   const routerIds = () => routes().filter(r=>r.provider==='openrouter').map(r=>r.modelId);
   const menu = () => ({ revision, ids:routerIds(), definitions, items:desktopItems(routes(),picker), ...(access.multi ? {routes:routes()} : {}) });

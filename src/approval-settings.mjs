@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {join,relative} from 'node:path';
+import {dirname,isAbsolute,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {projectRoot} from './approval-policy.mjs';
@@ -35,27 +35,43 @@ export function publish(path,text,expected) {
   }finally{try{unlinkSync(temp)}catch{}}
 }
 
-function settings(root) {
-  if(projectRoot(root)!==root||!relative(homedir(),root))throw Error('folder');
-  const folder=join(root,'.claude'),file=join(folder,'settings.local.json');
-  if(lstatSync(folder,{throwIfNoEntry:false})&&projectRoot(folder)!==folder)throw Error('folder');
-  const raw=localText(file);
-  const text=raw??'{}\n';
-  const data=JSON.parse(text.replace(/^\ufeff/,''));
-  if(!object(data)||('hooks' in data&&!object(data.hooks))||
-    (data.hooks&&'PreToolUse' in data.hooks&&!Array.isArray(data.hooks.PreToolUse)))throw Error('format');
-  return {folder,file,raw,text,data,entries:data.hooks?.PreToolUse??[]};
+// The same editor handles the project file and the user's shared settings.
+// The caller selects the location. No path from a Dashboard request can name
+// a user settings file.
+export function userHooks(directory){
+  const PreToolUse=projectHook(directory,'global');
+  const {hooks}=PreToolUse;
+  return {PreToolUse,UserPromptSubmit:{hooks},PostToolUse:{matcher:'^AskUserQuestion$',hooks}};
 }
 
-// Older installations have the same command but a narrower tool matcher.
-const owned=(entry,hook)=>isDeepStrictEqual(entry,hook)||
-  isDeepStrictEqual(entry,{...hook,matcher:hook.matcher.replace('|Grep|Glob','')});
+function settings(root,user){
+  const folder=user?root:join(root,'.claude');
+  if(!user&&(projectRoot(root)!==root||!relative(homedir(),root)))throw Error('folder');
+  if(!isAbsolute(folder))throw Error('folder');
+  const existing=lstatSync(folder,{throwIfNoEntry:false})?folder:dirname(folder);
+  if(projectRoot(existing)!==existing)throw Error('folder');
+  const file=join(folder,user?'settings.json':'settings.local.json');
+  const raw=localText(file),text=raw??'{}\n';
+  const data=JSON.parse(text.replace(/^\ufeff/,''));
+  if(!object(data)||('hooks' in data&&!object(data.hooks)))throw Error('format');
+  return {folder,file,raw,text,data};
+}
 
-export function hookStatus(root,hook) {
+const owned=(entry,hook)=>isDeepStrictEqual(entry,hook)||
+  (hook.matcher?.includes('|Grep|Glob')&&isDeepStrictEqual(entry,{...hook,matcher:hook.matcher.replace('|Grep|Glob','')}));
+
+function entries(data,event){
+  if(data.hooks&&event in data.hooks&&!Array.isArray(data.hooks[event]))throw Error('format');
+  return data.hooks?.[event]??[];
+}
+
+export function hookStatus(root,hook,user=false) {
   try{
-    const {entries,data}=settings(root);
+    const {data}=settings(root,user);
     if(data.disableAllHooks||data.allowManagedHooksOnly)return 'blocked';
-    return entries.some(e=>owned(e,hook))?'installed':'missing';
+    const matches=Object.entries(user?hook:{PreToolUse:hook}).map(([event,entry])=>
+      entries(data,event).some(e=>owned(e,entry)));
+    return matches.every(Boolean)?'installed':matches.some(Boolean)?'partial':'missing';
   }catch{return 'invalid'}
 }
 
@@ -68,48 +84,70 @@ function insert(text,pattern,fragment,nonempty) {
   return text.slice(0,at)+fragment+(nonempty?',':'')+text.slice(at);
 }
 
-export function updateProjectHook(root,hook,enable,retain) {
-  const {folder,file,raw,text,data,entries}=settings(root);
-  const matches=e=>owned(e,hook);
-  if(enable&&(data.disableAllHooks||data.allowManagedHooksOnly))throw Error('blocked');
-  if(entries.some(matches)===enable)return retain;
-  const encoded=JSON.stringify(enable?hook:entries.find(matches));
+function edit(text,data,event,hook,enable,retain){
+  const list=entries(data,event),matches=e=>owned(e,hook);
+  if(list.some(matches)===enable)return {text,retain};
+  const encoded=JSON.stringify(enable?hook:list.find(matches));
   let next;
   if(enable){
-    // Remember only which empty containers belonged to the user. Never copy
-    // the contents of a project's settings into gateway storage.
-    retain=data.hooks?.PreToolUse?'entries':data.hooks?'hooks':undefined;
-    if(!data.hooks)next=insert(text,/^\s*\{/g,'"hooks":{"PreToolUse":['+encoded+']}',Object.keys(data).length);
-    else if(!data.hooks.PreToolUse)next=insert(text,/"hooks"\s*:\s*\{/g,'"PreToolUse":['+encoded+']',Object.keys(data.hooks).length);
-    else next=insert(text,/"PreToolUse"\s*:\s*\[/g,encoded,entries.length);
+    retain=data.hooks?.[event]?'entries':data.hooks?'hooks':undefined;
+    const field='"'+event+'":['+encoded+']';
+    if(!data.hooks)next=insert(text,/^\s*\{/g,'"hooks":{'+field+'}',Object.keys(data).length);
+    else if(!data.hooks[event])next=insert(text,/"hooks"\s*:\s*\{/g,field,Object.keys(data.hooks).length);
+    else next=insert(text,new RegExp('"'+event+'"\\s*:\\s*\\[','g'),encoded,list.length);
     data.hooks??={};
-    data.hooks.PreToolUse=[hook,...entries];
+    data.hooks[event]=[hook,...list];
   }else{
-    data.hooks.PreToolUse=entries.filter(e=>!matches(e));
-    next=text.replace(encoded+(entries.length>1?',':''),'');
-    if(!data.hooks.PreToolUse.length&&retain!=='entries'){
-      delete data.hooks.PreToolUse;
-      next=next.replace('"PreToolUse":[]'+(Object.keys(data.hooks).length?',':''),'');
+    data.hooks[event]=list.filter(e=>!matches(e));
+    next=text.replace(encoded+(list.length>1?',':''),'');
+    if(!data.hooks[event].length&&retain!=='entries'){
+      delete data.hooks[event];
+      next=next.replace('"'+event+'":[]'+(Object.keys(data.hooks).length?',':''),'');
       if(!Object.keys(data.hooks).length&&retain!=='hooks'){
         delete data.hooks;
         next=next.replace('"hooks":{}'+(Object.keys(data).length?',':''),'');
       }
     }
-    // A user or another tool may have reformatted the settings while active.
+    // If another program formatted the file, remove only the exact owned
+    // entries and keep all other keys, including integers beyond JS precision.
     if(!equivalent(next,data)){
       const original=JSON.parse(text.replace(/^\ufeff/,''),(_,value,context)=>
         typeof value==='number'?JSON.rawJSON(context.source):value);
       if(!data.hooks)delete original.hooks;
-      else if(!data.hooks.PreToolUse)delete original.hooks.PreToolUse;
-      else original.hooks.PreToolUse=original.hooks.PreToolUse.filter((_,i)=>!matches(entries[i]));
+      else if(!data.hooks[event])delete original.hooks[event];
+      else original.hooks[event]=original.hooks[event].filter((_,i)=>!matches(list[i]));
       next=(text.startsWith('\ufeff')?'\ufeff':'')+JSON.stringify(original,null,2)+'\n';
     }
   }
   if(!equivalent(next,data)||Buffer.byteLength(next)>1024*1024)throw Error('format');
-  if(!lstatSync(folder,{throwIfNoEntry:false}))mkdirSync(folder,{mode:0o700});
-  if(projectRoot(folder)!==folder)throw Error('folder');
-  publish(file,next,raw);
-  return retain;
+  return {text:next,retain};
+}
+
+function update(root,hooks,enable,retain,user){
+  const file=settings(root,user);
+  if(enable&&(file.data.disableAllHooks||file.data.allowManagedHooksOnly))throw Error('blocked');
+  const saved={...retain};
+  const names=Object.keys(hooks);
+  let text=file.text;
+  for(const event of enable?names:names.reverse()){
+    const result=edit(text,file.data,event,hooks[event],enable,saved[event]);
+    text=result.text;
+    saved[event]=result.retain;
+  }
+  if(text!==file.text){
+    if(!lstatSync(file.folder,{throwIfNoEntry:false}))mkdirSync(file.folder,{mode:0o700});
+    if(projectRoot(file.folder)!==file.folder)throw Error('folder');
+    publish(file.file,text,file.raw);
+  }
+  return saved;
+}
+
+export function updateProjectHook(root,hook,enable,retain){
+  return update(root,{PreToolUse:hook},enable,{PreToolUse:retain},false).PreToolUse;
+}
+
+export function updateUserHooks(folder,hooks,enable,retain){
+  return update(folder,hooks,enable,retain,true);
 }
 
 function equivalent(text,expected) {

@@ -251,7 +251,7 @@ async function live(t,dir){
   const access=credentials(picker,{CLAUDE_GATEWAY_TOKEN:randomUUID()});
   const mon=await createMonitor(dir);
   let calls=0;
-  const srv=bridge(async()=>{calls++;throw Error('No inference')},null,mon,picker,null,access);
+  const srv=bridge(async()=>{calls++;throw Error('No inference')},null,mon,picker,null,access,undefined,dir,join(dir,'User config'));
   srv.listen(0,'127.0.0.1');
   await once(srv,'listening');
   const origin='http://127.0.0.1:'+srv.address().port;
@@ -695,4 +695,60 @@ test('explicit review takes priority over a mode and harmless documentation sear
   assert.equal(check('PowerShell',{command:'Get-ChildItem -Path .\\src'}).decision,'allow');
   assert.equal(check('PowerShell',{command:'Move-Item .\\src\\main.js .\\src\\new.js'}).decision,'allow');
   assert.notEqual(check('Bash',{command:'git add src\\main.js'}).decision,'allow');
+});
+
+test('global opt-in owns only its user hooks and leaves existing project settings and commands intact',async t=>{
+  const {dir,root}=await fixture(t);
+  const folder=join(dir,'User config'),settings=join(folder,'settings.json');
+  await mkdir(folder);
+  const original='\ufeff{"serial":9007199254740993,"hooks":{"UserPromptSubmit":[],"PostToolUse":[{"matcher":"Edit","hooks":[]}]},"other":true}\r\n';
+  await writeFile(settings,original);
+  const api=await live(t,dir);
+  const before=await api.act('list');
+  assert.equal(before.global.enabled,false);
+  assert.equal(before.global.mode,'development');
+  const global={action:'global',mode:'development',enabled:true,language:'zh-CN',revision:before.revision};
+  assert.equal((await api.post(global)).status,400);
+  assert.equal((await api.post({...global,confirmed:true},{'X-Gateway-Session':''})).status,403);
+  assert.equal((await api.post({...global,mode:'unknown',confirmed:true})).status,400);
+  assert.equal(await readFile(settings,'utf8'),original);
+  const state=await api.act('global',{...global,confirmed:true});
+  assert.equal(state.global.hook,'installed');
+  const updated=await readFile(settings,'utf8');
+  const hooks=JSON.parse(updated.slice(1)).hooks;
+  assert.equal(hooks.UserPromptSubmit.length,1);
+  assert.equal(hooks.PostToolUse.length,2);
+  assert.equal(hooks.PostToolUse[0].matcher,'^AskUserQuestion$');
+  assert.equal(hooks.PreToolUse.length,1);
+  assert.equal(hooks.PreToolUse[0].hooks[0].command,process.execPath);
+  assert.deepEqual(await readdir(root),['src']);
+  assert.equal((await api.act('global',{enabled:true,mode:'cautious',language:'en'})).global.mode,'cautious');
+  assert.equal(await readFile(settings,'utf8'),updated);
+  await api.close();
+  const again=await live(t,dir);
+  assert.equal((await again.act('list')).global.hook,'installed');
+  assert.equal((await again.act('global',{enabled:false})).global.enabled,false);
+  assert.equal(await readFile(settings,'utf8'),original);
+  assert.equal(api.calls(),0);
+});
+
+test('global install refuses blocked, malformed and linked user settings without partial writes',async t=>{
+  const {dir,root}=await fixture(t);
+  const folder=join(dir,'User config'),file=join(folder,'settings.json');
+  await mkdir(folder);
+  const api=await live(t,dir);
+  const {revision}=await api.act('list');
+  const enable=()=>api.post({action:'global',enabled:true,mode:'development',language:'en',confirmed:true,revision});
+  for(const text of ['{','{"hooks":{"PostToolUse":{}}}','{"disableAllHooks":true}','{"allowManagedHooksOnly":true}']){
+    await writeFile(file,text);
+    assert.equal((await enable()).status,422);
+    assert.equal(await readFile(file,'utf8'),text);
+    assert.equal((await api.act('list')).global.enabled,false);
+  }
+  await rm(file);
+  const other=join(root,'settings.json');
+  await writeFile(other,'{}');
+  await link(other,file);
+  assert.equal((await enable()).status,422);
+  assert.equal(await readFile(other,'utf8'),'{}');
 });

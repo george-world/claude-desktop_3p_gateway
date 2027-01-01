@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
+import {homedir} from 'node:os';
 import {join,relative} from 'node:path';
 import {defaults,inspectAction,projectRoot,sameTarget,taskFingerprint} from './approval-policy.mjs';
-import {hookStatus,localText,object,projectHook,publish,updateProjectHook} from './approval-settings.mjs';
+import {hookStatus,localText,object,projectHook,publish,updateProjectHook,updateUserHooks,userHooks} from './approval-settings.mjs';
 import {startChannel} from './approval-channel.mjs';
 
 const id=value=>typeof value==='string'&&/^[0-9a-f-]{36}$/.test(value);
@@ -25,9 +26,12 @@ function validProject(p){
 
 // All project mutations are synchronous and serialized on the gateway event
 // loop. Only the authenticated Dashboard receives paths, rules or history.
-export function createApprovals(directory,config=directory){
+export function createApprovals(directory,config=directory,userDir=process.env.CLAUDE_CONFIG_DIR||join(homedir(),'.claude')){
   const file=join(config,'approvals.local.json');
   const audit=join(directory,'approval-history.local.json');
+  const hooks=userHooks(directory);
+  const userStatus=()=>hookStatus(userDir,hooks,true);
+  let global={enabled:false,mode:'development',language:'en'};
   let raw,projects=[],revision=randomUUID(),version=0,port,channel,warning;
   let history=[],historyWarning=false;
   let day=new Date().toDateString(),counts={};
@@ -56,7 +60,12 @@ export function createApprovals(directory,config=directory){
     raw=localText(file);
     if(raw!==undefined){
       const data=JSON.parse(raw);
-      if(![1,2].includes(data.version)||!Array.isArray(data.projects)||!data.projects.every(validProject))throw Error();
+      if(![1,2,3].includes(data.version)||!Array.isArray(data.projects)||!data.projects.every(validProject))throw Error();
+      if(data.version===3){
+        if(!object(data.global)||typeof data.global.enabled!=='boolean'||!validMode(data.global.mode)||
+          !['en','zh-CN'].includes(data.global.language))throw Error();
+        global=data.global;
+      }
       // Existing folders retain their original scope until the owner opts in.
       projects=data.projects.map(p=>({mode:'cautious',...p}));
     }
@@ -88,17 +97,18 @@ export function createApprovals(directory,config=directory){
     try{publish(audit,JSON.stringify({day,counts,history})+'\n');historyWarning=false}
     catch{historyWarning=true}
   }
-  function save(next){
-    // A previous gateway must never interpret a 24-hour grant as permanent.
-    const text=JSON.stringify({version:2,projects:next})+'\n';
+  function save(next,settings=global){
+    const text=JSON.stringify({version:3,global:settings,projects:next})+'\n';
     if(Buffer.byteLength(text)>1024*1024)throw Error('limit');
     publish(file,text,raw);
     raw=text;
     projects=next;
+    global=settings;
     changed();
   }
   function snapshot(notice){
     return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
+      global:{enabled:global.enabled,mode:global.mode,language:global.language,hook:userStatus()},
       projects:projects.map(p=>({...p,today:counts[p.id]??emptyCounts(),hook:status(p),exceptions:grants(p).map(r=>({scope:'project',...visible(r),
         changed:r.kind==='test'&&taskFingerprint(p.root,r.target,p.mode)!==r.fingerprint}))})),
       history:history.map(r=>({...visible(r),canSave:canSave(r),canSession:sessions.has(r.id)}))}];
@@ -127,7 +137,7 @@ export function createApprovals(directory,config=directory){
   }
   function listen(bound){
     port=bound;
-    if(!warning&&projects.some(p=>p.enabled)){
+    if(!warning&&(global.enabled||projects.some(p=>p.enabled))){
       try{channel=startChannel(directory,port,review)}catch{warning='channel'}
     }
   }
@@ -135,17 +145,47 @@ export function createApprovals(directory,config=directory){
     channel?.close();
     channel=undefined;
   }
+  function stopIfIdle(){
+    if(!global.enabled&&!projects.some(p=>p.enabled)){
+      close();
+      warning=undefined;
+    }
+  }
+  function setGlobal(body){
+    if(typeof body.enabled!=='boolean')return [400];
+    if(!body.enabled){
+      save(projects,{...global,enabled:false});
+      stopIfIdle();
+      try{updateUserHooks(userDir,hooks,false,global.retain)}catch{return snapshot('globalDetach')}
+    }else{
+      if(!validMode(body.mode)||!['zh-CN','en'].includes(body.language))return [400];
+      if(localText(file)!==raw)return [409];
+      const installed=userStatus();
+      let retain=global.retain;
+      channel??=startChannel(directory,port,review);
+      try{
+        retain=updateUserHooks(userDir,hooks,true,retain);
+        save(projects,{enabled:true,mode:body.mode,language:body.language,retain});
+      }catch(e){
+        if(installed==='missing')try{updateUserHooks(userDir,hooks,false,retain)}catch{}
+        stopIfIdle();
+        throw e;
+      }
+    }
+    return snapshot();
+  }
   function command(body){
     refreshTime();
     if(body.action==='list')return snapshot();
-    if(warning&&!(warning==='channel'&&body.action==='disable'))return [503];
+    if(warning&&!(warning==='channel'&&(body.action==='disable'||body.action==='global'&&body.enabled===false)))return [503];
     if(body.confirmed!==true)return [400];
     if(body.revision!==revision)return [409];
     const p=projects.find(item=>item.id===body.project);
-    if(!p&&body.action!=='add')return [404];
+    if(!p&&!['add','global'].includes(body.action))return [404];
     const replace=next=>save(projects.map(item=>item===p?next:item));
     try{
       switch(body.action){
+        case 'global':return setGlobal(body);
         case 'add':{
           const root=projectRoot(body.root);
           if(projects.some(item=>!relative(root,item.root)))return [409];
@@ -163,7 +203,7 @@ export function createApprovals(directory,config=directory){
             replace({...p,enabled:true,retain});
           }catch(e){
             if(!installed)try{updateProjectHook(p.root,hook(p),false,retain)}catch{}
-            if(!projects.some(item=>item.enabled))close();
+            stopIfIdle();
             throw e;
           }
           break;
@@ -173,10 +213,7 @@ export function createApprovals(directory,config=directory){
           replace({...p,enabled:false});
           temporary=temporary.filter(r=>r.project!==p.id);
           for(const row of history)if(row.project===p.id)sessions.delete(row.id);
-          if(!projects.some(item=>item.enabled)){
-            close();
-            warning=undefined;
-          }
+          stopIfIdle();
           try{updateProjectHook(p.root,hook(p),false,p.retain)}catch{return snapshot('detach')}
           break;
         case 'remove':
