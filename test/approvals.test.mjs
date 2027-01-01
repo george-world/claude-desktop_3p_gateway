@@ -906,3 +906,23 @@ test('pending choices never authorize an unselected folder, an invalid answer or
   assert.equal((await api.message(another)).status,503);
   assert.equal((await api.act('list')).history.length,0);
 });
+
+test('project settings can be chosen ahead of time without writing to the project or overriding global opt-in',async t=>{
+  const {dir,root}=await fixture(t);
+  const {api,prompt,edit}=await startGlobal(t,dir,root);
+  const body={root,via:'global',mode:'cautious'};
+  const state=await api.act('add',body);
+  assert.equal(state.projects[0].via,'global');
+  assert.equal(state.projects[0].enabled,true);
+  assert.equal(state.projects[0].effectiveMode,'cautious');
+  const session=randomUUID();
+  await prompt(session);
+  assert.equal((await api.message(session)).status,503);
+  assert.equal(await edit(session),'ask');
+  assert.deepEqual(await readdir(root),['src']);
+  await api.act('disable');
+  await api.act('remove');
+  const off=await api.act('global',{enabled:false});
+  assert.equal((await api.post({...body,action:'add',confirmed:true,revision:off.revision})).status,409);
+  assert.deepEqual(await readdir(root),['src']);
+});

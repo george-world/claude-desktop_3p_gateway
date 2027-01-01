@@ -117,20 +117,26 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
     picker.forgetFolder(p.root);
   }
   function snapshot(notice){
+    const shared=userStatus();
     return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
-      global:{enabled:global.enabled,mode:global.mode,language:global.language,hook:userStatus()},
-      projects:projects.map(p=>({...p,today:counts[p.id]??emptyCounts(),hook:status(p),
-        effectiveMode:enabled(p)&&!warning&&status(p)==='installed'?mode(p):null,
-        exceptions:grants(p).map(r=>({scope:'project',...visible(r),
-          changed:r.kind==='test'&&taskFingerprint(p.root,r.target,mode(p))!==r.fingerprint}))})),
+      global:{enabled:global.enabled,mode:global.mode,language:global.language,hook:shared},
+      projects:projects.map(p=>{
+        const hook=p.via==='global'?shared:status(p);
+        return {...p,today:counts[p.id]??emptyCounts(),hook,
+          effectiveMode:enabled(p)&&!warning&&hook==='installed'?mode(p):null,
+          exceptions:grants(p).map(r=>({scope:'project',...visible(r),
+            changed:r.kind==='test'&&taskFingerprint(p.root,r.target,mode(p))!==r.fingerprint}))};
+      }),
       history:history.map(r=>({...visible(r),canSave:canSave(r),canSession:sessions.has(r.id)}))}];
+  }
+  function eligible(root){
+    const path=relative(userDir,root);
+    return !!relative(root,homedir())&&(isAbsolute(path)||path==='..'||path.startsWith('..'+sep));
   }
   function globalProject(session,event){
     if(!global.enabled||!session||event?.permission_mode!=='default'||typeof event.cwd!=='string')return;
     const root=projectRoot(event.root);
-    if(!isAbsolute(event.cwd)||relative(root,event.cwd)||!relative(root,homedir()))return;
-    const path=relative(userDir,root);
-    if(!isAbsolute(path)&&path!=='..'&&!path.startsWith('..'+sep))return;
+    if(!isAbsolute(event.cwd)||relative(root,event.cwd)||!eligible(root))return;
     const p=projects.find(item=>!relative(item.root,root));
     if(p)return p.via==='global'?p:undefined;
     if(event.hook_event_name==='PreToolUse'||warning||localText(file)!==raw||userStatus()!=='installed')return;
@@ -221,7 +227,11 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
           const root=projectRoot(body.root);
           if(projects.some(item=>!relative(root,item.root)))return [409];
           const project={id:randomUUID(),root,mode:'development',rules:{...defaults},enabled:false,exceptions:[]};
-          if(status(project)!=='missing')return [422];
+          if(body.via==='global'){
+            if(!global.enabled||userStatus()!=='installed')return [409];
+            if(!eligible(root)||!validChoice(body,body.mode))return [422];
+            Object.assign(project,{via:'global',mode:body.mode,enabled:true});
+          }else if(body.via!==undefined||status(project)!=='missing')return [422];
           addProject(project);
           break;
         }
