@@ -7,7 +7,8 @@ import {join,dirname,basename,sep} from 'node:path';
 import {inspectAction, defaults} from '../src/approval-policy.mjs';
 
 async function fixture(t) {
-  const dir=await mkdtemp(join(tmpdir(),'gateway-rules-'));
+  // Windows CI can supply an 8.3 TEMP alias, which projectRoot intentionally rejects.
+  const dir=await mkdtemp(join(realpathSync.native(tmpdir()),'gateway-rules-'));
   t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3}));
   const root=join(dir,'示例 Example app');
   await mkdir(join(root,'src'),{recursive:true});

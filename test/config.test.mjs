@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 // Deliberately include CRLF, an escaped placeholder and an integer beyond
 // JS precision. Parsing and reserializing the whole profile would alter it.
 async function fixture(t){
-  const dir=await mkdtemp(join(tmpdir(),'gateway-profile-'));
+  // Desktop discovery rejects aliases, including Windows CI's 8.3 TEMP path.
+  const dir=await mkdtemp(join(await realpath(tmpdir()),'gateway-profile-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const id=randomUUID();
   const index=join(dir,'_meta.json'),file=join(dir,id+'.json');
