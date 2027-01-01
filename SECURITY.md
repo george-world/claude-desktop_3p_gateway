@@ -27,7 +27,9 @@ Other local users and processes can read statistics, model names, local paths an
 
 ## Project approvals
 
-Enable approvals only for trusted work. **Enable global approvals** adds three command hooks to the current Claude user's `settings.json`. Local Code and CLI sessions that load this file share the hooks. Only default (Manual) mode participates. In a new folder, selecting an option grants the displayed policy to the **project folder**, including future sessions. **Follow global** also opts that folder into later global mode changes. A fixed mode keeps its own permissions. Skip the question if unsure.
+Enable approvals only for trusted work. **Enable global approvals** adds three command hooks to the current Claude user's `settings.json`. Local Code and CLI sessions that load this file share the hooks. In a new folder, selecting an option grants the displayed policy to the **project folder**, including future sessions. **Follow global** also opts that folder into later global mode changes. A fixed mode keeps its own permissions. Skip the question if unsure.
+
+Manual, Accept edits and Auto can present the question. Only Manual (`default`) receives automatic allows. In Accept edits and Auto, local rules can still request review or deny a tool call. An allowed action goes back to Claude's permission checks without consuming a one-use allow. The gateway never changes Claude's permission mode. Plan, don't ask, bypass and unknown modes do not participate.
 
 An authenticated `UserPromptSubmit` exchange records the folder and session in memory, omitting the prompt. The gateway offers a local `AskUserQuestion` on an eligible streaming request. Only a matching authenticated `PostToolUse` reply with the same session, folder, question and tool call can register a choice. Ordinary chat text and model tool results cannot grant permissions. The gateway removes its picker blocks before forwarding the conversation, but local transcripts and optional Debug logs can include the exchange. Protect your local hook settings, programs and other installed hooks.
 

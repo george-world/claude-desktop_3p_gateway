@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
 import {isAbsolute,join,relative,sep} from 'node:path';
-import {defaults,inspectAction,projectRoot,sameTarget,taskFingerprint} from './approval-policy.mjs';
+import {defaults,inspectAction,interactiveMode,projectRoot,sameTarget,taskFingerprint} from './approval-policy.mjs';
 import {hookStatus,localText,object,projectHook,publish,updateProjectHook,updateUserHooks,userHooks} from './approval-settings.mjs';
 import {startChannel} from './approval-channel.mjs';
 import {approvalPicker} from './approval-picker.mjs';
@@ -138,13 +138,13 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
     return !!relative(root,homedir())&&(isAbsolute(path)||path==='..'||path.startsWith('..'+sep));
   }
   function globalProject(session,event){
-    if(!global.enabled||!session||event?.permission_mode!=='default'||typeof event.cwd!=='string')return;
+    if(!global.enabled||!session||!interactiveMode(event?.permission_mode)||typeof event.cwd!=='string')return;
     const root=projectRoot(event.root);
     if(!isAbsolute(event.cwd)||relative(root,event.cwd)||!eligible(root))return;
     const p=projects.find(item=>!relative(item.root,root));
     if(p)return p.via==='global'?p:undefined;
     if(event.hook_event_name==='PreToolUse'||warning||localText(file)!==raw||userStatus()!=='installed')return;
-    if(event.hook_event_name==='UserPromptSubmit')picker.register(session,root);
+    if(event.hook_event_name==='UserPromptSubmit')picker.register(session,root,event.permission_mode);
     if(event.hook_event_name==='PostToolUse'){
       const choice=picker.answer(session,root,event);
       if(choice)addProject({id:randomUUID(),via:'global',root,enabled:true,mode:choice,rules:{...defaults},exceptions:[]});

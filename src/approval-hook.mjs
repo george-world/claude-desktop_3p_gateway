@@ -1,6 +1,7 @@
 // Claude Code starts this entry point directly, with no shell. Keep stdout
 // strictly limited to the hook contract. Never echo input or a connection error.
 import {consult} from './approval-channel.mjs';
+import {interactiveMode} from './approval-policy.mjs';
 
 let pre=false;
 async function check(){
@@ -11,7 +12,7 @@ async function check(){
     if(raw.length>16*1024*1024)throw Error('size');
   }
   const {hook_event_name,permission_mode,cwd,tool_name,tool_input,session_id,tool_use_id,tool_response}=JSON.parse(raw);
-  if(permission_mode!=='default')return 'inherit';
+  if(!interactiveMode(permission_mode))return 'inherit';
   const [directory,project]=process.argv.slice(2);
   const event={hook_event_name,permission_mode,cwd,session_id};
   if(project==='global'){

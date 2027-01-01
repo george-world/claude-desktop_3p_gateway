@@ -43,7 +43,7 @@ Get-Content .\logs\requests.jsonl -Tail 10 -Wait
 
 [Switch between a Claude subscription and OpenRouter](docs/switch-between-claude-and-openrouter.md) · [Daily use and upgrades](docs/daily-use-and-upgrades.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Open [Local approvals] in the dashboard. Choose **Enable global approvals** to set up once, then start a new local Claude Desktop Code session in **Manual** mode. In a new folder, send your first message and choose **Follow global** or a fixed mode in the conversation. The dashboard remembers the folder and compares **Cautious**, **Development** (default) and **Autonomous**. You can also keep global approvals off and enable one trusted project at a time.
+Open [Local approvals] in the dashboard. Choose **Enable global approvals** and start a new local Claude Desktop Code session. In a new folder, send your first message and choose **Follow global** or a fixed mode in the conversation. Use **Manual** for automatic local approvals. **Accept edits** and **Auto** also let you choose, but Claude retains its own permission checks. The dashboard remembers the folder and compares **Cautious**, **Development** (default) and **Autonomous**. You can also keep global approvals off and enable one trusted project at a time.
 
 ## Development and verification
 

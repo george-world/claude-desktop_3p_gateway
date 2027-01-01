@@ -102,7 +102,7 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 **Set up once.** Open **Local approvals** and compare the three modes. **Development** is preselected. Click **Enable global approvals** and review the scope. This adds entries to the current user's Claude settings. Local Desktop and CLI sessions can share these settings. Review any trust prompts yourself. [[S9]]
 
-1. Open a folder in a new local Claude Desktop **Code** session. Choose **Manual** and send your first message.
+1. Open a folder in a new local Claude Desktop **Code** session and send your first message. Choose **Manual** for automatic local approvals. **Accept edits** and **Auto** can also show the question. In those modes local rules can ask or deny, and Claude checks actions the gateway allows.
 2. If the folder has no setting, a compatible client presents the choice in the conversation. Pick **Follow global** to use today's default and future changes, or choose a fixed mode for the folder. Both choices are saved. Skipping grants nothing. The picker uses Code's `AskUserQuestion` interaction and adds no model call. Your original task still uses your selected model. [[S10]]
 3. **Project settings** shows the saved choice and the active mode. Use **Set up a project** to choose in advance or if the client cannot display the question. Change the project mode at any time in this panel. Changing a mode applies to the next eligible tool action. A previously opened prompt still needs an answer in Code.
 

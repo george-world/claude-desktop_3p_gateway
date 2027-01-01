@@ -139,9 +139,20 @@ function review(project,kind,tool,target,fingerprint) {
   return {...item,decision:action,reason:kind==='other'?'unmatched':'category'};
 }
 
+export const interactiveMode=mode=>['default','acceptEdits','auto'].includes(mode);
+
 export function inspectAction(project,event) {
-  if(event?.hook_event_name!=='PreToolUse'||event.permission_mode!=='default'||
+  if(event?.hook_event_name!=='PreToolUse'||!interactiveMode(event.permission_mode)||
      !localPath(event.cwd)||!isAbsolute(event.cwd)||relative(project.root,event.cwd)!=='')return;
+  const result=inspectTool(project,event);
+  // Never turn a local allow into a bypass of Desktop's own checks. In
+  // particular, don't spend a one-use allow when Claude still decides.
+  if(event.permission_mode!=='default'&&result?.decision==='allow')
+    return {...result,decision:'inherit',reason:'native',applied:undefined};
+  return result;
+}
+
+function inspectTool(project,event){
   const {tool_name:tool,tool_input:input}=event;
   if(!input||typeof input!=='object'||Array.isArray(input))return;
   if(['Read','Write','Edit'].includes(tool)&&typeof input.file_path==='string'){

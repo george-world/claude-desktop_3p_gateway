@@ -20,7 +20,7 @@ async function fixture(t) {
   return {dir,root,file,project,event,check};
 }
 
-test('Manual mode reviews ordinary files in the selected project and leaves other sessions alone',async t=>{
+test('only Manual can grant permissions and other eligible modes can still ask or deny',async t=>{
   const {dir,file,project,check}=await fixture(t);
   const edit={file_path:file,old_string:'demo',new_string:'new text'};
   assert.equal(check('Read',{file_path:file}).decision,'allow');
@@ -28,7 +28,9 @@ test('Manual mode reviews ordinary files in the selected project and leaves othe
   assert.equal(check('Write',{file_path:'src/new.ts',content:'sample'}).decision,'allow');
   project.rules.edit='ask';
   assert.equal(check('Edit',edit).decision,'ask');
-  for(const mode of ['auto','acceptEdits','plan','bypassPermissions',undefined])
+  for(const mode of ['auto','acceptEdits'])
+    assert.equal(check('Edit',edit,{permission_mode:mode}).decision,'ask');
+  for(const mode of ['plan','bypassPermissions','dontAsk','unknown',undefined])
     assert.equal(check('Edit',edit,{permission_mode:mode}),undefined);
   assert.equal(check('Edit',edit,{cwd:dir}),undefined);
   assert.equal(check('Edit',edit,{hook_event_name:'PostToolUse'}),undefined);
@@ -877,6 +879,78 @@ test('first Manual prompt chooses a mode inside Code before inference and rememb
   assert.equal(await edit(next),'ask');
   await again.act('global',{enabled:false});
   assert.equal((await again.act('list')).projects[0].effectiveMode,null);
+});
+
+for(const permission_mode of ['acceptEdits','auto']){
+  test('Desktop offers and remembers a project choice in '+permission_mode+' without granting extra native permissions',async t=>{
+    const {dir,root}=await fixture(t);
+    const {api,hook,prompt,answer,edit}=await startGlobal(t,dir,root);
+    const session=randomUUID(),mode={permission_mode};
+    const messages=[{role:'user',content:[{type:'text',text:'review this file'}]}];
+    if(permission_mode==='auto')messages.push({role:'system',content:'',output_config:{effort:'medium'}});
+    const native=(tool_name,tool_input)=>hook('PreToolUse',session,{...mode,tool_name,tool_input});
+    await prompt(session,root,mode);
+    const tool=await pickerTool(await api.message(session,{messages}));
+    assert.match(tool.input.questions[0].question,/开发模式/);
+    assert.match(tool.input.questions[0].question,permission_mode==='auto'?/Auto/:/Accept edits/);
+    assert.equal(api.calls(),0);
+    assert.equal((await api.act('list')).projects.length,0);
+    assert.deepEqual(await native('Read',{file_path:'.env'}),{});
+    await answer(session,tool,'跟随全局',root,mode);
+    const {projects}=await api.act('list');
+    assert.equal(projects[0].mode,'follow');
+    assert.equal(projects[0].effectiveMode,'development');
+    assert.equal(await edit(session),'allow');
+    assert.deepEqual(await native('Write',{file_path:'example.json'}),{});
+    const delegated=(await api.act('list')).history[0];
+    assert.equal(delegated.decision,'inherit');
+    assert.equal(delegated.reason,'native');
+    assert.equal((await native('Read',{file_path:'.env'})).hookSpecificOutput?.permissionDecision,'ask');
+    await api.act('rules',{rules:{...defaults,edit:'deny'}});
+    assert.equal((await native('Write',{file_path:'example.json'})).hookSpecificOutput?.permissionDecision,'deny');
+    const next=randomUUID();
+    await prompt(next,root,mode);
+    assert.equal((await api.message(next,{messages})).status,503);
+    assert.equal(api.calls(),1);
+    assert.deepEqual(await readdir(root),['src']);
+  });
+}
+
+test('a native decision leaves a one-use local grant available in Manual',async t=>{
+  const {dir,root,file}=await fixture(t);
+  const {api,prompt,answer,hook}=await startGlobal(t,dir,root);
+  const session=randomUUID();
+  await prompt(session);
+  const question=await pickerTool(await api.message(session));
+  await answer(session,question,'跟随全局');
+  await api.act('list');
+  const check=async permission_mode=>(await hook('PreToolUse',session,{permission_mode,
+    tool_name:'Read',tool_input:{file_path:file}})).hookSpecificOutput?.permissionDecision;
+  assert.equal(await check('default'),'allow');
+  const {history}=await api.act('list');
+  await api.act('remember',{record:history[0].id,scope:'once',decision:'allow'});
+  assert.equal(await check('auto'),undefined);
+  assert.equal((await api.act('list')).projects[0].exceptions.length,1);
+  assert.equal(await check('default'),'allow');
+  assert.equal((await api.act('list')).projects[0].exceptions.length,0);
+});
+
+test('a Desktop system suffix follows a real user turn, never a tool result or an assistant',async t=>{
+  const {dir,root}=await fixture(t);
+  const {api,prompt}=await startGlobal(t,dir,root);
+  const session=randomUUID();
+  await prompt(session);
+  const user={role:'user',content:[{type:'text',text:'review this file'}]};
+  const suffix={role:'system',content:'',output_config:{effort:'medium'}};
+  const assistant={role:'assistant',content:[{type:'tool_use',name:'Read',id:'toolu_example',input:{file_path:'x'}}]};
+  const tool={role:'user',content:[{type:'tool_result',tool_use_id:'toolu_example',content:'ok'},...user.content]};
+  for(const messages of [[user,assistant,tool,suffix],[user,assistant,suffix]]){
+    const rsp=await api.message(session,{messages});
+    assert.notEqual(rsp.status,200);
+    await rsp.text();
+  }
+  const question=await pickerTool(await api.message(session,{messages:[user,suffix]}));
+  assert.equal(question.name,'AskUserQuestion');
 });
 
 test('concurrent Code sessions cannot save each other’s choices or race a project override',async t=>{

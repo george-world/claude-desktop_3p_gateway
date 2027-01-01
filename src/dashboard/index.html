@@ -102,7 +102,7 @@
  <div class="head flex">
   <div id="approvalIntro">
    <h2 data-i18n="approvalHeading">Local approvals</h2>
-   <p data-i18n="approvalIntro">Choose Manual in the Code tab. Decisions run locally without extra model calls.</p>
+   <p data-i18n="approvalIntro">Use Manual in local Code sessions for automatic local approvals. In Accept edits and Auto you can also choose a project mode. Claude still checks actions the gateway allows.</p>
   </div>
   <button id="approvalUnlock" class="primary" data-i18n="approvalView">View approval settings</button>
   <button id="approvalReload" data-i18n="approvalReload" hidden>Refresh</button>
@@ -218,7 +218,7 @@
      <select id="approvalFilter"></select>
      <button id="approvalClear" class="right remove" data-i18n="approvalClear">Clear this history</button>
     </div>
-    <p id="approvalEmpty" data-i18n="approvalEmpty">No matching actions. Start a Manual session in this project to see decisions here.</p>
+    <p id="approvalEmpty" data-i18n="approvalEmpty">No matching actions yet. After enabling approvals, start a new Code session in this folder and try a file action.</p>
     <div id="approvalLog"></div>
     <footer>
      <p data-i18n="approvalPrivacy">The latest 200 summaries across all projects are saved locally.</p>

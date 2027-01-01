@@ -4,7 +4,8 @@ import {relative} from 'node:path';
 const labels={
   'zh-CN':{
     header:'本地审批',
-    question:'这个项目还没有审批设置。选择后将记住，之后可在网关 Dashboard 修改。要使用哪种模式？',
+    question:'这个项目还没有本地审批设置。全局默认是{mode}。要使用哪种模式？选择后会记住，跳过则由 Claude 审批。',
+    native:'当前为 {native}。要让网关自动允许操作，请切换到 Manual。',
     follow:['跟随全局','当前为{mode}。全局模式更改时，本项目一起更新。'],
     cautious:['谨慎模式','固定使用。普通源码可读写，配置、联网和测试需确认。'],
     development:['开发模式','固定使用。允许普通项目文件、本地提交和公开网页查询。测试、安装、推送需确认。'],
@@ -12,7 +13,8 @@ const labels={
   },
   en:{
     header:'Approvals',
-    question:'Choose local approvals for this project. Your choice will be saved and can be changed in the gateway Dashboard.',
+    question:'Choose local approvals for this project. The global default is {mode}. Your choice will be saved. Skip to leave checks to Claude.',
+    native:'Currently in {native}. Switch to Manual for automatic local approvals.',
     follow:['Follow global','Currently {mode}. This project follows future changes.'],
     cautious:['Cautious','Fixed. Edit ordinary source files. Confirm configuration, network access and tests.'],
     development:['Development','Fixed. Allow ordinary files, local commits and public web lookups. Review tests, installs and pushes.'],
@@ -23,32 +25,34 @@ const choices=['follow','cautious','development','autonomous'];
 const prefix='toolu_gwapproval_';
 const localId=id=>typeof id==='string'&&id.startsWith(prefix)&&/^[a-f0-9]{32}$/.test(id.slice(prefix.length));
 
-// An authenticated hook registers the Manual session. A model request alone
+// An authenticated hook registers the Code session. A model request alone
 // cannot opt into a policy, nor can a model's own AskUserQuestion grant one.
 export function approvalPicker(){
   const pending=new Map();
   function forgetFolder(root){
     for(const [session,item] of pending)if(!relative(root,item.root))pending.delete(session);
   }
-  function register(session,root){
+  function register(session,root,mode){
     const previous=pending.get(session);
-    if(previous?.root===root){
-      if(!previous.id)previous.at=Date.now();
-      return;
-    }
+    if(previous?.root===root&&previous.id)return;
+    pending.delete(session);
     if(pending.size>=256)pending.delete(pending.keys().next().value);
-    pending.set(session,{root,at:Date.now()});
+    pending.set(session,{root,mode,at:Date.now()});
   }
   function offer(session,input,settings){
     const current=pending.get(session);
     if(!current||current.id||Date.now()-current.at>120000||input.stream!==true||
       !input.tools?.some(t=>t.name==='AskUserQuestion')||input.tool_choice&&input.tool_choice.type!=='auto')return;
-    const last=input.messages.at(-1);
+    // Desktop can append system turns (including output_config.effort) to a
+    // user message. Never look back past a tool result or assistant response.
+    const last=input.messages.findLast(m=>m?.role!=='system');
     if(last?.role!=='user'||!(typeof last.content==='string'||Array.isArray(last.content)&&
         last.content.some(x=>x?.type==='text')&&!last.content.some(x=>x?.type==='tool_result')))return;
     const t=labels[settings.language];
     const options=choices.map(mode=>({label:t[mode][0],description:t[mode][1].replace('{mode}',t[settings.mode][0])}));
-    const question={question:t.question,header:t.header,options,multiSelect:false};
+    const native={acceptEdits:'Accept edits',auto:'Auto'}[current.mode];
+    const prompt=t.question.replace('{mode}',t[settings.mode][0])+(native?' '+t.native.replace('{native}',native):'');
+    const question={question:prompt,header:t.header,options,multiSelect:false};
     current.id=prefix+randomUUID().replaceAll('-','');
     current.at=Date.now();
     current.question=question;
