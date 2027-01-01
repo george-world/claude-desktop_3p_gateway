@@ -139,6 +139,14 @@ function edit(text,data,event,hook,enable,retain){
   return {text:next,retain};
 }
 
+function writeSettings(file,text){
+  if(Buffer.byteLength(text)>1024*1024||!equivalent(text,file.data))throw Error('format');
+  if(text===file.text)return;
+  if(!lstatSync(file.folder,{throwIfNoEntry:false}))mkdirSync(file.folder,{mode:0o700});
+  if(projectRoot(file.folder)!==file.folder)throw Error('folder');
+  publish(file.file,text,file.raw);
+}
+
 function update(root,hooks,enable,retain,user){
   const file=settings(root,user);
   if(enable&&(file.data.disableAllHooks||file.data.allowManagedHooksOnly))throw Error('blocked');
@@ -150,11 +158,7 @@ function update(root,hooks,enable,retain,user){
     text=result.text;
     saved[event]=result.retain;
   }
-  if(text!==file.text){
-    if(!lstatSync(file.folder,{throwIfNoEntry:false}))mkdirSync(file.folder,{mode:0o700});
-    if(projectRoot(file.folder)!==file.folder)throw Error('folder');
-    publish(file.file,text,file.raw);
-  }
+  writeSettings(file,text);
   return saved;
 }
 
@@ -164,6 +168,53 @@ export function updateProjectHook(root,hook,enable,retain){
 
 export function updateUserHooks(folder,hooks,enable,retain){
   return update(folder,hooks,enable,retain,true);
+}
+
+// Claude calls Manual "default". Absence of a setting lets the client decide.
+function permissionMode(data){
+  if('permissions' in data&&!object(data.permissions))return 'invalid';
+  if(!Object.hasOwn(data.permissions??{},'defaultMode'))return 'unset';
+  const mode=data.permissions.defaultMode;
+  return ['default','acceptEdits','auto','plan','dontAsk','bypassPermissions'].includes(mode)?mode:'invalid';
+}
+
+export function codeDefault(folder){
+  try{return permissionMode(settings(folder,true).data)}catch{return 'invalid'}
+}
+
+function removeField(text,field){
+  const match=field.exec(text);
+  if(!match)throw Error('format');
+  const left=text.slice(0,match.index),right=text.slice(match.index+match[0].length);
+  if(/^\s*,/.test(right))return left+right.replace(/^\s*,/,'');
+  return left.replace(/,\s*$/,'')+right;
+}
+
+export function updateCodeDefault(folder,previous,mode){
+  const file=settings(folder,true);
+  const {data,text}=file,current=permissionMode(data);
+  if(current==='invalid'||data.disableAllHooks||data.allowManagedHooksOnly)throw Error('blocked');
+  if(current!==previous)return false;
+  if(current==='default'&&mode==='default')return true;
+  const field='"defaultMode":"default"';
+  let next;
+  if(mode==='default'){
+    if(!data.permissions)next=insert(text,/^\s*\{/g,'"permissions":{'+field+'}',Object.keys(data).length);
+    else if(current==='unset')next=insert(text,/"permissions"\s*:\s*\{/g,field,Object.keys(data.permissions).length);
+    else next=text.replace(/("defaultMode"\s*:\s*)"[^"]*"/,'$1"default"');
+    data.permissions??={};
+    data.permissions.defaultMode='default';
+  }else if(mode==='unset'&&current==='default'){
+    delete data.permissions.defaultMode;
+    if(Object.keys(data.permissions).length){
+      next=removeField(text,/"defaultMode"\s*:\s*"default"/);
+    }else{
+      delete data.permissions;
+      next=removeField(text,/"permissions"\s*:\s*\{\s*"defaultMode"\s*:\s*"default"\s*\}/);
+    }
+  }else throw Error('mode');
+  writeSettings(file,next);
+  return true;
 }
 
 function equivalent(text,expected) {

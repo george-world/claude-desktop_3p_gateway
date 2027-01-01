@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
 import {isAbsolute,join,relative,sep} from 'node:path';
 import {defaults,inspectAction,interactiveMode,projectRoot,sameTarget,taskFingerprint} from './approval-policy.mjs';
-import {hookStatus,localText,object,projectHook,publish,updateProjectHook,updateUserHooks,userHooks} from './approval-settings.mjs';
+import {codeDefault,hookStatus,localText,object,projectHook,publish,updateCodeDefault,updateProjectHook,updateUserHooks,userHooks} from './approval-settings.mjs';
 import {startChannel} from './approval-channel.mjs';
 import {approvalPicker} from './approval-picker.mjs';
 
@@ -122,6 +122,7 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
   function snapshot(notice){
     const shared=userStatus();
     return [200,{revision,version,warning,historyWarning,notice,folderPicker:process.platform==='win32',
+      codeDefault:codeDefault(userDir),
       global:{enabled:global.enabled,mode:global.mode,language:global.language,hook:shared},
       projects:projects.map(p=>{
         const hook=p.via==='global'?shared:status(p);
@@ -224,10 +225,15 @@ export function createApprovals(directory,config=directory,userDir=process.env.C
     if(body.confirmed!==true)return [400];
     if(body.revision!==revision)return [409];
     const p=projects.find(item=>item.id===body.project);
-    if(!p&&!['add','global'].includes(body.action))return [404];
+    if(!p&&!['add','global','codeDefault'].includes(body.action))return [404];
     const replace=next=>save(projects.map(item=>item===p?next:item));
     try{
       switch(body.action){
+        case 'codeDefault':
+          if(!['default','unset'].includes(body.mode)||typeof body.previous!=='string')return [400];
+          if(!updateCodeDefault(userDir,body.previous,body.mode))return [409];
+          changed();
+          return snapshot();
         case 'global':return setGlobal(body);
         case 'add':{
           const root=projectRoot(body.root);

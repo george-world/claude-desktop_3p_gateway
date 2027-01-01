@@ -787,6 +787,70 @@ test('Dashboard repairs a linked Node launcher in place and keeps unrelated hook
   }finally{process.execPath=old}
 });
 
+test('the Dashboard can default new Code sessions to Manual without changing approval projects or hooks',async t=>{
+  const {dir,root}=await fixture(t);
+  const api=await live(t,dir);
+  await api.act('list');
+  await api.act('global',{enabled:true,mode:'development',language:'zh-CN'});
+  const before=await api.act('add',{root,via:'global',mode:'cautious'});
+  const file=join(dir,'User config','settings.json');
+  const original=await readFile(file,'utf8');
+  const policy=await readFile(join(dir,'approvals.local.json'),'utf8');
+  assert.equal(before.codeDefault,'unset');
+  const manual=await api.act('codeDefault',{previous:before.codeDefault,mode:'default'});
+  assert.equal(manual.codeDefault,'default');
+  assert.notEqual(manual.revision,before.revision);
+  assert.deepEqual(manual.global,before.global);
+  assert.deepEqual(manual.projects,before.projects);
+  assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{...JSON.parse(original),permissions:{defaultMode:'default'}});
+  assert.equal(await readFile(join(dir,'approvals.local.json'),'utf8'),policy);
+  await api.close();
+  const next=await live(t,dir);
+  assert.equal((await next.act('list')).codeDefault,'default');
+  const cleared=await next.act('codeDefault',{previous:'default',mode:'unset'});
+  assert.equal(cleared.codeDefault,'unset');
+  assert.deepEqual(cleared.projects,before.projects);
+  assert.equal(await readFile(file,'utf8'),original);
+});
+
+test('Code defaults reject stale or privileged changes and preserve independent permission rules',async t=>{
+  const {dir}=await fixture(t);
+  const api=await live(t,dir);
+  const folder=join(dir,'User config'),file=join(folder,'settings.json');
+  await mkdir(folder);
+  const original='\ufeff{\r\n "permissions": {"allow":["Read"], "defaultMode": "acceptEdits", "deny":["Bash(*)"]},\r\n "serial":9007199254740993\r\n}\r\n';
+  await writeFile(file,original);
+  const state=await api.act('list');
+  assert.equal(state.codeDefault,'acceptEdits');
+  const body={action:'codeDefault',previous:'acceptEdits',mode:'default',revision:state.revision,confirmed:true};
+  assert.equal((await api.post(body,{'X-Gateway-Session':''})).status,403);
+  assert.equal((await api.post({...body,confirmed:false})).status,400);
+  for(const mode of ['bypassPermissions','auto','acceptEdits','dontAsk','plan'])
+    assert.equal((await api.post({...body,mode})).status,400);
+  assert.equal((await api.post({...body,mode:'unset'})).status,422);
+  assert.equal(await readFile(file,'utf8'),original);
+  const outside=original.replace('acceptEdits','plan');
+  await writeFile(file,outside);
+  assert.equal((await api.post(body)).status,409);
+  assert.equal(await readFile(file,'utf8'),outside);
+  const updated=await api.act('codeDefault',{previous:'plan',mode:'default'});
+  assert.equal(updated.global.enabled,false);
+  assert.equal(await readFile(file,'utf8'),original.replace('acceptEdits','default'));
+  assert.equal((await api.post(body)).status,409);
+  await api.act('codeDefault',{previous:'default',mode:'unset'});
+  const cleared=await readFile(file,'utf8');
+  assert.match(cleared,/9007199254740993/);
+  assert.deepEqual(JSON.parse(cleared.slice(1)).permissions,{allow:['Read'],deny:['Bash(*)']});
+  for(const invalid of ['{"permissions":[]}','{"permissions":{"defaultMode":"unexpected"}}','{"permissions":null}','{']){
+    await writeFile(file,invalid);
+    const checked=await api.act('list');
+    assert.equal(checked.codeDefault,'invalid');
+    assert.equal((await api.post({...body,revision:checked.revision,previous:'invalid'})).status,422);
+    assert.equal(await readFile(file,'utf8'),invalid);
+  }
+  assert.equal(api.calls(),0);
+});
+
 test('global install refuses blocked, malformed and linked user settings without partial writes',async t=>{
   const {dir,root}=await fixture(t);
   const folder=join(dir,'User config'),file=join(folder,'settings.json');
@@ -805,6 +869,7 @@ test('global install refuses blocked, malformed and linked user settings without
   await writeFile(other,'{}');
   await link(other,file);
   assert.equal((await enable()).status,422);
+  assert.equal((await api.post({action:'codeDefault',previous:'unset',mode:'default',confirmed:true,revision})).status,422);
   assert.equal(await readFile(other,'utf8'),'{}');
 });
 
