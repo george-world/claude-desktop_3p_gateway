@@ -45,12 +45,14 @@ Expect Node.js 24, a listener on `127.0.0.1` and a catalog that includes `OpenRo
 | 502 or timeout | Check connectivity and certificate trust. The launcher uses `--use-system-ca`. Keep TLS verification enabled. |
 | Stale model picker | Keep the gateway running. For **Claude-Gateway**, quit Claude and wait for **Models synced** before reopening. Check for a custom list warning. Legacy **OpenRouter-Free** uses discovery with an empty list. Removed models cannot receive requests. |
 | Missing Effort in Code | Select a compatible model such as Sol, click its name again and choose **Effort**. Free with Sonnet 4.5 has no effort levels in Code. In **Models → Edit**, choose **Follow Claude Desktop** to pass that selection through. See [Desktop settings]. |
+| No approval question in Code | Check **Local approvals → Global default** and use a new local Manual session. Send a normal text message. A saved or disabled project skips the question. The picker needs user hooks, a session ID, streaming and `AskUserQuestion`. Use **Set up a project** to choose directly. See [Local approvals]. |
 | Price refresh disabled | Only added OpenRouter models support price refresh. Wait for catalog loading or list updates to finish. Price refresh works with model settings locked. |
 | A price lookup fails | Check the full model ID and connection, then retry later. The row retains the previous price and timestamp. Missing prices do not imply free access. |
 | Catalog works but chat fails | Discovery alone cannot verify inference access. Compare the requested model, billing channel and status in request history. Try a blank text chat without attachments. |
 
 When reporting an issue, include only versions, timestamps, error codes and sanitized steps to reproduce it. Avoid sharing configuration files containing keys or screenshots of conversations.
 
+[Local approvals]: daily-use-and-upgrades.md#local-approvals "Choose a local approval mode"
 [multi-provider recovery]: multi-provider.md#recovery "Refresh credentials and restore a working profile"
 [Desktop settings]: multi-provider.md#change-effort-in-claude-desktop "Manage the model list and choose reasoning effort"
 [OpenAI replacement table]: multi-provider.md#upgrading-saved-openai-models "Choose a replacement for a saved OpenAI model"

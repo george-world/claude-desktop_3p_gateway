@@ -100,11 +100,15 @@ With **Follow Claude Desktop**, select the model beside the send button and look
 
 ### Local approvals
 
-For a trusted project, open **Local approvals** in the dashboard. Select **Choose folder…** or paste the full project path and click **Add project**. New projects start with **Development** selected and approvals off. Projects saved before modes were available start in **Cautious** and keep their settings.
+**Set up once.** Open **Local approvals** and compare the three modes. **Development** is preselected. Click **Enable global approvals** and review the scope. This adds entries to the current user's Claude settings. Local Desktop and CLI sessions can share these settings. Review any trust prompts yourself. [[S9]]
 
-1. Select a mode and review the folder and permission changes. **Advanced rules** lets you override categories. Choose **Follow mode** for the normal behavior, or **Ask me** to require confirmation for that category.
-2. Click **Enable approvals**. This adds a `PreToolUse` hook to the project's `.claude/settings.local.json`. Start a new local Claude Desktop **Code** session in that folder and choose **Manual**. Review Claude's own trust or hook prompts yourself. [[S7]]
-3. **Approval history** shows decisions before execution. Claude can apply stricter rules. [[S8]] The daily totals count allowed, asked and blocked actions using the gateway's local date, including rows that have rolled out of history.
+1. Open a folder in a new local Claude Desktop **Code** session. Choose **Manual** and send your first message.
+2. If the folder has no setting, a compatible client presents the choice in the conversation. Pick **Follow global** to use today's default and future changes, or choose a fixed mode for the folder. Both choices are saved. Skipping grants nothing. The picker uses Code's `AskUserQuestion` interaction and adds no model call. Your original task still uses your selected model. [[S10]]
+3. **Project settings** shows the saved choice and the active mode. Use **Set up a project** to choose in advance or if the client cannot display the question. Change the project mode at any time in this panel. Changing a mode applies to the next eligible tool action. A previously opened prompt still needs an answer in Code.
+
+**Only one folder.** With global approvals off, click **Add project**, choose a trusted folder, review its mode and click **Enable approvals**. This installs an independent `PreToolUse` hook in the folder's `.claude/settings.local.json`. Start a new Code session after installation. Existing independent projects keep their settings. Projects saved before modes were available use **Cautious**. [[S7]]
+
+**Advanced rules** override categories. **Approval history** records checks before execution. Daily totals count the local day's allowed, asked and blocked actions even after entries roll out of history. Claude can apply stricter rules. [[S8]]
 
 | Action | Cautious | Development | Autonomous |
 | --- | --- | --- | --- |
@@ -133,7 +137,7 @@ A file rule covers one tool and relative path. A task rule covers one project an
 
 **Limits.** A matching block takes priority. The gateway checks literal commands, rejects chains for automatic approval and leaves unknown operations to Claude. Generated cleanup is limited to Git-ignored `dist`, `build`, `coverage` or `out` directories with no tracked entries and additional file checks. Small deletions require a byte-for-byte match to the Git index. A missing Git check means manual review. The gateway uses local checks without a second model. Your normal requests keep using the model you chose. Native Auto mode operates separately.
 
-**Disable** removes the local hook and clears one-time and session rules. Restarting the gateway also clears those temporary rules. Start a new Code session after changing the hook. **Remove project** discards the saved settings and history for a disabled project. To update an older hook to include native Grep and Glob checks, disable and enable approvals once. If history stays empty, check the exact folder, Manual mode and the hook status under **Refresh**.
+**Disable** stops decisions for the selected folder and clears its one-use and session rules. A disabled folder stays off and will not prompt again. **Remove project** discards its rules and history, so a new session can ask again. **Turn off global approvals** removes the user hooks and pauses all projects using those hooks, including fixed modes. Independent project hooks stay active. Restarting the gateway clears temporary rules. Start a new Code session after installing or removing hooks. For older project hooks, disable and enable once to include native Grep and Glob checks.
 
 ### Read request statistics
 
@@ -204,7 +208,7 @@ Records can include timestamps, request and generation IDs, route and model name
 
 ## Stop, upgrade or roll back
 
-- Before moving an installation or changing its Node executable, disable approvals in each enabled project. The hook uses absolute paths. Re-enable in the destination installation after reviewing the rules. Keep `config/approvals.local.json` private and never copy the running gateway's `logs/approval-channel.local.json`.
+- Before moving an installation or changing its Node executable, turn off global approvals and disable independent project approvals. The hook uses absolute paths. Re-enable in the destination installation after reviewing the rules. Keep `config/approvals.local.json` private and never copy the running gateway's `logs/approval-channel.local.json`.
 
 - Wait for chats to finish and choose **Stop gateway** in the dashboard. For an older instance without controls, verify its path and PID in Task Manager and end only that process.
 - Keep a working copy and extract the upgrade into a separate directory. Stop the old instance, start the new one and test the connection. Update the shortcut target and working directory if the path changed.
@@ -231,3 +235,5 @@ Full MCP workflows, server-side tools, native Auto mode and token-counting endpo
 [S6]: https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings "Change Claude effort and thinking settings"
 [S7]: https://code.claude.com/docs/en/hooks#pretooluse-decision-control "Claude Code PreToolUse decisions"
 [S8]: https://code.claude.com/docs/en/permissions#precedence-among-rules-hooks-and-mods "Claude Code permission precedence"
+[S9]: https://code.claude.com/docs/en/desktop "Claude Desktop local Code settings and permission modes"
+[S10]: https://code.claude.com/docs/en/agent-sdk/user-input "Interactive questions in Claude Code"

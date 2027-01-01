@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added optional project approvals in Manual mode. New projects default to Development. Existing projects keep their permission scope in Cautious. The dashboard offers Autonomous mode, daily totals, approval history, advanced rules and a trust manager with one-use, session, 24-hour and permanent decisions. Local checks make no provider calls.
+- Added optional global approvals for local Manual sessions. On the first message in an unconfigured folder, compatible Code clients let you follow the global default or choose a fixed project mode. The Dashboard compares Cautious, Development (default) and Autonomous, shows the effective setting and lets you pause individual folders. Independent project hooks and saved rules continue to work.
 
 ## 0.2.1
 

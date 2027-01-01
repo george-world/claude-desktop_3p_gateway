@@ -27,13 +27,17 @@ Other local users and processes can read statistics, model names, local paths an
 
 ## Project approvals
 
-Enable this feature only for trusted local projects. It installs a command hook in the selected project's `.claude/settings.local.json`. It can run in any compatible Claude Code client using that file with the same working directory and default permission mode. Keep that file local. Check for other users or automation sharing the directory.
+Enable approvals only for trusted work. **Enable global approvals** adds three command hooks to the current Claude user's `settings.json`. Local Code and CLI sessions that load this file share the hooks. Only default (Manual) mode participates. In a new folder, selecting an option grants the displayed policy to the **project folder**, including future sessions. **Follow global** also opts that folder into later global mode changes. A fixed mode keeps its own permissions. Skip the question if unsure.
+
+An authenticated `UserPromptSubmit` exchange records the folder and session in memory, omitting the prompt. The gateway offers a local `AskUserQuestion` on an eligible streaming request. Only a matching authenticated `PostToolUse` reply with the same session, folder, question and tool call can register a choice. Ordinary chat text and model tool results cannot grant permissions. The gateway removes its picker blocks before forwarding the conversation, but local transcripts and optional Debug logs can include the exchange. Protect your local hook settings, programs and other installed hooks.
+
+With global approvals off, enabling a folder installs a separate hook in `.claude/settings.local.json`. This remains independent of the global switch. Keep it local and consider other users or automation sharing the folder.
 
 The gateway makes a decision before a tool runs. Claude's own permission rules can still block an action or ask for confirmation. [[S5]] The check covers selected tools and recognizable inputs. File contents, obfuscated commands, indirect effects and changes after a path check are outside its protection. A trusted test or build can run arbitrary project and dependency code. Review those sources again after updates, even if `package.json` did not change.
 
 Protect the gateway, Node executable, project, `config/approvals.local.json` and `logs/` from other users and untrusted software. The local hook reads a dedicated short-lived secret from `logs/approval-channel.local.json`. It authenticates messages between the hook and this running gateway. Programs with the same file access can impersonate them. Never share this file. Approval history contains plaintext metadata, including some relative filenames and exact test commands. A normal conversation, tool result or Debug recording may independently include sensitive information.
 
-Use **Disable** before moving or deleting the gateway. A running hook that cannot verify a reply asks for confirmation. If the hook cannot start or Claude skips hooks, Claude's own permission handling applies.
+Use **Turn off global approvals** and disable independent project hooks before moving or deleting the gateway. An active tool hook that cannot verify a reply asks for confirmation. If the hook cannot start or Claude skips hooks, Claude's own permission handling applies.
 
 Development can run local Git commits and their hooks. Autonomous can run project tasks and dependency installers without a separate prompt. Only grant these permissions to code and collaborators you trust. An ignored output directory can contain manually created files. Keep originals outside build folders. An unchanged tracked file means its bytes match the Git index at review time. Remote pushes and bulk source deletions remain subject to review.
 
