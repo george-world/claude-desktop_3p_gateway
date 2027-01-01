@@ -198,11 +198,12 @@ import {startChannel} from '../src/approval-channel.mjs';
 import {bridge} from '../src/free-bridge.mjs';
 import {credentials} from '../src/credentials.mjs';
 import {createMonitor} from '../src/monitor.mjs';
+import {bind} from '../src/routes.mjs';
 
-function runHook(hook,input){
+function runHook(hook,input,root=input.cwd){
   const {command,args}=hook.hooks[0];
   return new Promise((resolve,reject)=>{
-    const child=execFile(command,args,{timeout:12000,windowsHide:true},(error,stdout,stderr)=>{
+    const child=execFile(command,args,{timeout:12000,windowsHide:true,env:{...process.env,CLAUDE_PROJECT_DIR:root}},(error,stdout,stderr)=>{
       if(error||stderr)return reject(error||Error(stderr));
       try{resolve(JSON.parse(stdout))}catch(e){reject(e)}
     });
@@ -247,11 +248,17 @@ test('only a live authenticated gateway can decide a PreToolUse call, and a repl
 });
 
 async function live(t,dir){
-  const picker={routes:[]};
-  const access=credentials(picker,{CLAUDE_GATEWAY_TOKEN:randomUUID()});
+  const sol=bind('openai','gpt-6.2-sol'),picker={routes:[sol]};
+  const token=randomUUID();
+  const access=credentials(picker,{CLAUDE_GATEWAY_TOKEN:token,OPENAI_API_KEY:'local-fixture'});
   const mon=await createMonitor(dir);
   let calls=0;
-  const srv=bridge(async()=>{calls++;throw Error('No inference')},null,mon,picker,null,access,undefined,dir,join(dir,'User config'));
+  const payloads=[];
+  const srv=bridge(async(url,options)=>{
+    calls++;
+    payloads.push(JSON.parse(options.body));
+    return new Response('{}',{status:503});
+  },null,mon,picker,null,access,undefined,dir,join(dir,'User config'));
   srv.listen(0,'127.0.0.1');
   await once(srv,'listening');
   const origin='http://127.0.0.1:'+srv.address().port;
@@ -271,7 +278,11 @@ async function live(t,dir){
   };
   const close=async()=>{if(srv.listening)await new Promise(done=>srv.close(done))};
   t.after(close);
-  return {data,act,post,close,origin,calls:()=>calls};
+  const message=(sessionId,body={},headers={})=>fetch(origin+'/v1/messages',{method:'POST',
+    headers:{'Content-Type':'application/json',authorization:'Bearer '+token,'x-claude-code-session-id':sessionId,...headers},
+    body:JSON.stringify({model:sol.alias,stream:true,max_tokens:1200,messages:[{role:'user',content:'review this file'}],
+      tools:[{name:'AskUserQuestion',input_schema:{type:'object',properties:{}}}],...body})});
+  return {data,act,post,close,origin,message,payloads,calls:()=>calls};
 }
 
 test('Dashboard requires management access, explicit opt-in and fresh revisions to change a project',async t=>{
@@ -751,4 +762,147 @@ test('global install refuses blocked, malformed and linked user settings without
   await link(other,file);
   assert.equal((await enable()).status,422);
   assert.equal(await readFile(other,'utf8'),'{}');
+});
+
+async function startGlobal(t,dir,root,mode='development',language='zh-CN'){
+  const api=await live(t,dir);
+  await api.act('list');
+  await api.act('global',{enabled:true,mode,language});
+  const hooks=JSON.parse(await readFile(join(dir,'User config','settings.json'),'utf8')).hooks;
+  const hook=async (name,session_id,details={},cwd=root)=>runHook(hooks[name][0],{hook_event_name:name,
+    permission_mode:'default',session_id,cwd,...details},cwd);
+  const prompt=async(session,cwd,extra={})=>{
+    assert.deepEqual(await hook('UserPromptSubmit',session,{prompt:'never store this user text',...extra},cwd),{});
+  };
+  const answer=(session,tool,choice,cwd,extra={})=>hook('PostToolUse',session,{tool_name:'AskUserQuestion',tool_use_id:tool.id,
+    tool_response:{questions:tool.input.questions,answers:{[tool.input.questions[0].question]:choice}},...extra},cwd);
+  const edit=async(session,cwd=root)=> (await hook('PreToolUse',session,{tool_name:'Write',tool_input:{file_path:join(cwd,'example.json')}},cwd)).hookSpecificOutput?.permissionDecision;
+  return {api,hook,prompt,answer,edit,hooks};
+}
+
+async function pickerTool(response){
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/text\/event-stream/);
+  const parts=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(line=>JSON.parse(line.slice(6)));
+  assert.deepEqual(parts.map(e=>e.type),['message_start','content_block_start','content_block_delta','content_block_stop','message_delta','message_stop']);
+  assert.equal(parts[0].message.usage.input_tokens,0);
+  assert.equal(parts[4].delta.stop_reason,'tool_use');
+  return {...parts[1].content_block,input:JSON.parse(parts[2].delta.partial_json)};
+}
+
+test('first Manual prompt chooses a mode inside Code before inference and remembers it for that folder',async t=>{
+  const {dir,root}=await fixture(t);
+  const {api,prompt,answer,edit}=await startGlobal(t,dir,root);
+  const session=randomUUID();
+  await prompt(session);
+  assert.equal(await edit(session),undefined);
+  const tool=await pickerTool(await api.message(session));
+  assert.equal(tool.name,'AskUserQuestion');
+  assert.ok(!JSON.stringify(tool).includes(root));
+  const [question]=tool.input.questions;
+  assert.equal(question.multiSelect,false);
+  assert.deepEqual(question.options.map(o=>o.label),['跟随全局','谨慎模式','开发模式','自主模式']);
+  assert.match(question.options[0].description,/开发/);
+  assert.equal(api.calls(),0);
+  assert.equal((await api.data()).rows.length,0);
+  assert.equal(await edit(session),undefined);
+  await answer(session,tool,'跟随全局');
+  const state=await api.act('list');
+  assert.equal(state.projects[0].root,root);
+  assert.equal(state.projects[0].mode,'follow');
+  assert.equal(state.projects[0].effectiveMode,'development');
+  assert.equal(await edit(session),'allow');
+  assert.deepEqual(await readdir(root),['src']);
+  const messages=[{role:'user',content:'review this file'},{role:'assistant',content:[tool]},
+    {role:'user',content:[{type:'tool_result',tool_use_id:tool.id,content:'private local picker reply'}]}];
+  assert.equal((await api.message(session,{messages})).status,503);
+  assert.equal(api.calls(),1);
+  assert.match(JSON.stringify(api.payloads[0]),/review this file/);
+  assert.doesNotMatch(JSON.stringify(api.payloads[0]),/private local picker reply|跟随全局/);
+  const next=randomUUID();
+  await prompt(next);
+  assert.equal((await api.message(next)).status,503);
+  assert.equal(api.calls(),2);
+  for(const name of ['approvals.local.json','approval-history.local.json']){
+    const text=await readFile(join(dir,name),'utf8');
+    assert.ok(!text.includes(session)&&!text.includes('never store this user text'));
+  }
+  await api.close();
+  const again=await live(t,dir);
+  await again.act('list');
+  assert.equal(await edit(next),'allow');
+  await again.act('global',{enabled:true,mode:'cautious',language:'en'});
+  assert.equal(await edit(next),'ask');
+  await again.act('global',{enabled:false});
+  assert.equal((await again.act('list')).projects[0].effectiveMode,null);
+});
+
+test('concurrent Code sessions cannot save each other’s choices or race a project override',async t=>{
+  const {dir,root}=await fixture(t);
+  const second=join(dir,'2nd app');
+  await mkdir(second);
+  const {api,prompt,answer,edit}=await startGlobal(t,dir,root,'development','en');
+  const a=randomUUID(),b=randomUUID(),c=randomUUID();
+  await Promise.all([prompt(a),prompt(b,second),prompt(c)]);
+  const one=await pickerTool(await api.message(a));
+  const two=await pickerTool(await api.message(b));
+  assert.notEqual(one.id,two.id);
+  assert.deepEqual(one.input.questions[0].options.map(o=>o.label),['Follow global','Cautious','Development','Autonomous']);
+  await answer(b,one,'Autonomous',second);
+  await answer(a,one,'Autonomous',second);
+  await answer(a,two,'Autonomous');
+  assert.equal((await api.act('list')).projects.length,0);
+  await answer(a,one,'Cautious');
+  await answer(b,two,'Follow global',second);
+  await answer(a,one,'Autonomous');
+  const state=await api.act('list');
+  assert.deepEqual(state.projects.map(p=>p.mode),['cautious','follow']);
+  assert.equal((await api.message(c)).status,503);
+  assert.equal(await edit(a),'ask');
+  assert.equal(await edit(b,second),'allow');
+  await api.act('global',{enabled:true,mode:'autonomous',language:'en'});
+  assert.deepEqual((await api.act('list')).projects.map(p=>p.effectiveMode),['cautious','autonomous']);
+  await api.act('disable');
+  assert.equal(await edit(a),undefined);
+  const d=randomUUID();
+  await prompt(d);
+  assert.equal((await api.message(d)).status,503);
+  await api.act('enable');
+  assert.equal(await edit(a),'ask');
+  await api.act('rules',{mode:'follow',rules:defaults});
+  assert.equal(await edit(a),'allow');
+  await api.act('disable');
+  await api.act('remove');
+  const next=randomUUID();
+  await prompt(next);
+  assert.equal((await pickerTool(await api.message(next))).name,'AskUserQuestion');
+});
+
+test('pending choices never authorize an unselected folder, an invalid answer or an unrelated tool',async t=>{
+  const {dir,root}=await fixture(t);
+  const {api,prompt,answer,edit,hook,hooks}=await startGlobal(t,dir,root);
+  const session=randomUUID();
+  await prompt(session,root,{permission_mode:'plan'});
+  assert.equal((await api.message(session)).status,503);
+  await prompt(session);
+  assert.equal((await api.message(session,{}, {'x-claude-code-agent-id':'subagent'})).status,503);
+  assert.equal((await api.message(session,{stream:false})).status,503);
+  assert.equal((await api.message(session,{tools:[]})).status,503);
+  const tool=await pickerTool(await api.message(session));
+  assert.equal((await api.message(session)).status,503);
+  await answer(session,tool,'别的选择');
+  await answer(session,tool,'自主模式');
+  assert.equal((await api.act('list')).projects.length,0);
+  assert.equal(await edit(session),undefined);
+  const other=randomUUID();
+  await prompt(other);
+  const offered=await pickerTool(await api.message(other));
+  await hook('PostToolUse',other,{tool_name:'AskUserQuestion',tool_use_id:'toolu_unrelated',tool_response:{answers:{hello:'自主模式'}}});
+  await api.act('global',{enabled:true,mode:'autonomous',language:'zh-CN'});
+  await answer(other,offered,'跟随全局');
+  assert.equal((await api.act('list')).projects.length,0);
+  const another=randomUUID();
+  await runHook(hooks.UserPromptSubmit[0],{hook_event_name:'UserPromptSubmit',session_id:another,permission_mode:'default',cwd:root},dir);
+  assert.equal((await api.message(another)).status,503);
+  assert.equal((await api.act('list')).history.length,0);
 });

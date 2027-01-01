@@ -13,6 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { credentials, childEnvironment } from './credentials.mjs';
 import { createDebug } from './debug.mjs';
 import { createApprovals } from './approvals.mjs';
+import { pickerStream, withoutPicker } from './approval-picker.mjs';
 import { maxEnvelope } from './approval-channel.mjs';
 import { effortOptions, requestEffort } from './effort.mjs';
 
@@ -420,6 +421,16 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
       row.route = selected;
       auth = access.authorization(route.provider,req.headers.authorization);
       if (!auth) return fail(503,'No API key configured for '+route.provider);
+      const question=!req.headers['x-claude-code-agent-id']&&approvals?.offer(req.headers['x-claude-code-session-id'],input);
+      if(question){
+        const body=pickerStream(question,input.model);
+        row.localPrompt=true;
+        row.stream=true;
+        row.outcome='ok';
+        trace?.append('response',body);
+        return res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store'}).end(body);
+      }
+      input.messages=withoutPicker(input.messages);
       if(route.provider==='openai')input=openai.desktopTurns(input);
       const provider = route.provider==='openai' ? openai.operation(input) : providers[route.provider];
       const router = route.provider === 'openrouter';
@@ -509,7 +520,7 @@ export function bridge(send = fetch, log = null, monitor = null, picker = {ids:[
         row.duration = Math.round(performance.now() - start);
         row.status = res.headersSent ? res.statusCode : null;
         trace?.finish();
-        await track(finalize(row, sent, auth));
+        if(!row.localPrompt)await track(finalize(row, sent, auth));
       }
     }
   });
